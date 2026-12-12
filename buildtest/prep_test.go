@@ -248,6 +248,10 @@ func TestPrepRefusals(t *testing.T) {
 		setup         func(t *testing.T, dir string)
 		probe, want   string
 		unchanged     bool
+		// restores marks a failure after prep began writing: prep prints a
+		// restore command, and running it brings back every planned file.
+		restores bool
+		acGone   bool // prep deleted the AC file before it failed
 	}{
 		{name: "named AC without a file", message: "AC31 fix",
 			want: "prep: AC31 must select exactly one govna/ac31-*.md file; found 0", unchanged: true},
@@ -266,9 +270,15 @@ func TestPrepRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { os.Chmod(govna, 0o755) })
-		}, want: "/govna/ac29-fixture.md: failed"},
-		{name: "unexpected path after writes", probe: wrap("_prep_apply_changelog_insert", `printf 'unexpected\n' >> notes.txt`),
-			want: "resulting paths differ from the planned transformations"},
+		}, want: "/govna/ac29-fixture.md: failed", restores: true},
+		// The AC file is untracked, with content no commit holds, as when it
+		// was written in this batch.
+		{name: "unexpected path after writes", setup: func(t *testing.T, dir string) {
+			gitFixture(t, dir, "rm", "-q", "--cached", "govna/ac29-fixture.md")
+			gitFixture(t, dir, "commit", "-qm", "untrack the AC file")
+			writeBuildFixture(t, filepath.Join(dir, "govna/ac29-fixture.md"), []byte("written in this batch\n"), 0o644)
+		}, probe: wrap("_prep_apply_changelog_insert", `printf 'unexpected\n' >> notes.txt`),
+			want: "resulting paths differ from the planned transformations", restores: true, acGone: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -284,6 +294,7 @@ func TestPrepRefusals(t *testing.T) {
 				message = "AC29 Ship it"
 			}
 			main, changelog := mustRead(t, filepath.Join(dir, "cmd/widget/main.go")), mustRead(t, filepath.Join(dir, "CHANGELOG.md"))
+			acFile := mustRead(t, filepath.Join(dir, "govna/ac29-fixture.md"))
 			tmpRoot := filepath.Join(t.TempDir(), "tmp")
 			if err := os.Mkdir(tmpRoot, 0o755); err != nil {
 				t.Fatal(err)
@@ -293,12 +304,32 @@ func TestPrepRefusals(t *testing.T) {
 				t.Fatalf("prep did not refuse with %q: %v\n%s", tc.want, err, out)
 			}
 			assertEmptyDir(t, tmpRoot)
+			restore := strings.Index(out, "\n  git --literal-pathspecs restore ")
+			if (restore >= 0) != tc.restores {
+				t.Fatalf("restore command printed=%v, want %v:\n%s", restore >= 0, tc.restores, out)
+			}
+			if tc.restores {
+				if bytes.Equal(mustRead(t, filepath.Join(dir, "cmd/widget/main.go")), main) {
+					t.Fatal("prep failed before it changed the version, so the restore proves nothing")
+				}
+				if _, err := os.Stat(filepath.Join(dir, "govna/ac29-fixture.md")); tc.acGone != os.IsNotExist(err) {
+					t.Fatalf("AC file gone=%v before the restore, want %v", os.IsNotExist(err), tc.acGone)
+				}
+				if err := os.Chmod(filepath.Join(dir, "govna"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				command, _, _ := strings.Cut(out[restore+3:], "\n")
+				if got, err := run(t, dir, "", "-c", command); err != nil {
+					t.Fatalf("%s: %v: %s", command, err, got)
+				}
+				tc.unchanged = true
+			}
 			if tc.unchanged && (!bytes.Equal(mustRead(t, filepath.Join(dir, "cmd/widget/main.go")), main) ||
 				!bytes.Equal(mustRead(t, filepath.Join(dir, "CHANGELOG.md")), changelog)) {
 				t.Fatal("refused prep changed the version or CHANGELOG")
 			}
-			if _, err := os.Stat(filepath.Join(dir, "govna/ac29-fixture.md")); tc.unchanged && err != nil {
-				t.Fatalf("refused prep removed the AC file: %v", err)
+			if got, err := os.ReadFile(filepath.Join(dir, "govna/ac29-fixture.md")); tc.unchanged && (err != nil || !bytes.Equal(got, acFile)) {
+				t.Fatalf("refused prep removed or changed the AC file: %v: %q", err, got)
 			}
 		})
 	}

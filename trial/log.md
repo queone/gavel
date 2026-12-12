@@ -1397,3 +1397,19 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
   next to a reference and the reference was lost. A case with `→AC70` under `en_US.UTF-8` failed; `LC_ALL=C`
   on `tr` fixed it.
 - The contract's "no `AC` and digits inside another word" stays: Rust, Swift, and DOC still parse the old way.
+- Released as `parle` v0.24.9.
+
+### Step 5, theme 6: T5, a failed prep prints a restore command (2026-12-12)
+
+- Once prep has captured its before-tree and starts writing, a failure prints
+  `git --literal-pathspecs restore --source=<before-tree> --worktree -- <planned paths>`, with a warning to
+  run it before editing those files. Prep never runs it. +12 lines (3,042).
+- Test first: two failures after writes (a failed AC delete; an unexpected path after an untracked AC file
+  was deleted) run the printed command and get the version, CHANGELOG, and AC file back. This answers the
+  build map's open question: the restore brings back an untracked AC file.
+- Codex through `parle`, 2 asks in 2m27s. Round 1: 1 High, 2 Medium, 1 Low. Fixed the High (the warning),
+  wildcards (literal pathspecs), and the fixture (new AC content). Round 2: 0 High, 1 Medium, 1 Low; added the
+  check that the AC file was gone before the restore.
+- Declined twice: "a failed first write still prints the command". Restoring an unchanged file writes the
+  same content back, so it does no harm.
+- The contract's V118 stays: its release half still needs the words.
