@@ -1,0 +1,65 @@
+package buildtest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestParentBuildRunsChildFirst runs a parent's full build with one child in
+// govna/children.txt: the child builds before the parent's own steps, and a
+// child whose build.sh differs from the parent's stops the parent's build
+// before any child or parent step.
+func TestParentBuildRunsChildFirst(t *testing.T) {
+	t.Parallel()
+	for _, mismatch := range []bool{false, true} {
+		t.Run(map[bool]string{false: "matching", true: "mismatched"}[mismatch], func(t *testing.T) {
+			t.Parallel()
+			base := t.TempDir()
+			parent, child := filepath.Join(base, "parent"), filepath.Join(base, "child")
+			// Each repo pins its own Go version, so the pin lines show which repo ran.
+			for dir, goVersion := range map[string]string{parent: "1.27.0", child: "1.26.0"} {
+				writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+				writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo "+goVersion+"\n"), 0o644)
+				writeBuildFixture(t, filepath.Join(dir, "cmd/widget/main.go"), []byte("package main\n\nconst programVersion = \"1.2.3\"\n\nfunc main() {}\n"), 0o644)
+				writeBuildFixture(t, filepath.Join(dir, "internal/domain/domain.go"), []byte("package domain\n"), 0o644)
+			}
+			if mismatch {
+				appendFixtureLine(t, filepath.Join(child, "build.sh"), "# local edit")
+			}
+			writeBuildFixture(t, filepath.Join(parent, "govna", "children.txt"), []byte("govna-children-v1\n../child\n"), 0o644)
+			gopath, tmpRoot, trace := filepath.Join(base, "gopath"), filepath.Join(base, "tmp"), filepath.Join(base, "go.trace")
+			for _, dir := range []string{filepath.Join(gopath, "bin"), tmpRoot} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(bash5, "./build.sh")
+			cmd.Dir = parent
+			cmd.Env = append(environWithout(sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS"), "NO_COLOR=1", "TERM=dumb", "GOVNA_FORCE_TTY=0",
+				"FAKE_GOPATH="+gopath, "FAKE_TRACE="+trace, "TMPDIR="+tmpRoot+"/",
+				"PATH="+fakeBinDir(t, map[string]string{"go": fakeGoScript})+":"+os.Getenv("PATH"))
+			raw, err := cmd.CombinedOutput()
+			out := string(raw)
+			tidies := 0
+			if data, readErr := os.ReadFile(trace); readErr == nil {
+				tidies = strings.Count(string(data), "mod tidy\n")
+			}
+			if mismatch {
+				if err == nil || !strings.Contains(out, "build: child ../child: build.sh differs from this repository's copy") || tidies != 0 {
+					t.Fatalf("mismatched child: err=%v tidies=%d:\n%s", err, tidies, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parent build with a child: %v:\n%s", err, out)
+			}
+			header, childPin, parentPin := strings.Index(out, "==> Build child repository ../child"), strings.Index(out, "GOTOOLCHAIN=go1.26.0\n"), strings.Index(out, "GOTOOLCHAIN=go1.27.0\n")
+			if header < 0 || childPin < header || parentPin < childPin || strings.Count(out, "GOTOOLCHAIN=go1.2") != 2 || tidies != 2 {
+				t.Fatalf("the child build did not run once before the parent's steps (tidies=%d):\n%s", tidies, out)
+			}
+		})
+	}
+}

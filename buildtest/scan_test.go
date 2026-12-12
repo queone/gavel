@@ -1,0 +1,267 @@
+package buildtest
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const (
+	bareIDStepHeader    = "==> Check markdown for bare AC, AT, and IE identifiers"
+	bareIDCleanLine     = "    No bare AC, AT, or IE identifiers found."
+	planCheckPassLine   = "plan.md lines fit and its IE items sit under ### Deferred or ### Open."
+	planCheckOneFinding = "plan.md check found 1 issue(s)"
+)
+
+// bareIDFinding formats one scan finding as the build prints it.
+func bareIDFinding(path string, line int, id string) string {
+	return fmt.Sprintf("    %s:%d: bare identifier %s; replace it with plain words or a placeholder such as AC<N>, or move it to a place the AGENTS.md bare-identifier rules allow", path, line, id)
+}
+
+// bareIDFindings returns the sorted finding lines in scan output.
+func bareIDFindings(output string) []string {
+	var findings []string
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.HasPrefix(line, "    ") && strings.Contains(line, ": bare identifier ") {
+			findings = append(findings, line)
+		}
+	}
+	slices.Sort(findings)
+	return findings
+}
+
+func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"README.md":                "# Widget\n\nUse `Package AC70+AC71` to release.\nUse `Package AC<N>+AC<M>` instead.\nACs, FAT32, " + "_" + "AT1, and AC1x hold none.\nThe player decodes AC3 audio.\n",
+		"history.md":               "# History\n\nShipped in AT3.\n<!-- Historical: AC12 shipped this -->\n",
+		"govna/notes.md":           "See AC4.\n",
+		"arch.md":                  "See AT6.\n",
+		"docs/guide.md":            "# Guide\n\nSupports IE11.\n",
+		"index.md":                 "Published under AT7.\n",
+		"life/prompt-cards.md":     "Copy video, AC3 audio at 640k.\n",
+		"govna/ac-template.md":     "**AT1** [Automated]\n\nSee IE2.\n",
+		"govna/ac81-example.md":    "# AC81 Example\n",
+		"plan.md":                  "# Plan\n\n- IE5: Explore a scan; see AC3 and IE9.\nNext: IE5.\n",
+		"CHANGELOG.md":             emptyChangelog + "| 1.0.0 | AC12 shipped |\n",
+		"internal/x/testdata/g.md": "AC1 fixture\n",
+		"tests/fixtures/f.md":      "AC2 fixture\n",
+	}
+	shared := []string{
+		bareIDFinding("README.md", 3, "AC70"),
+		bareIDFinding("README.md", 3, "AC71"),
+		bareIDFinding("history.md", 3, "AT3"),
+		bareIDFinding("README.md", 6, "AC3"),
+		bareIDFinding("govna/notes.md", 1, "AC4"),
+		bareIDFinding("arch.md", 1, "AT6"),
+		bareIDFinding("govna/ac-template.md", 3, "IE2"),
+		bareIDFinding("plan.md", 3, "AC3"),
+	}
+	untracked := bareIDFinding("govna/draft.md", 1, "AT9")
+	child := []string{
+		bareIDFinding("CHANGELOG.md", 6, "AC12"),
+		bareIDFinding("govna/ac81-example.md", 1, "AC81"),
+		bareIDFinding("govna/ac-template.md", 1, "AT1"),
+		bareIDFinding("plan.md", 3, "IE5"),
+		bareIDFinding("plan.md", 3, "IE9"),
+		bareIDFinding("plan.md", 4, "IE5"),
+		bareIDFinding("history.md", 4, "AC12"),
+	}
+	scan := func(t *testing.T, label, dir string, want ...[]string) {
+		t.Helper()
+		out, err := sourceMaster(t, dir, "", "", "_bare_id_check")
+		all := slices.Concat(want...)
+		slices.Sort(all)
+		if got := bareIDFindings(out); !slices.Equal(got, all) {
+			t.Fatalf("%s findings:\n%s\nwant:\n%s", label, strings.Join(got, "\n"), strings.Join(all, "\n"))
+		}
+		if err == nil || !strings.Contains(out, fmt.Sprintf("bare identifier scan found %d issue(s)\n", len(all))) || !strings.HasPrefix(out, bareIDStepHeader+"\n") {
+			t.Fatalf("%s scan did not fail with its header and count line: err=%v\n%s", label, err, out)
+		}
+	}
+	write := func(dir string, extra map[string]string) {
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+		for _, set := range []map[string]string{files, extra} {
+			for path, body := range set {
+				writeBuildFixture(t, filepath.Join(dir, filepath.FromSlash(path)), []byte(body), 0o644)
+			}
+		}
+	}
+	repo := t.TempDir()
+	write(repo, map[string]string{".gitignore": "govna/ignored.md\n", "govna/ignored.md": "AT8 ignored\n"})
+	gitFixture(t, repo, "init", "-q")
+	gitFixture(t, repo, "add", "-A")
+	writeBuildFixture(t, filepath.Join(repo, "govna", "draft.md"), []byte("AT9 note\n"), 0o644)
+	// A link counts by its own path, so the scan skips it.
+	if err := os.Symlink("README.md", filepath.Join(repo, "readme-link.md")); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, "Git repository", repo, shared, []string{untracked})
+	writeBuildFixture(t, filepath.Join(repo, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0o644)
+	scan(t, "child repository", repo, shared, []string{untracked}, child)
+	if err := os.Remove(filepath.Join(repo, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	plain := t.TempDir()
+	write(plain, nil)
+	scan(t, "folder outside Git", plain, shared)
+	for path, body := range map[string]string{
+		"README.md":            "# Widget\n\nUse `Package AC<N>+AC<M>` instead.\nACs, FAT32, " + "_" + "AT1, and AC1x hold none.\n",
+		"history.md":           "# History\n\n<!-- Historical: AC12 shipped this -->\n",
+		"govna/ac-template.md": "**AT1** [Automated]\n",
+		"govna/notes.md":       "See the note.\n",
+		"arch.md":              "# Architecture\n",
+		"plan.md":              "# Plan\n\n- IE5: Explore a scan after IE9.\nNext: IE5.\n",
+		"govna/draft.md":       "A note\n",
+	} {
+		writeBuildFixture(t, filepath.Join(repo, filepath.FromSlash(path)), []byte(body), 0o644)
+	}
+	if out, err := sourceMaster(t, repo, "", "", "_bare_id_check"); err != nil || !strings.Contains(out, bareIDCleanLine+"\n") || len(bareIDFindings(out)) != 0 {
+		t.Fatalf("clean scan: err=%v\n%s", err, out)
+	}
+}
+
+// TestPrepStopsOnFindingBeforeAnyWrite checks that prep and its dry run stop
+// on a scan or plan.md finding, change nothing, and print no release command.
+func TestPrepStopsOnFindingBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, bad, good, want, count, pass string }{
+		{"bare identifier", planHead(0) + "Shipped in AC12.\n", planHead(0),
+			bareIDFinding("plan.md", 13, "AC12"), "bare identifier scan found 1 issue(s)", bareIDCleanLine},
+		{"plan.md finding", planHead(1) + "- IE2: Two.\n", planHead(2) + "- IE2: Two.\n",
+			"    plan.md:13: IE2 is above Highest IE number used: 1; raise that line to the highest IE number", planCheckOneFinding, planCheckPassLine},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+			writeBuildFixture(t, filepath.Join(dir, "CHANGELOG.md"), []byte(emptyChangelog), 0o644)
+			writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(tc.bad), 0o644)
+			// A content entry outside governed Markdown is not a finding.
+			writeBuildFixture(t, filepath.Join(dir, "life", "prompt-cards.md"), []byte("Copy video, AC3 audio at 640k.\n"), 0o644)
+			writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
+			gitCommitAll(t, dir)
+			before := gitState(t, dir)
+			for _, args := range [][]string{{"prep", "-n", "v1.0.0", "Fix docs"}, {"prep", "v1.0.0", "Fix docs"}} {
+				out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
+				if err == nil || !strings.Contains(out, tc.want+"\n") || !strings.Contains(out, tc.count+"\n") || strings.Contains(out, "./build.sh v1.0.0") {
+					t.Fatalf("%v did not stop on the finding: err=%v\n%s", args, err, out)
+				}
+				if gitState(t, dir) != before {
+					t.Fatalf("%v changed the repository", args)
+				}
+			}
+			writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(tc.good), 0o644)
+			if out, err := run(t, dir, "", "./build.sh", "prep", "-n", "v1.0.0", "Fix docs"); err != nil || !strings.Contains(out, tc.pass+"\n") {
+				t.Fatalf("prep dry run did not pass on a conforming plan.md: %v:\n%s", err, out)
+			}
+		})
+	}
+}
+
+func planHead(highest int) string {
+	return fmt.Sprintf("# widget Plan\n\n## Ideas To Explore\n\nIdeas captured for future reference.\n\nHighest IE number used: %d\n\n### Deferred\n\n### Open\n\n", highest)
+}
+
+// runPlanCheck runs a full build, or a --markdown build when markdown is set,
+// on a no-package repo with plan.md uncommitted over committed, if any.
+func runPlanCheck(t *testing.T, markdown bool, plan, committed string) (string, int) {
+	t.Helper()
+	dir := writeNoPackageFixture(t, false)
+	if committed != "" {
+		writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(committed), 0o644)
+		gitFixture(t, dir, "add", "plan.md")
+		gitFixture(t, dir, "commit", "-qm", "commit plan.md")
+	}
+	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(plan), 0o644)
+	var args []string
+	if markdown {
+		args = []string{"--markdown"}
+	}
+	out, err := runNoPackageBuild(t, dir, toolchainFreePath(t, goToolchain), args...)
+	return out, buildExitCode(t, err)
+}
+
+func TestPlanCheck(t *testing.T) {
+	t.Parallel()
+	head := planHead(1)
+	line := "## Ideas To Explore\n\nHighest IE number used: 1\n\n"
+	const items = "- IE1: One.\n\n- IE2: Two.\n"
+	const ideas, tail = "# widget Plan\n\n## Ideas To Explore\n\n", "### Deferred\n\n### Open\n\n"
+	one, two := "Highest IE number used: 1\n\n", "Highest IE number used: 2\n\n"
+	committed := planHead(3) + items
+	cases := []struct{ name, plan, committed, want string }{
+		{"starter", string(mustRead(t, canonPath("starters/plan.md"))), "", ""},
+		{"conforming", head + "- IE1: One.\n  Two.\n", "", ""},
+		{"single token", head + "- IE1: " + strings.Repeat("t", 130) + "\n", "", ""},
+		{"pointer only", head + "- IE1: x\n  → govna/ac1-" + strings.Repeat("p", 110) + ".md\n", "", ""},
+		{"fenced line", head + "```\n" + strings.Repeat("f ", 55) + "f\n```\n", "", ""},
+		{"nested fence", head + "````\n```\n" + strings.Repeat("n ", 55) + "n\n````\n", "", ""},
+		{"multibyte at 110", head + strings.Repeat("é", 110) + "\n", "", ""},
+		{"prose at 110", head + strings.Repeat("a ", 54) + "ab\n", "", ""},
+		{"one blank line", planHead(2) + "- IE1: One.\n\n- IE2: Two.\n", "", ""},
+		{"line and no item", planHead(0), "", ""},
+		{"fenced items", planHead(0) + "```\n- IE1: One.\n- IE1: Two.\nHighest IE number used: 9\n```\n", "", ""},
+		{"111 characters", head + strings.Repeat("a ", 55) + "b\n", "", "plan.md:"},
+		{"multibyte 111", head + strings.Repeat("é ", 55) + "é\n", "", "plan.md:"},
+		{"loose item", "# widget Plan\n\n" + line + "- IE1: x\n\n### Deferred\n\n### Open\n", "", "plan.md:"},
+		{"missing open", "# widget Plan\n\n" + line + "### Deferred\n", "", "plan.md:"},
+		{"open first", "# widget Plan\n\n" + line + "### Open\n\n### Deferred\n", "", "plan.md:"},
+		{"split pointer", head + "- IE1: x →\n  govna/ac1-a.md\n", "", "plan.md:"},
+		{"after nested", head + "````\n```\n````\n" + strings.Repeat("a ", 55) + "b\n", "", "plan.md:"},
+		{"direction", head + "## Product Direction\n\nx\n", "", "plan.md:"},
+		{"no line", ideas + tail + "- IE1: One.\n", "",
+			`plan.md:3: ## Ideas To Explore lacks a Highest IE number used line; add "Highest IE number used: <N>" above ### Deferred, with the highest IE number ever used`},
+		{"two lines", ideas + one + one + tail + "- IE1: One.\n", "", "plan.md:7: second Highest IE number used line; keep one line above ### Deferred"},
+		{"item above the line", ideas + one + tail + "- IE2: Two.\n", "", "plan.md:11: IE2 is above Highest IE number used: 1; raise that line to the highest IE number"},
+		{"two items with one number", ideas + two + tail + "- IE2: Two.\n\n- IE2: Again.\n", "",
+			"plan.md:13: IE2 repeats the number of an earlier item; number it one above the Highest IE number used line and raise that line"},
+		{"no blank line", ideas + two + tail + "- IE1: One.\n  More.\n- IE2: Two.\n", "",
+			"plan.md:13: IE item follows the item above with 0 blank lines; keep exactly one blank line between adjacent IE items"},
+		{"two blank lines", ideas + two + tail + "- IE1: One.\n\n\n- IE2: Two.\n", "",
+			"plan.md:14: IE item follows the item above with 2 blank lines; keep exactly one blank line between adjacent IE items"},
+		{"new item at the committed line", planHead(3) + items + "\n- IE3: Three.\n", committed,
+			"plan.md:17: IE3 is a new item, but the committed Highest IE number used is 3; number it one above the line and raise the line"},
+		{"new item above a raised line", planHead(4) + items + "\n- IE4: Four.\n", committed, ""},
+		{"lowered line", planHead(2) + items, committed, "plan.md:7: Highest IE number used dropped from 3 to 2; restore 3 or a higher number"},
+		{"reworded item", planHead(3) + "- IE1: One, reworded.\n\n- IE2: Two.\n", committed, ""},
+		{"removed item", planHead(3) + "- IE1: One.\n", committed, ""},
+		{"no line at HEAD", planHead(3) + items + "\n- IE3: Three.\n", ideas + tail + items, ""},
+	}
+	for _, markdown := range []bool{false, true} {
+		for _, tc := range cases {
+			t.Run(fmt.Sprintf("%s markdown=%v", tc.name, markdown), func(t *testing.T) {
+				t.Parallel()
+				out, code := runPlanCheck(t, markdown, tc.plan, tc.committed)
+				switch {
+				case strings.Contains(out, "fatal:"):
+					t.Errorf("output holds a Git error:\n%s", out)
+				case tc.want == "" && (code != 0 || !strings.Contains(out, planCheckPassLine)):
+					t.Errorf("plan check failed (exit %d):\n%s", code, out)
+				case tc.want == "plan.md:" && (code == 0 || !strings.Contains(out, "    plan.md:") || !strings.Contains(out, "plan.md check found")):
+					t.Errorf("exit %d, want a plan.md:<line>: finding:\n%s", code, out)
+				case tc.want != "" && tc.want != "plan.md:" && (code == 0 || !strings.Contains(out, "    "+tc.want+"\n") || !strings.Contains(out, planCheckOneFinding)):
+					t.Errorf("exit %d, want only the finding %q:\n%s", code, tc.want, out)
+				}
+			})
+		}
+	}
+	t.Run("outside Git", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+		writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(planHead(3)+items+"\n- IE3: Three.\n"), 0o644)
+		cmd := exec.Command(bash5, "-c", "source ./build.sh\n_color_init\n_plan_check\n")
+		cmd.Dir = dir
+		// The ceiling keeps Git from finding a repository above the fixture.
+		cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), planCheckPassLine) || strings.Contains(string(out), "fatal:") {
+			t.Errorf("plan check outside Git: %v, want a pass with no Git error:\n%s", err, out)
+		}
+	})
+}
