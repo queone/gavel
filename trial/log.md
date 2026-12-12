@@ -1385,3 +1385,15 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
 - The prep fixture's `plan.md` still held lines from the cut sweep (`- IE-1: ...`, `- keep`); T8 flagged
   them, and they became one normal idea.
 - No Codex review: one small check with its tests.
+- Released as `parle` v0.24.8. Then the two-line `plan.md` header rule went from the CODE starter and from
+  `parle`'s `plan.md`, since the build enforces all of it. The DOC starter keeps it: DOC has no T8 yet.
+
+### Step 5, theme 5: T3, a word-bounded AC parse (2026-12-12)
+
+- Prep read `MAC12` as AC12, and then refused, since there was no AC12 file. An AC number glued to a letter,
+  digit, or underscore is now part of a word, the same rule the bare-identifier scan uses. +3 lines (3,032).
+- Test first: `MAC12`, `AC70x`, and `AC71_old` cases failed before the fix.
+- A spot check found a fault in my first short form: under a UTF-8 locale, `tr` refused a non-ASCII byte
+  next to a reference and the reference was lost. A case with `→AC70` under `en_US.UTF-8` failed; `LC_ALL=C`
+  on `tr` fixed it.
+- The contract's "no `AC` and digits inside another word" stays: Rust, Swift, and DOC still parse the old way.

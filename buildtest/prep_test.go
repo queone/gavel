@@ -108,8 +108,14 @@ func TestPrepSelectsCompositeACReferences(t *testing.T) {
 	for _, tc := range []struct{ message, want string }{
 		{"AC71+AC70+AC71 delivered result", "refs:\n70\n71\nfiles:\ngovna/ac70-first.md\ngovna/ac71-second.md\n"},
 		{"fix help typo", "refs:\n\nfiles:\n"},
+		// An AC number glued to a letter, digit, or underscore is part of a word.
+		{"Fix MAC12 decoding, AC70", "refs:\n70\nfiles:\ngovna/ac70-first.md\n"},
+		{"Rename AC70x and AC71_old", "refs:\n\nfiles:\n"},
+		{"Fix the café menu →AC70", "refs:\n70\nfiles:\ngovna/ac70-first.md\n"},
 	} {
-		out, err := run(t, dir, "", "-c", `source ./build.sh
+		// A UTF-8 locale, as in a user's shell, makes byte tools refuse a non-ASCII message.
+		out, err := run(t, dir, "", "-c", `export LC_ALL=en_US.UTF-8
+source ./build.sh
 refs=$(_prep_parse_ac_refs "$1")
 printf 'refs:\n%s\nfiles:\n' "$refs"
 _prep_find_ac_files "$PWD" "$refs" | sed "s|$PWD/||"
