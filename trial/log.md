@@ -1374,3 +1374,14 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
   none. The old text pointed to "the AGENTS.md bare-identifier rules", which `gavel` does not have.
 - Test first: the scan and prep-stop tests failed before the fix and pass after. +2 script lines (3,025).
 - No Codex review: a message change.
+- Released as `parle` v0.24.7. The contract then lost "with no bare AC number" in `gavel` and `parle`.
+
+### Step 5, theme 4: T8, `plan.md` flags bad item starts (2026-12-12)
+
+- Under `### Deferred` and `### Open`, an unindented line that does not start with `- IE<N>: ` is now a
+  finding that states the form. Before, such a line escaped every check. +4 script lines (3,029).
+- Test first: four new `TestPlanCheck` cases (no colon, another marker, no number, a line after a blank
+  line) failed before the fix. Two old cases had prose under `### Open`; it moved above the ideas section.
+- The prep fixture's `plan.md` still held lines from the cut sweep (`- IE-1: ...`, `- keep`); T8 flagged
+  them, and they became one normal idea.
+- No Codex review: one small check with its tests.

@@ -200,8 +200,6 @@ func writeGoModuleFixture(t *testing.T, module string, utilities map[string]stri
 // prep runs before any write passes.
 const goPrepPlanHead = "# Plan\n\n## Ideas To Explore\n\nHighest IE number used: 3\n\n### Deferred\n\n### Open\n\n"
 
-const goPrepPlanPointer = "- IE-1: release → govna/ac29-fixture.md"
-
 // writeGoPrepFixtureWithPlan commits a one-utility Go module at 1.0.0 with
 // the given plan.md and one fixture file per named AC file under govna/.
 func writeGoPrepFixtureWithPlan(t *testing.T, plan string, acFiles ...string) string {
@@ -220,10 +218,10 @@ func writeGoPrepFixtureWithPlan(t *testing.T, plan string, acFiles ...string) st
 }
 
 // writeGoPrepBookkeepingFixture is writeGoPrepFixtureWithPlan with one AC file
-// and its plan.md pointer.
+// and one idea.
 func writeGoPrepBookkeepingFixture(t *testing.T) string {
 	t.Helper()
-	return writeGoPrepFixtureWithPlan(t, goPrepPlanHead+goPrepPlanPointer+"\n- keep\n", "ac29-fixture.md")
+	return writeGoPrepFixtureWithPlan(t, goPrepPlanHead+"- IE3: Keep this idea.\n", "ac29-fixture.md")
 }
 
 // shellQuote quotes text for Bash in single quotes.

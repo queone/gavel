@@ -197,6 +197,11 @@ func TestPlanCheck(t *testing.T) {
 	const ideas, tail = "# widget Plan\n\n## Ideas To Explore\n\n", "### Deferred\n\n### Open\n\n"
 	one, two := "Highest IE number used: 1\n\n", "Highest IE number used: 2\n\n"
 	committed := planHead(3) + items
+	// prose puts a line of text above the ideas section, where any line may stand.
+	prose := func(text string) string { return strings.Replace(head, "## Ideas", text+"\n\n## Ideas", 1) }
+	badStart := func(line int, heading string) string {
+		return fmt.Sprintf(`plan.md:%d: line under %s does not start an IE item; start it with "- IE<N>: " or indent it to continue the item above`, line, heading)
+	}
 	cases := []struct{ name, plan, committed, want string }{
 		{"starter", string(mustRead(t, canonPath("starters/plan.md"))), "", ""},
 		{"conforming", head + "- IE1: One.\n  Two.\n", "", ""},
@@ -204,13 +209,17 @@ func TestPlanCheck(t *testing.T) {
 		{"pointer only", head + "- IE1: x\n  → govna/ac1-" + strings.Repeat("p", 110) + ".md\n", "", ""},
 		{"fenced line", head + "```\n" + strings.Repeat("f ", 55) + "f\n```\n", "", ""},
 		{"nested fence", head + "````\n```\n" + strings.Repeat("n ", 55) + "n\n````\n", "", ""},
-		{"multibyte at 110", head + strings.Repeat("é", 110) + "\n", "", ""},
-		{"prose at 110", head + strings.Repeat("a ", 54) + "ab\n", "", ""},
+		{"multibyte at 110", prose(strings.Repeat("é", 110)), "", ""},
+		{"prose at 110", prose(strings.Repeat("a ", 54) + "ab"), "", ""},
 		{"one blank line", planHead(2) + "- IE1: One.\n\n- IE2: Two.\n", "", ""},
 		{"line and no item", planHead(0), "", ""},
 		{"fenced items", planHead(0) + "```\n- IE1: One.\n- IE1: Two.\nHighest IE number used: 9\n```\n", "", ""},
-		{"111 characters", head + strings.Repeat("a ", 55) + "b\n", "", "plan.md:"},
-		{"multibyte 111", head + strings.Repeat("é ", 55) + "é\n", "", "plan.md:"},
+		{"111 characters", prose(strings.Repeat("a ", 55) + "b"), "", "plan.md:"},
+		{"multibyte 111", prose(strings.Repeat("é ", 55) + "é"), "", "plan.md:"},
+		{"item without a colon", head + "- IE1 One.\n", "", badStart(13, "### Open")},
+		{"item with another marker", planHead(1) + "- IE1: One.\n\n* IE2: Two.\n", "", badStart(15, "### Open")},
+		{"unnumbered item", strings.Replace(head, "### Deferred\n\n", "### Deferred\n\n- One idea.\n\n", 1), "", badStart(11, "### Deferred")},
+		{"line after a blank line", head + "- IE1: One.\n\nMore.\n", "", badStart(15, "### Open")},
 		{"loose item", "# widget Plan\n\n" + line + "- IE1: x\n\n### Deferred\n\n### Open\n", "", "plan.md:"},
 		{"missing open", "# widget Plan\n\n" + line + "### Deferred\n", "", "plan.md:"},
 		{"open first", "# widget Plan\n\n" + line + "### Open\n\n### Deferred\n", "", "plan.md:"},
