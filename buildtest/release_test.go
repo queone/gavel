@@ -85,7 +85,7 @@ exit "$rc"
 	if err != nil {
 		t.Fatalf("release compile: %v:\n%s", err, out)
 	}
-	for _, summary := range []string{"verified: 2 utilities\n", "installed: 2 utilities to " + binDir + "\n", "verified installed: 2 utilities\n"} {
+	for _, summary := range []string{"verified: 2 utilities\n", "installed: 2 utilities to " + binDir + "\n"} {
 		if strings.Count(out, summary) != 1 {
 			t.Fatalf("release summary line %q is not there once:\n%s", summary, out)
 		}
@@ -110,9 +110,6 @@ exit "$rc"
 	}
 	for _, utility := range []string{"alpha", "widget"} {
 		installed := filepath.Join(binDir, utility)
-		if !strings.Contains(trace, "run "+installed+" --version\n") {
-			t.Fatalf("release did not check the installed %s:\n%s", utility, trace)
-		}
 		if out, err := exec.Command(installed, "--version").CombinedOutput(); err != nil || string(out) != utility+" v1.2.3\n" {
 			t.Fatalf("installed %s: %v: %s", utility, err, out)
 		}
@@ -364,8 +361,8 @@ func TestReleaseRefusals(t *testing.T) {
 		{name: "cancel", input: "n\n", args: []string{"v1.0.0", "AC29 release"}, wants: []string{"release aborted", "Proceed"}},
 		{name: "--yes with another version", args: []string{"v2.0.0", "AC106 other", "--yes"}, wants: []string{`is "1.0.0"; require "2.0.0"`}},
 		{name: "unknown option", args: []string{"v1.0.0", "AC29 release", "--force"}, wants: []string{`usage: rel vX.Y.Z "release message" [--yes|-y]`}},
-		// A dated tag is not a Go release tag, so the build reads it as a target.
-		{name: "dated tag", args: []string{"v26.12.08a", "AC29 release"}, wants: []string{`unknown target "v26.12.08a"`}},
+		// A dated tag is not a Go release tag, so the build refuses it as an argument.
+		{name: "dated tag", args: []string{"v26.12.08a", "AC29 release"}, wants: []string{`unsupported argument "v26.12.08a"`}},
 		{name: "detached HEAD", args: []string{"v1.0.0", "AC29 release", "--yes"}, setup: func(t *testing.T, dir string) {
 			gitFixture(t, dir, "checkout", "-q", "--detach")
 		}, wants: []string{"HEAD is detached", "check out the release branch"}},

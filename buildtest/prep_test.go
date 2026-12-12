@@ -263,8 +263,6 @@ func TestPrepRefusals(t *testing.T) {
 		}, want: "/govna/ac29-fixture.md: failed"},
 		{name: "unexpected path after writes", probe: wrap("_prep_apply_changelog_insert", `printf 'unexpected\n' >> notes.txt`),
 			want: "resulting paths differ from the planned transformations"},
-		{name: "corrupt CHANGELOG row after writes", probe: wrap("_prep_apply_changelog_insert", `case "$1" in */expected/*) ;; *) printf '| 0.0.8 | unexpected |\n' >> "$1" ;; esac`),
-			want: "differs from its planned changelog transformation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

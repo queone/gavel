@@ -1350,3 +1350,18 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
 - No new test: nothing cut had a caller or a fixture. The baseline set and `parle`'s full build pass.
 - No Codex review: a cut of dead code with no change of behavior for `parle`.
 - `parle`: `build.sh` copied whole; the Project Rules line now points at `canon/stacks/go/build.sh`.
+- Released as `parle` v0.24.5.
+
+### Step 5, theme 2: the cuts (2026-12-12)
+
+- Cut from the Go master, as stop 6b decided: single-target builds, the nested-fence scan, prep's `plan.md`
+  pointer sweep, prep's check of its own writes, `fit`, coverage detail, `go fix` copy-and-compare, and the
+  installed-copy recheck. 3,448 to 3,024 (-424). `build-release.md` lost its `fit` line, in `gavel` and `parle`.
+- Any positional build argument is now refused. A dated tag gets "unsupported argument" (was "unknown target").
+- A cut exposed a silent failure: a loop's `[ -n x ] && printf` leaked status 1 once its function's result was
+  the last command, so prep stopped with no message. Ten tests caught it; fixed.
+- Tests: three changed with the cuts (the recheck summary, the dated-tag text, and the corrupt-row case, now
+  an accepted risk). The "To release, run" hint was not on the cut list and stays.
+- Codex through `parle`, 1 ask in 1m16s: 0 High, 1 Medium, 3 Low. Two stale comments fixed. Declined: the
+  Medium (a planned path that does not change cannot happen: prep refuses a version that is already there),
+  and the `go fix` failure list naming preview files (the accepted cost of the cut).

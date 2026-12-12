@@ -408,5 +408,8 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
 - Running step 2 done: `parle` v0.24.3. Step 3 done: v0.24.4 cut the four docs.
 - Step 4 done: the baseline set (`buildtest/`, 3,092 lines), Codex reviewed; `gavel` is public at 7a9b6f0.
 - Step 5, theme 1 (Govna-only and dead code): `build.sh` 3,594 to 3,448, copied into `parle` with its
-  Project Rules line reworded. It waits for the `parle` release (v0.24.5). Next theme: the cuts.
+  Project Rules line reworded. Released as `parle` v0.24.5.
+- Theme 2 (the cuts): `build.sh` 3,448 to 3,024, copied into `parle`. It waits for the `parle` release
+  (v0.24.6). Next: the fixes T7, T8, T3, T5, T9, then T1 (T2 is
+  already done in Go).
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).
