@@ -15,11 +15,14 @@ const (
 	bareIDCleanLine     = "    No bare AC, AT, or IE identifiers found."
 	planCheckPassLine   = "plan.md lines fit and its IE items sit under ### Deferred or ### Open."
 	planCheckOneFinding = "plan.md check found 1 issue(s)"
+	// The places the scan allows, named on its count line.
+	bareIDPlaces      = "; identifiers belong only in CHANGELOG.md and govna/ac<N>-<slug>.md, AC and AT also in govna/ac-template.md, IE also in plan.md\n"
+	bareIDChildPlaces = "; a child repository allows them nowhere\n"
 )
 
 // bareIDFinding formats one scan finding as the build prints it.
 func bareIDFinding(path string, line int, id string) string {
-	return fmt.Sprintf("    %s:%d: bare identifier %s; replace it with plain words or a placeholder such as AC<N>, or move it to a place the AGENTS.md bare-identifier rules allow", path, line, id)
+	return fmt.Sprintf("    %s:%d: bare identifier %s; use plain words or a placeholder such as AC<N>", path, line, id)
 }
 
 // bareIDFindings returns the sorted finding lines in scan output.
@@ -71,7 +74,7 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 		bareIDFinding("plan.md", 4, "IE5"),
 		bareIDFinding("history.md", 4, "AC12"),
 	}
-	scan := func(t *testing.T, label, dir string, want ...[]string) {
+	scan := func(t *testing.T, label, dir, places string, want ...[]string) {
 		t.Helper()
 		out, err := sourceMaster(t, dir, "", "", "_bare_id_check")
 		all := slices.Concat(want...)
@@ -79,7 +82,7 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 		if got := bareIDFindings(out); !slices.Equal(got, all) {
 			t.Fatalf("%s findings:\n%s\nwant:\n%s", label, strings.Join(got, "\n"), strings.Join(all, "\n"))
 		}
-		if err == nil || !strings.Contains(out, fmt.Sprintf("bare identifier scan found %d issue(s)\n", len(all))) || !strings.HasPrefix(out, bareIDStepHeader+"\n") {
+		if err == nil || !strings.Contains(out, fmt.Sprintf("bare identifier scan found %d issue(s)%s", len(all), places)) || !strings.HasPrefix(out, bareIDStepHeader+"\n") {
 			t.Fatalf("%s scan did not fail with its header and count line: err=%v\n%s", label, err, out)
 		}
 	}
@@ -100,15 +103,15 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 	if err := os.Symlink("README.md", filepath.Join(repo, "readme-link.md")); err != nil {
 		t.Fatal(err)
 	}
-	scan(t, "Git repository", repo, shared, []string{untracked})
+	scan(t, "Git repository", repo, bareIDPlaces, shared, []string{untracked})
 	writeBuildFixture(t, filepath.Join(repo, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0o644)
-	scan(t, "child repository", repo, shared, []string{untracked}, child)
+	scan(t, "child repository", repo, bareIDChildPlaces, shared, []string{untracked}, child)
 	if err := os.Remove(filepath.Join(repo, "AGENTS.md")); err != nil {
 		t.Fatal(err)
 	}
 	plain := t.TempDir()
 	write(plain, nil)
-	scan(t, "folder outside Git", plain, shared)
+	scan(t, "folder outside Git", plain, bareIDPlaces, shared)
 	for path, body := range map[string]string{
 		"README.md":            "# Widget\n\nUse `Package AC<N>+AC<M>` instead.\nACs, FAT32, " + "_" + "AT1, and AC1x hold none.\n",
 		"history.md":           "# History\n\n<!-- Historical: AC12 shipped this -->\n",
@@ -131,9 +134,9 @@ func TestPrepStopsOnFindingBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, bad, good, want, count, pass string }{
 		{"bare identifier", planHead(0) + "Shipped in AC12.\n", planHead(0),
-			bareIDFinding("plan.md", 13, "AC12"), "bare identifier scan found 1 issue(s)", bareIDCleanLine},
+			bareIDFinding("plan.md", 13, "AC12"), "bare identifier scan found 1 issue(s)" + bareIDPlaces, bareIDCleanLine},
 		{"plan.md finding", planHead(1) + "- IE2: Two.\n", planHead(2) + "- IE2: Two.\n",
-			"    plan.md:13: IE2 is above Highest IE number used: 1; raise that line to the highest IE number", planCheckOneFinding, planCheckPassLine},
+			"    plan.md:13: IE2 is above Highest IE number used: 1; raise that line to the highest IE number", planCheckOneFinding + "\n", planCheckPassLine},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -148,7 +151,7 @@ func TestPrepStopsOnFindingBeforeAnyWrite(t *testing.T) {
 			before := gitState(t, dir)
 			for _, args := range [][]string{{"prep", "-n", "v1.0.0", "Fix docs"}, {"prep", "v1.0.0", "Fix docs"}} {
 				out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
-				if err == nil || !strings.Contains(out, tc.want+"\n") || !strings.Contains(out, tc.count+"\n") || strings.Contains(out, "./build.sh v1.0.0") {
+				if err == nil || !strings.Contains(out, tc.want+"\n") || !strings.Contains(out, tc.count) || strings.Contains(out, "./build.sh v1.0.0") {
 					t.Fatalf("%v did not stop on the finding: err=%v\n%s", args, err, out)
 				}
 				if gitState(t, dir) != before {

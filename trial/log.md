@@ -1365,3 +1365,12 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
 - Codex through `parle`, 1 ask in 1m16s: 0 High, 1 Medium, 3 Low. Two stale comments fixed. Declined: the
   Medium (a planned path that does not change cannot happen: prep refuses a version that is already there),
   and the `go fix` failure list naming preview files (the accepted cost of the cut).
+- Released as `parle` v0.24.6. The contract then lost "with no target names" in `gavel` and `parle`.
+
+### Step 5, theme 3: T7, the scan names the allowed places (2026-12-12)
+
+- Each finding now reads "use plain words or a placeholder such as AC<N>". The count line names the allowed
+  places: `CHANGELOG.md` and AC files, AC and AT also in the AC template, IE also in `plan.md`; in a child,
+  none. The old text pointed to "the AGENTS.md bare-identifier rules", which `gavel` does not have.
+- Test first: the scan and prep-stop tests failed before the fix and pass after. +2 script lines (3,025).
+- No Codex review: a message change.
