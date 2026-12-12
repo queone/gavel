@@ -84,7 +84,7 @@ func runNoPackageBuild(t *testing.T, dir, path string, args ...string) (string, 
 	}
 	cmd := exec.Command(bash5, append([]string{"./build.sh"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(environWithout("PATH", "GOVNA_PREP_VALIDATION_TOKEN", sandboxMarker), "NO_COLOR=1", "TERM=dumb", "LC_ALL=C", "TMPDIR="+tmpRoot, "PATH="+path)
+	cmd.Env = append(environWithout("PATH", sandboxMarker), "NO_COLOR=1", "TERM=dumb", "LC_ALL=C", "TMPDIR="+tmpRoot, "PATH="+path)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

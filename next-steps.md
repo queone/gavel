@@ -406,6 +406,7 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
   Swift guides, Rust and Swift pin commands, the DOC contract (127 lines), DOC guide and starters. The folder
   map is in `upkeep.md`.
 - Running step 2 done: `parle` v0.24.3. Step 3 done: v0.24.4 cut the four docs.
-- Step 4: the baseline set is ported (`buildtest/`, 3,092 lines) and Codex reviewed it. It waits for the
-  Director's review. Then step 5: the `build.sh` releases by theme, each fix with its failing test first.
+- Step 4 done: the baseline set (`buildtest/`, 3,092 lines), Codex reviewed; `gavel` is public at 7a9b6f0.
+- Step 5, theme 1 (Govna-only and dead code): `build.sh` 3,594 to 3,448, copied into `parle` with its
+  Project Rules line reworded. It waits for the `parle` release (v0.24.5). Next theme: the cuts.
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).

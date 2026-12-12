@@ -1340,3 +1340,13 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
 - The fixes that mattered: the harness now isolates `HOME`, `BASH_ENV`, and Git's repository variables. The
   signal test now goes through `rel_run`'s own trap. A `plan.md` fixture was not a valid plan, and a weaker
   check had hidden it.
+
+### Step 5, theme 1: Govna-only and dead code (2026-12-12)
+
+- Cut from the Go master: the canon-version check, `TemplateVersion` and `internal/templates/` targets, the
+  validation-token refusals, `yel5`, `grn5`, `run_streaming_in_dir`, `_release_core_main` with its cleanup
+  and signal handler, and `_prep_owned_open` and `_prep_owned_close`. 3,594 to 3,448 (-146; map est. -140).
+- The child messages no longer name `govna rm --child` or `govna audit`; they name the hand step.
+- No new test: nothing cut had a caller or a fixture. The baseline set and `parle`'s full build pass.
+- No Codex review: a cut of dead code with no change of behavior for `parle`.
+- `parle`: `build.sh` copied whole; the Project Rules line now points at `canon/stacks/go/build.sh`.

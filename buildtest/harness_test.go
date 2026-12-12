@@ -23,7 +23,7 @@ var bash5 string
 // CODEX_SANDBOX, so each fixture builds as an ordinary build unless a case
 // sets the marker.
 func TestMain(m *testing.M) {
-	for _, name := range []string{sandboxMarker, "BASH_ENV", "ENV", "GOVNA_PREP_VALIDATION_TOKEN", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"} {
+	for _, name := range []string{sandboxMarker, "BASH_ENV", "ENV", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"} {
 		os.Unsetenv(name)
 	}
 	if path, err := exec.LookPath("bash"); err == nil {
