@@ -1413,3 +1413,16 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
 - Declined twice: "a failed first write still prints the command". Restoring an unchanged file writes the
   same content back, so it does no harm.
 - The contract's V118 stays: its release half still needs the words.
+- Released as `parle` v0.24.10.
+
+### Step 5, theme 7: T9, release only from the release branch (2026-12-12)
+
+- Prep (dry run included) and release refuse a branch other than origin's default branch, when Git records
+  one, else `main`, before any write. +15 lines (3,057).
+- Test first: two prep cases (a feature branch; `main` while origin's default is `trunk`) and one release
+  case failed before the fix.
+- The harness now starts every test repository on `main` (`init.defaultBranch` through `GIT_CONFIG_*`), so
+  fixtures no longer depend on Git's built-in default.
+- Every local repo with a `build.sh` is on `main`; `parle` and `swift-repo` record no origin default and fall back
+  to `main`. A `parle` dry-run prep passed.
+- No Codex review: one small check with its tests.

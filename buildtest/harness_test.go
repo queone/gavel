@@ -21,7 +21,7 @@ var bash5 string
 // TestMain isolates every test from the host: a temp HOME, no global or system
 // Git config, no Git repository variables, no BASH_ENV, and no outer
 // CODEX_SANDBOX, so each fixture builds as an ordinary build unless a case
-// sets the marker.
+// sets the marker. New repositories start on main, the release branch.
 func TestMain(m *testing.M) {
 	for _, name := range []string{sandboxMarker, "BASH_ENV", "ENV", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"} {
 		os.Unsetenv(name)
@@ -38,7 +38,8 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "buildtest: needs Bash 5.0 or later first on PATH and a temp folder:", err)
 		os.Exit(1)
 	}
-	for name, value := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"} {
+	for name, value := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultBranch", "GIT_CONFIG_VALUE_0": "main"} {
 		os.Setenv(name, value)
 	}
 	code := m.Run()

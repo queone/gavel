@@ -363,6 +363,9 @@ func TestReleaseRefusals(t *testing.T) {
 		{name: "unknown option", args: []string{"v1.0.0", "AC29 release", "--force"}, wants: []string{`usage: rel vX.Y.Z "release message" [--yes|-y]`}},
 		// A dated tag is not a Go release tag, so the build refuses it as an argument.
 		{name: "dated tag", args: []string{"v26.12.08a", "AC29 release"}, wants: []string{`unsupported argument "v26.12.08a"`}},
+		{name: "branch other than main", args: []string{"v1.0.0", "AC29 release", "--yes"}, setup: func(t *testing.T, dir string) {
+			gitFixture(t, dir, "checkout", "-q", "-b", "feature")
+		}, wants: []string{"release: branch feature is not the release branch main; check out main and rerun"}},
 		{name: "detached HEAD", args: []string{"v1.0.0", "AC29 release", "--yes"}, setup: func(t *testing.T, dir string) {
 			gitFixture(t, dir, "checkout", "-q", "--detach")
 		}, wants: []string{"HEAD is detached", "check out the release branch"}},

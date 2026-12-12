@@ -255,6 +255,14 @@ func TestPrepRefusals(t *testing.T) {
 	}{
 		{name: "named AC without a file", message: "AC31 fix",
 			want: "prep: AC31 must select exactly one govna/ac31-*.md file; found 0", unchanged: true},
+		{name: "branch other than main", setup: func(t *testing.T, dir string) {
+			gitFixture(t, dir, "checkout", "-q", "-b", "feature")
+		}, want: "prep: branch feature is not the release branch main; check out main and rerun", unchanged: true},
+		// origin's default branch, when Git records one, is the release branch.
+		{name: "branch other than origin's default", setup: func(t *testing.T, dir string) {
+			gitFixture(t, dir, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+			gitFixture(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+		}, want: "prep: branch main is not the release branch trunk; check out trunk and rerun", unchanged: true},
 		{name: "capture fails", setup: func(t *testing.T, dir string) {
 			asUser(t)
 			locked := filepath.Join(dir, "notes/locked.txt")
