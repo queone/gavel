@@ -3,5 +3,6 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.2.0 | Adopt gavel's own contract, guides, build script, and plan |
 | 0.1.1 | Review round limits move into `parle guide`; the AC template's data-change rule covers only data that outlives one run |
 | 0.1.0 | First version for the proof: the slim contract, guides, starters, and the Go `build.sh` as in `parle` v0.24.15 |

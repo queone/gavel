@@ -13,7 +13,8 @@ a few guides, starter files, and a `build.sh` that builds, checks, prepares, and
 - `upkeep.md`: the rules for changing the canon. It is not copied into a repository.
 - `next-steps.md` and `trial/`: the plan and the records of the trial.
 
-No `AGENTS.md` sits at the root, so a session started here loads no contract.
+`gavel` follows its own contract: the root `AGENTS.md`, `build.sh`, and the guides under `govna/` are copies
+of the canon. `plan.md` holds the open work. A new canon rule is judged in a Plain session, as `upkeep.md` says.
 
 ## Adopting
 

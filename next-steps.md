@@ -485,7 +485,57 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
   - Plan-review record for each proof AC: the change each finding caused, whether it survived to release,
     and the review's time; the Director's judgment as a separate field.
   - Three ordinary ACs prove ordinary work only. DOC, the stop at the last round, and parity with Govna need
-    their own checks before the comparison (the Director's choice, pending).
+    their own checks before the comparison (the Director, 2026-12-12: keep three ACs; check those apart).
+- `gavel` v0.1.1 and `parle` v0.25.1 are out. The first counted proof AC is IE26 (the Director, 2026-12-12).
+- Proof AC 1, AC29 (IE26), plan stop: Claude found 0 High, 2 Medium, 10 Low in 2m38s; the plan holds both
+  full screens, with the Director's approval of them as a gate (AT1). The meaning matches the live screens;
+  help lines drop from 406 to 101 columns; the guide grows 69 to 96 lines through blank lines only, at about
+  the same characters. The AC does not record the findings, so the Director's `Implement` asks the agent to
+  list each plan finding with its change in the change report.
+- AC29 change stop: Claude found 0 High, 0 Medium, 4 Low in 2m46s; two fixed, two left with reasons. Diff:
+  4 files, +308 -170, no behavior change. Installed screens match the approved previews byte for byte.
+- AC29 plan-review record: 12 findings in 2m38s. 9 put back meaning the rewrite lost or changed (topic
+  order, the general fallback warning, "did not name", the reviewer requirement, reviewer and caller
+  selection, the cleanup age, answer paths, limits and memory and attribution details); 3 were scope or
+  layout (built-in option text, empty blank lines, alignment). All survived to the final screens. The
+  Director's judgment: pending.
+- Proof release 1 of 3: AC29 released as `parle` v0.26.0 with `rel`, clean (2026-12-12). Ideas left in
+  `parle`'s `plan.md`: IE25 and IE28.
+- Proof AC 2: IE28, written by Codex (the Director, 2026-12-12). IE25 can go to a Claude agent later, which
+  would also run the contract with the other writer.
+- AC30 (IE28) plan stop: Claude found 0 High, 1 Medium, 3 Low in 59s. The fix (a temporary `GOCACHE` for
+  focused tests) is one agent's habit in one environment, so it went into the Director's Codex preferences
+  instead of `parle`'s rules (lesson 1; the Director, 2026-12-12). AC30 is dropped and does not count;
+  IE28 and the AC file leave `parle` as a direct change in the next release. Proof AC 2 needs another idea.
+  (That dropped plan was never committed, so the IE25 plan below reuses the number AC30.)
+- Proof AC 2, AC30 (IE25), written by Claude, plan stop: Codex found 0 High, 5 Medium, 2 Low in 1m9s. Plan
+  findings: AT8 now runs a full exchange (scope), AT9 passes when rules fail and are removed, only the rules
+  AT8 shows are added, `end`/`sweep` text says they clear more than one answer; the rest strengthened tests
+  (AT1, AT3, AT6). Recommended narrowing: drop `parle answer --own/--other`, since `compare` already refuses
+  a non-empty, locked OUTDIR; keep the path in the error and the `end`/`sweep` cleanup.
+- AC30 second plan round (the Director's `consult`): Codex found 0 High, 2 Medium, 1 Low in 28s. It agreed
+  with the agent's flag form but did not weigh dropping the command. Findings: AT8 needs a fresh session for
+  each path form (an approval in the first run could hide a prompt in the second), AT9 keeps each working
+  rule, AT6 uses two callers.
+- The Director (2026-12-12): `Implement` AC30 narrowed: no `parle answer --own/--other`; the error keeps the
+  path; `end` and `sweep` clear saved compare answers.
+- AC30 change stop: Codex found 0 High, 3 Medium, 1 Low in 1m14s; three fixed, one rejected with a reason.
+  7 files, +210 -10; full build passes; three tests shown to fail without the fix. Deviation: two behaviors
+  the AC did not name were added during the change (skip a saved answer while its compare runs; a
+  `parle: kept` warning) and reported afterwards, against "stop and ask before a fix adds a behavior".
+  Recommended: keep both, count AC30 as not clean. Candidate rule for after the proof: a fix that only makes
+  approved behavior safer, with no new capability, may go ahead without a stop if the report names it.
+  AT7 (live prompt check) waits on the Director.
+- AC30 live checks: in default mode, Claude Code's Write and Read tools prompted under both `/tmp` and
+  `/private/tmp`; `parle`'s four new README rules stop every prompt, so `parle` need not handle exchange
+  files. The Director (2026-12-12): release AC30 with `rel`; keep both added behaviors; AC30 counts as not
+  clean, so proof AC 2 needs another AC. `parle`'s README rules are now in the Director's global Claude
+  settings (pushed with `macfit`).
+- The Director (2026-12-12): with no new `parle` work, `gavel` adopts its own contract now, and the rest of
+  the proof runs in `gavel`. One direct change: root `AGENTS.md` (canon plus two Project Rules), byte copies
+  of `build.sh`, the three guides, and the Go `.gitignore`, and a canon-format `plan.md` (IE1 to IE7) from
+  the open items here. `upkeep.md`'s Plain-session line now reads as decided. `gavel`'s first full build
+  passed. This replaces the layout notes above on a Plain root. Next proof AC: IE1, `gavel`'s `arch.md`.
 - After AC28 ships, add this idea to `parle`'s `plan.md` (the Director, 2026-12-12): in the Codex sandbox, a
   focused `go test` still asks the Director for access to the Go build cache, though the full build runs
   there without a prompt since AC27. Find a way for focused tests to run without that prompt.
