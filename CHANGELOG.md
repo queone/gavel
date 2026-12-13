@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.9.0 | Move upkeep to AGENTS.md (AC5) and fix Govna version in plan and history |
 | 0.8.0 | Record twenty job decisions, move IE5 to Open and add IE9 for upkeep rules |
 | 0.7.0 | Report proof checks (AC4) and add shared build logic to the comparison plan |
 | 0.6.0 | Record three clean releases and keep plan review automatic |

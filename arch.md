@@ -8,7 +8,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 
 | Path | Purpose |
 |---|---|
-| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root also holds the upkeep rules, plan, history and [archived trial notes](next-steps.md). |
+| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root also holds the plan, history and [archived trial notes](next-steps.md). |
 | `govna/` | The guides this project uses and its active written change plans (ACs). |
 | `buildtest/` | Go tests for the master Go build script. |
 | `canon/` | The shared agreement for code repositories and the masters below. |
@@ -55,8 +55,9 @@ Only Go has a complete build and release path today.
 - `gavel` owns the whole build script and shared files without a local section, such as the AC template.
 
 In this repository, `build.sh` and the guides in `govna/` match their masters byte for byte.
-The root `AGENTS.md` adds local rules for work on the masters. See [upkeep.md](upkeep.md) for
-the copying rules.
+The root [Project Rules](AGENTS.md#project-rules) list the master locations, say when to use a
+Plain session without a project contract and specify what to copy to adopters.
+The local rules stay in `gavel`.
 
 ## From request to release
 

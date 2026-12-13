@@ -2,6 +2,16 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.9.0
+
+Changed:
+- The eleven rules for maintaining the canon now load with the root [Project Rules](AGENTS.md#project-rules).
+  They stay local to `gavel`.
+- The plan and the v0.7.0 entry now give v0.88.0 as the release in which Govna rejected `govna build`.
+
+Removed:
+- The separate `upkeep.md` guide is no longer needed.
+
 ## v0.8.0
 
 Decisions:
@@ -18,7 +28,7 @@ Added:
 
 Changed:
 - The comparison in `plan.md` now asks whether the shared part of `build.sh` belongs in the
-  binary and why Govna rejected that approach in v0.90.0.
+  binary and why Govna rejected that approach in v0.88.0.
 
 ## v0.6.0
 
@@ -91,7 +101,7 @@ Decisions:
 - Keep tests and documentation with the change.
 - Limit the exception after a passing full build to edits to the active plan alone.
 - Install starter files once.
-- Preserve local sections when [copying shared rules](upkeep.md).
+- Preserve local sections when [copying shared rules](AGENTS.md#project-rules).
 - Give each child the same build script as its parent.
 - Remove shipped ideas by hand because automatic removal by reference could delete unrelated text.
 - Check every changed path against the batch because preparation can include unrelated files.

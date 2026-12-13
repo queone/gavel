@@ -8,15 +8,17 @@ Three clean releases in `parle` and `gavel` completed the proof. The comparison 
 
 ## Layout
 
-- `canon/`: the files that go into a repository. `upkeep.md` says which folder holds which master.
+- `canon/`: the files that go into a repository.
 - `buildtest/`: the Go tests for `canon/stacks/go/build.sh`. Run `go test ./buildtest/`.
-- `upkeep.md`: the rules for changing the canon. It is not copied into a repository.
+- [Project Rules](AGENTS.md#project-rules) list the master files by folder and explain how to change
+  and copy them. These rules stay in `gavel`.
 - [Plan](plan.md) lists open work.
 - [History](history.md) records settled decisions by release, including why plan review stays automatic.
 - [Trial notes](next-steps.md) and [supporting files](trial/) preserve the original evidence.
 
-`gavel` follows its own contract: the root `AGENTS.md`, `build.sh`, and the guides under `govna/` are copies
-of the canon. A new canon rule is judged in a Plain session, as `upkeep.md` says.
+`gavel` copies its shared contract, Go build script and guides from the canon.
+The root `AGENTS.md` adds [Project Rules](AGENTS.md#project-rules) that say when to use a Plain
+session, one with no project contract loaded.
 
 ## Adopting
 
