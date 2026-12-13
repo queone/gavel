@@ -361,7 +361,7 @@ Stop 6a, release rules (G13, G14a, G14b, G14c), 2026-12-12, all as recommended:
 - V114 gains: in Rust, Swift, and DOC run `./build.sh fit` before prep, until T2.
 - CHANGELOG conventions: the heading plus one line. -10.
 - Add before `rel`: list every path, files in new folders included; stop on any path outside the batch. +1
-  until T1.
+  (T1 does not replace it: prep's tree holds a stray file changed before prep.)
 - Add `.env` to the Rust, Swift, and DOC `.gitignore` starters.
 - Reword V118: if prep or release fails, report what changed, what failed, and what can be recovered;
   retry nothing.
@@ -418,7 +418,8 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
   from `main`" and "no `AC` and digits inside another word" (the Director, 2026-12-12).
 - Before a Rust, Swift, or DOC repo adopts `gavel`: give its `build.sh` T3 and T9 first; the contract no
   longer guards those.
-- T1 (release takes prep's tree; the build hint points to prep): pending `parle` v0.24.12.
-  Next: the commit-failure recovery lines, the child-folder check, the line-one child pointer, and the
-  `v` hint.
+- T1 (release takes prep's tree; the build hint points to prep): `parle` v0.24.12. The contract's
+  release line then lost "Run only the command that a successful prep prints" (the Director, 2026-12-12).
+- Recovery lines after a failed commit check: pending `parle` v0.24.13.
+  Next: the child-folder check, the line-one child pointer, and the `v` hint.
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).

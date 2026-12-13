@@ -1441,3 +1441,16 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
   message; the missing-tree test checks exit 2). Declined "test the prompt too": the test already fails
   if the refusal comes after the prompt.
 - T1 does not catch a file outside the batch that was already changed before prep: prep's tree holds it.
+- Released as `parle` v0.24.12, with the V106 and T3 contract cuts that waited in `parle`'s `AGENTS.md`.
+- The contract line then became "Before the release, list every changed path ..."; the script now enforces
+  "run only the printed command" (the Director, 2026-12-12).
+
+### Step 5, theme 9: recovery lines after a failed commit check (2026-12-12)
+
+- When the release commit fails its tree, message, or clean-tree check, release now prints that no tag or
+  push was attempted and a command that undoes the commit and keeps its files: `git reset --soft <head>`,
+  or `git update-ref -d HEAD` on a first commit. +6 lines (3,088).
+- Test first: four commit-check cases (one a first commit) failed before the fix; the test runs the printed
+  command and checks HEAD and the files. A mutation that always prints the first-commit form fails.
+- Also fixed: two recovery lines still said "the same two-argument release command"; T1 made it three.
+- No Codex review: one small check with its tests.

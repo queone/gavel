@@ -363,7 +363,7 @@ func TestReleaseFailureOrdering(t *testing.T) {
 	const probe = "source ./build.sh\n_color_init\n_release_compile_validate_install() { return %d; }\nprintf 'y\\n' | rel_run v1.2.3 'AC29 release'\n"
 	beforeRemote := remoteRefs(t, remote)
 	out, err := run(t, dir, "", "-c", fmt.Sprintf(probe, 9))
-	if err == nil || !strings.Contains(out, "no tag or push was attempted") || !strings.Contains(out, "rerun the same two-argument release command") {
+	if err == nil || !strings.Contains(out, "no tag or push was attempted") || !strings.Contains(out, "rerun the same release command") {
 		t.Fatalf("release compile failure: %v: %s", err, out)
 	}
 	if len(gitFixtureOutput(t, dir, "tag", "--list")) != 0 || headMessage(t, dir) != "AC29 release" || remoteRefs(t, remote) != beforeRemote {
@@ -446,22 +446,32 @@ func TestReleaseRefusals(t *testing.T) {
 }
 
 // TestReleaseRejectsCorruptedResults corrupts each release step's result
-// and checks that the release refuses before any push.
+// and checks that the release refuses before any push. A failed commit check
+// prints a command that undoes the commit and keeps its files.
 func TestReleaseRejectsCorruptedResults(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, mutation, refusal string }{
-		{"staged tree", `if [ "$1" = add ] && [ -z "${GIT_INDEX_FILE:-}" ]; then printf 'corrupt\n' >> notes.txt; command git add notes.txt; fi`, "staged tree differs from the approved candidate"},
-		{"committed tree", `if [ "$1" = commit ]; then printf 'corrupt\n' >> notes.txt; command git add notes.txt; command git commit --amend --no-verify -qm 'guard safety'; fi`, "new commit differs from the approved candidate tree"},
-		{"commit message", `if [ "$1" = commit ]; then command git commit --amend --no-verify -qm 'wrong message'; fi`, "new commit message differs from the approved release message"},
-		{"dirt after commit", `if [ "$1" = commit ]; then printf 'corrupt\n' >> notes.txt; fi`, "working tree is not clean after commit"},
-		{"tag target", `if [ "$1" = tag ]; then command git tag -f v1.0.0 HEAD^; fi`, "created tag does not identify verified HEAD"},
+	const commitTree = `if [ "$1" = commit ]; then printf 'corrupt\n' >> notes.txt; command git add notes.txt; command git commit --amend --no-verify -qm 'guard safety'; fi`
+	for _, tc := range []struct {
+		name, mutation, refusal string
+		undo, unborn            bool
+	}{
+		{"staged tree", `if [ "$1" = add ] && [ -z "${GIT_INDEX_FILE:-}" ]; then printf 'corrupt\n' >> notes.txt; command git add notes.txt; fi`, "staged tree differs from the approved candidate", false, false},
+		{"committed tree", commitTree, "new commit differs from the approved candidate tree", true, false},
+		{"committed tree, first commit", commitTree, "new commit differs from the approved candidate tree", true, true},
+		{"commit message", `if [ "$1" = commit ]; then command git commit --amend --no-verify -qm 'wrong message'; fi`, "new commit message differs from the approved release message", true, false},
+		{"dirt after commit", `if [ "$1" = commit ]; then printf 'corrupt\n' >> notes.txt; fi`, "working tree is not clean after commit", true, false},
+		{"tag target", `if [ "$1" = tag ]; then command git tag -f v1.0.0 HEAD^; fi`, "created tag does not identify verified HEAD", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			remote := prepareUnbornReleaseFixture(t, dir, "1.0.0", "guard safety")
-			gitFixture(t, dir, "add", ".")
-			gitFixture(t, dir, "commit", "-qm", "baseline")
+			baseline := ""
+			if !tc.unborn {
+				gitFixture(t, dir, "add", ".")
+				gitFixture(t, dir, "commit", "-qm", "baseline")
+				baseline = revParse(t, dir, "HEAD")
+			}
 			writeBuildFixture(t, filepath.Join(dir, "notes.txt"), []byte("candidate\n"), 0o644)
 			out, err := run(t, dir, "", "-c", `source ./build.sh
 _color_init
@@ -477,6 +487,22 @@ rel_run v1.0.0 'guard safety'
 `)
 			if err == nil || !strings.Contains(out, tc.refusal) || strings.Contains(out, "UNEXPECTED PUSH") || remoteRefs(t, remote) != "" {
 				t.Fatalf("corrupted %s was not refused before push: %v\n%s", tc.name, err, out)
+			}
+			const lead = "recovery: no tag or push was attempted; to undo the release commit and keep its files, run:\n  "
+			_, rest, found := strings.Cut(out, lead)
+			if found != tc.undo {
+				t.Fatalf("undo command printed = %v, want %v:\n%s", found, tc.undo, out)
+			}
+			if !tc.undo {
+				return
+			}
+			undo, _, _ := strings.Cut(rest, "\n")
+			if got, err := run(t, dir, "", "-c", undo); err != nil {
+				t.Fatalf("undo %q: %v\n%s", undo, err, got)
+			}
+			head, _ := exec.Command("git", "-C", dir, "rev-parse", "-q", "--verify", "HEAD").Output()
+			if strings.TrimSpace(string(head)) != baseline || !strings.Contains(string(gitFixtureOutput(t, dir, "status", "--porcelain")), "notes.txt") {
+				t.Fatalf("undo %q left HEAD at %q, want %q, or lost the release files", undo, head, baseline)
 			}
 		})
 	}
