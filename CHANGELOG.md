@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.7.0 | Report proof checks (AC4) and add shared build logic to the comparison plan |
 | 0.6.0 | Record three clean releases and keep plan review automatic |
 | 0.5.0 | Fix Go version checks (AC3), update proof and record Go behavior in history |
 | 0.4.0 | Separate open work from trial decisions and archive the evidence (AC2) |

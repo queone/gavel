@@ -2,6 +2,18 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.7.0
+
+Added:
+- [Proof checks](trial/proof-checks.md) trace the documentation rules and the final review stop
+  through worked examples. Neither walkthrough tested a live session.
+- Of 64 Govna jobs, eight retain their main outcome, five use a different process, 46 retain
+  only part and five have no equivalent in `gavel`.
+
+Changed:
+- The comparison in `plan.md` now asks whether the shared part of `build.sh` belongs in the
+  binary and why Govna rejected that approach in v0.90.0.
+
 ## v0.6.0
 
 Changed:
