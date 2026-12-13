@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -262,10 +263,57 @@ func fakeBinDir(t *testing.T, tools map[string]string) string {
 	return bin
 }
 
+// preparedTree returns the tree of dir's files, untracked ones included, as
+// prep and release capture it.
+func preparedTree(t *testing.T, dir string) string {
+	t.Helper()
+	index := filepath.Join(t.TempDir(), "index")
+	git := func(args ...string) (string, error) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+index)
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	if _, err := git("rev-parse", "-q", "--verify", "HEAD"); err == nil {
+		if _, err := git("read-tree", "HEAD"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := git("add", "-A", "--", "."); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := git("write-tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
+// releaseCommand returns the arguments of the release command that prep
+// printed in out.
+func releaseCommand(t *testing.T, out string) []string {
+	t.Helper()
+	_, line, found := strings.Cut(out, "Run below to release:\n./build.sh ")
+	if !found {
+		t.Fatalf("prep printed no release command:\n%s", out)
+	}
+	line, _, _ = strings.Cut(line, "\n")
+	split, err := exec.Command(bash5, "-c", `eval "set -- $1"; printf '%s\0' "$@"`, "_", line).Output()
+	if err != nil {
+		t.Fatalf("split %q: %v", line, err)
+	}
+	return strings.Split(strings.TrimSuffix(string(split), "\x00"), "\x00")
+}
+
 // runRelease runs build.sh in dir with fakeReleaseGo on PATH, so a release
-// can compile, validate, and install its utility at version.
+// can compile, validate, and install its utility at version. Unless args name
+// a tree, the release takes the tree of dir's files, as if prep had printed it.
 func runRelease(t *testing.T, dir, version string, args ...string) (string, error) {
 	t.Helper()
+	if !slices.ContainsFunc(args[min(2, len(args)):], func(arg string) bool { return strings.HasPrefix(arg, "--tree=") }) {
+		args = append(args, "--tree="+preparedTree(t, dir))
+	}
 	external := t.TempDir()
 	tmpRoot := filepath.Join(external, "tmp")
 	if err := os.MkdirAll(tmpRoot, 0o755); err != nil {

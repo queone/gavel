@@ -1426,3 +1426,18 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
 - Every local repo with a `build.sh` is on `main`; `parle` and `swift-repo` record no origin default and fall back
   to `main`. A `parle` dry-run prep passed.
 - No Codex review: one small check with its tests.
+
+### Step 5, theme 8: T1, release takes the tree prep prepared (2026-12-12)
+
+- Prep prints `./build.sh vX.Y.Z "message" --tree=<after-tree>`; release refuses a missing tree, a second
+  tree, and any tree that differs from the files it would commit (on a retry, the committed tree). The
+  check runs before the prompt and before any write. The dry run now prints the prep command. +25 lines
+  (3,082).
+- Test first: a file written after prep made the release refuse with no state change; a release that
+  failed after its commit still retries with the same tree. A mutation that skips the check fails the test.
+- The build's closing hint now points to prep (`./build.sh prep vX.Y.Z`), since a bare release is refused.
+- Codex through `parle`, 1 ask in 2m52s: 0 High, 1 Medium, 4 Low. Fixed the Medium (a second `--tree`
+  overrode the first) and three Lows (reset the tree on entry; the harness reads `--tree` only after the
+  message; the missing-tree test checks exit 2). Declined "test the prompt too": the test already fails
+  if the refusal comes after the prompt.
+- T1 does not catch a file outside the batch that was already changed before prep: prep's tree holds it.

@@ -414,7 +414,11 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
 - T8 (`plan.md` flags bad item starts) and the "no bare AC number" contract cut: `parle` v0.24.8.
 - T3 (word-bounded AC parse) and the `plan.md` header cut: `parle` v0.24.9.
 - T5 (a failed prep prints a restore command): `parle` v0.24.10.
-- T9 (release only from the release branch): in `parle`, waiting for v0.24.11.
-  Next: T1 (T2 is already done in Go); then the commit-failure recovery lines, the child-folder
-  check, the line-one child pointer, and the `v` hint.
+- T9 (release only from the release branch): `parle` v0.24.11. The contract then lost "Run a release only
+  from `main`" and "no `AC` and digits inside another word" (the Director, 2026-12-12).
+- Before a Rust, Swift, or DOC repo adopts `gavel`: give its `build.sh` T3 and T9 first; the contract no
+  longer guards those.
+- T1 (release takes prep's tree; the build hint points to prep): pending `parle` v0.24.12.
+  Next: the commit-failure recovery lines, the child-folder check, the line-one child pointer, and the
+  `v` hint.
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).

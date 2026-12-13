@@ -151,7 +151,7 @@ func TestPrepStopsOnFindingBeforeAnyWrite(t *testing.T) {
 			before := gitState(t, dir)
 			for _, args := range [][]string{{"prep", "-n", "v1.0.0", "Fix docs"}, {"prep", "v1.0.0", "Fix docs"}} {
 				out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
-				if err == nil || !strings.Contains(out, tc.want+"\n") || !strings.Contains(out, tc.count) || strings.Contains(out, "./build.sh v1.0.0") {
+				if err == nil || !strings.Contains(out, tc.want+"\n") || !strings.Contains(out, tc.count) || strings.Contains(out, "prep command:") || strings.Contains(out, "Run below to release:") {
 					t.Fatalf("%v did not stop on the finding: err=%v\n%s", args, err, out)
 				}
 				if gitState(t, dir) != before {

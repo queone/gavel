@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -145,18 +146,18 @@ func TestFirstReleaseInEmptyRepository(t *testing.T) {
 	writeBuildFixture(t, changelogPath, []byte(emptyChangelog), 0o644)
 	const message = "first release"
 	mainBefore, changelogBefore := mustRead(t, mainPath), mustRead(t, changelogPath)
-	if dry, err := run(t, dir, "", "./build.sh", "prep", "-n", "v1.0.0", message); err != nil || !strings.Contains(dry, "release command:") ||
+	if dry, err := run(t, dir, "", "./build.sh", "prep", "-n", "v1.0.0", message); err != nil || !strings.Contains(dry, "prep command:") ||
 		!bytes.Equal(mustRead(t, mainPath), mainBefore) || !bytes.Equal(mustRead(t, changelogPath), changelogBefore) {
 		t.Fatalf("prep dry run without commits: %v:\n%s", err, dry)
 	}
-	if out, err := run(t, dir, "", "./build.sh", "prep", "v1.0.0", message); err != nil ||
-		!strings.HasSuffix(out, "\nPackage complete: v1.0.0, first release because <reason>.\n\nRun below to release:\n./build.sh v1.0.0 'first release'\n") {
-		t.Fatalf("prep without commits: %v:\n%s", err, out)
+	prepOut, err := run(t, dir, "", "./build.sh", "prep", "v1.0.0", message)
+	if err != nil || !strings.Contains(prepOut, "\nPackage complete: v1.0.0, first release because <reason>.\n\nRun below to release:\n./build.sh v1.0.0 'first release' --tree=") {
+		t.Fatalf("prep without commits: %v:\n%s", err, prepOut)
 	}
 	if _, err := exec.Command("git", "-C", dir, "rev-parse", "-q", "--verify", "HEAD").CombinedOutput(); err == nil {
 		t.Fatal("prep made a commit")
 	}
-	out, err := runRelease(t, dir, "1.0.0", "v1.0.0", message, "--yes")
+	out, err := runRelease(t, dir, "1.0.0", append(releaseCommand(t, prepOut), "--yes")...)
 	if err != nil {
 		t.Fatalf("release without commits: %v:\n%s", err, out)
 	}
@@ -181,6 +182,50 @@ func TestFirstReleaseInEmptyRepository(t *testing.T) {
 		if check[0] != check[1] {
 			t.Fatalf("got %q, want %q", check[0], check[1])
 		}
+	}
+}
+
+// TestReleaseTakesPreparedTree runs prep and then the release command it
+// printed: a file changed after prep makes the release refuse before approval;
+// once the change is undone, the command commits, and after a failure past the
+// commit, the same command reruns as a retry.
+func TestReleaseTakesPreparedTree(t *testing.T) {
+	t.Parallel()
+	dir := writeGoPrepBookkeepingFixture(t)
+	remote := addBareOrigin(t, dir)
+	out, err := run(t, dir, "", "./build.sh", "prep", "v1.0.1", "AC29 Ship it")
+	if err != nil {
+		t.Fatalf("prep: %v:\n%s", err, out)
+	}
+	command := append(releaseCommand(t, out), "--yes")
+	if !slices.Equal(command[:2], []string{"v1.0.1", "AC29 Ship it"}) || command[2] != "--tree="+preparedTree(t, dir) {
+		t.Fatalf("prep's release command does not name the prepared tree: %q", command)
+	}
+	if out, err := run(t, dir, "", "./build.sh", "v1.0.1", "AC29 Ship it", "--yes"); buildExitCode(t, err) != 2 ||
+		!strings.Contains(out, "release: --tree is missing; run the release command that prep printed") {
+		t.Fatalf("release ran without a tree: %v:\n%s", err, out)
+	}
+	if out, err := run(t, dir, "", append([]string{"./build.sh"}, append(command, "--tree=other")...)...); buildExitCode(t, err) != 2 ||
+		!strings.Contains(out, "--tree=TREE") {
+		t.Fatalf("release took a second tree: %v:\n%s", err, out)
+	}
+	notes := filepath.Join(dir, "notes.txt")
+	writeBuildFixture(t, notes, []byte("written after prep\n"), 0o644)
+	before := gitState(t, dir)
+	if out, err := runRelease(t, dir, "1.0.1", command...); err == nil || strings.Contains(out, "Proceed") ||
+		!strings.Contains(out, "release: the files differ from the tree prep prepared") || gitState(t, dir) != before {
+		t.Fatalf("release took files changed after prep: %v:\n%s", err, out)
+	}
+	if err := os.Remove(notes); err != nil {
+		t.Fatal(err)
+	}
+	failAfterCommit := "source ./build.sh\n_release_stack_after_commit() { return 9; }\nmain \"$@\"\n"
+	if out, err := run(t, dir, "", append([]string{"-c", failAfterCommit, "_"}, command...)...); err == nil || headMessage(t, dir) != "AC29 Ship it" {
+		t.Fatalf("release did not commit before its later step failed: %v:\n%s", err, out)
+	}
+	if out, err := runRelease(t, dir, "1.0.1", command...); err != nil || !strings.Contains(out, "Retry commit files:") ||
+		!strings.Contains(remoteRefs(t, remote), "refs/tags/v1.0.1 ") {
+		t.Fatalf("retry with the prepared tree: %v:\n%s", err, out)
 	}
 }
 
@@ -225,7 +270,11 @@ func TestGoLibraryReleasesFromItsTagAlone(t *testing.T) {
 	remote := addBareOrigin(t, dir)
 	trace := filepath.Join(t.TempDir(), "go.trace")
 	bin := fakeBinDir(t, map[string]string{"go": "#!/bin/bash\nprintf '%s\\n' \"$*\" >>\"$FAKE_TRACE\"\n[ \"$1\" != build ]\n"})
-	for _, args := range [][]string{{"prep", "v0.2.0", "library release"}, {"v0.2.0", "library release", "--yes"}} {
+	var prepOut string
+	for _, args := range [][]string{{"prep", "v0.2.0", "library release"}, nil} {
+		if args == nil {
+			args = append(releaseCommand(t, prepOut), "--yes")
+		}
 		cmd := exec.Command(bash5, append([]string{"./build.sh"}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb", "FAKE_TRACE="+trace, "PATH="+bin+":"+os.Getenv("PATH"))
@@ -234,6 +283,7 @@ func TestGoLibraryReleasesFromItsTagAlone(t *testing.T) {
 			t.Fatalf("%v: %v:\n%s", args, err, out)
 		}
 		if args[0] == "prep" {
+			prepOut = string(out)
 			continue
 		}
 		for _, want := range []string{"- release the library from its tag; compile and install no utility", "==> Release a library with no cmd/<target>/main.go from its tag alone"} {
@@ -336,12 +386,12 @@ func TestReleaseCommandEmission(t *testing.T) {
 	out, err := run(t, dir, "", "-c", `source ./build.sh
 _color_init
 msg="$1"
-out=$(_prep_emit_release_command v1.2.3 "$msg") || exit 10
+_prep_after_tree=TREE
+out=$(_prep_emit_package_report v1.2.3 "$msg") || exit 10
 line=$(printf '%s\n' "$out" | grep -F './build.sh ' | head -n 1) || exit 11
-line="./build.sh ${line#*./build.sh }"
 case "$line" in "./build.sh v1.2.3 '"*) ;; *) exit 12 ;; esac
 eval "set -- ${line#./build.sh }"
-[ "$#" -eq 2 ] && [ "$1" = v1.2.3 ] && [ "$2" = "$msg" ] || exit 13
+[ "$#" -eq 3 ] && [ "$1" = v1.2.3 ] && [ "$2" = "$msg" ] && [ "$3" = --tree=TREE ] || exit 13
 `, "_", "AC1 $HOME `uname` 'sq' \"dq\" \\ ; *")
 	if err != nil {
 		t.Fatalf("release command emission: %v: %s", err, out)
@@ -360,7 +410,7 @@ func TestReleaseRefusals(t *testing.T) {
 	}{
 		{name: "cancel", input: "n\n", args: []string{"v1.0.0", "AC29 release"}, wants: []string{"release aborted", "Proceed"}},
 		{name: "--yes with another version", args: []string{"v2.0.0", "AC106 other", "--yes"}, wants: []string{`is "1.0.0"; require "2.0.0"`}},
-		{name: "unknown option", args: []string{"v1.0.0", "AC29 release", "--force"}, wants: []string{`usage: rel vX.Y.Z "release message" [--yes|-y]`}},
+		{name: "unknown option", args: []string{"v1.0.0", "AC29 release", "--force"}, wants: []string{`usage: rel vX.Y.Z "release message" --tree=TREE [--yes|-y]`}},
 		// A dated tag is not a Go release tag, so the build refuses it as an argument.
 		{name: "dated tag", args: []string{"v26.12.08a", "AC29 release"}, wants: []string{`unsupported argument "v26.12.08a"`}},
 		{name: "branch other than main", args: []string{"v1.0.0", "AC29 release", "--yes"}, setup: func(t *testing.T, dir string) {
@@ -378,7 +428,8 @@ func TestReleaseRefusals(t *testing.T) {
 				tc.setup(t, dir)
 			}
 			before, beforeRemote := gitState(t, dir), remoteRefs(t, remote)
-			out, err := run(t, dir, tc.input, append([]string{"./build.sh"}, tc.args...)...)
+			args := append([]string{"./build.sh"}, tc.args...)
+			out, err := run(t, dir, tc.input, append(args, "--tree="+preparedTree(t, dir))...)
 			if err == nil || (tc.input == "" && strings.Contains(out, "Proceed")) || strings.Contains(out, "(--yes)") {
 				t.Fatalf("release was not refused before approval: %v:\n%s", err, out)
 			}

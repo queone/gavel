@@ -172,7 +172,7 @@ func TestPrepDryRunChecksEveryUtility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prep dry-run: %v: %s", err, out)
 	}
-	for _, want := range []string{"multi-utility repo detected (2 programVersion targets", "cmd/alpha/main.go", "cmd/beta/main.go", "release command:"} {
+	for _, want := range []string{"multi-utility repo detected (2 programVersion targets", "cmd/alpha/main.go", "cmd/beta/main.go", "prep command:"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("prep output omits %q: %s", want, out)
 		}

@@ -53,9 +53,9 @@ func TestPrepIsBookkeepingOnly(t *testing.T) {
 			command = after
 		}
 	}
-	probe := exec.Command(bash5, "-c", `eval "set -- $REPRO"; printf '%s\n%s\n%s\n' "$#" "$1" "$2"`)
+	probe := exec.Command(bash5, "-c", `eval "set -- $REPRO"; printf '%s\n%s\n%s\n%s\n' "$#" "$1" "$2" "$3"`)
 	probe.Env = append(os.Environ(), "REPRO="+command)
-	if decoded, err := probe.CombinedOutput(); err != nil || string(decoded) != "2\nv1.2.3\n"+message+"\n" {
+	if decoded, err := probe.CombinedOutput(); err != nil || string(decoded) != "3\nv1.2.3\n"+message+"\n--tree="+preparedTree(t, dir)+"\n" {
 		t.Fatalf("release command %q decoded=%q err=%v", command, decoded, err)
 	}
 	if out, err := run(t, dir, "", "./build.sh", "prep", "--no-build", "v1.2.4", "AC29 again"); err == nil || !strings.Contains(out, "unsupported prep option") {
@@ -83,11 +83,11 @@ func TestPrepReleasesDirectChanges(t *testing.T) {
 	const message = "fix help typo"
 	before := gitState(t, dir)
 	out, err := run(t, dir, "", "./build.sh", "prep", "v1.2.3", message, "--dry-run")
-	if err != nil || !strings.Contains(out, "AC deletions:\n") || !strings.Contains(out, "release command:") || gitState(t, dir) != before {
+	if err != nil || !strings.Contains(out, "AC deletions:\n") || !strings.Contains(out, "prep command:") || gitState(t, dir) != before {
 		t.Fatalf("dry run without AC references: %v:\n%s", err, out)
 	}
 	out, err = run(t, dir, "", "./build.sh", "prep", "v1.2.3", message)
-	if err != nil || !strings.HasSuffix(out, "\nPackage complete: v1.2.3, first release because <reason>.\n\nRun below to release:\n./build.sh v1.2.3 'fix help typo'\n") {
+	if err != nil || !strings.HasSuffix(out, "\nPackage complete: v1.2.3, first release because <reason>.\n\nRun below to release:\n./build.sh v1.2.3 'fix help typo' --tree="+preparedTree(t, dir)+"\n") {
 		t.Fatalf("prep without AC references: %v:\n%s", err, out)
 	}
 	if changelog := string(mustRead(t, filepath.Join(dir, "CHANGELOG.md"))); !strings.Contains(changelog, "| Unreleased | |\n| 1.2.3 | "+message+" |\n") {
@@ -133,16 +133,16 @@ _prep_validate_ac_selection "$PWD" "$refs" "$(_prep_find_ac_files "$PWD" "$refs"
 func TestPrepDeletesACAndReportsClass(t *testing.T) {
 	t.Parallel()
 	const message = "AC29 Ship it's"
-	const command = "./build.sh v1.1.0 'AC29 Ship it'\\''s'\n"
+	const command = "./build.sh v1.1.0 'AC29 Ship it'\\''s'"
 	dir := writeGoPrepBookkeepingFixture(t)
 	gitFixture(t, dir, "tag", "v1.0.0")
 	gitFixture(t, dir, "commit", "-q", "--allow-empty", "-m", "after the tag")
 	dry, err := run(t, dir, "", "./build.sh", "prep", "--dry-run", "v1.1.0", message)
-	if err != nil || !strings.HasSuffix(dry, "\nrelease command:\n  "+command) || strings.Contains(dry, "Package complete:") {
+	if err != nil || !strings.HasSuffix(dry, "\nprep command:\n  "+strings.Replace(command, "./build.sh ", "./build.sh prep ", 1)+"\n") || strings.Contains(dry, "Package complete:") {
 		t.Fatalf("dry run: %v:\n%s", err, dry)
 	}
 	out, err := run(t, dir, "", "./build.sh", "prep", "v1.1.0", message)
-	if err != nil || !strings.HasSuffix(out, "\nPackage complete: v1.1.0, MINOR because <reason>.\n\nRun below to release:\n"+command) {
+	if err != nil || !strings.HasSuffix(out, "\nPackage complete: v1.1.0, MINOR because <reason>.\n\nRun below to release:\n"+command+" --tree="+preparedTree(t, dir)+"\n") {
 		t.Fatalf("prep: %v:\n%s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "govna", "ac29-fixture.md")); !os.IsNotExist(err) || strings.Count(out, "prep: deleted ") != 1 || !regexp.MustCompile(`(?m)^prep: deleted /\S+/govna/ac29-fixture\.md$`).MatchString(out) {
@@ -164,8 +164,8 @@ func TestPrepDeletesACAndReportsClass(t *testing.T) {
 		if tc.tag != "" {
 			gitFixture(t, dir, "tag", tc.tag)
 		}
-		out, err := run(t, dir, "", "-c", "source ./build.sh\n_prep_emit_package_report \"$1\" \"$2\"\n", "_", tc.version, "it's ready")
-		if want := "\nPackage complete: " + tc.version + ", " + tc.class + " because <reason>.\n\nRun below to release:\n./build.sh " + tc.version + " 'it'\\''s ready'\n"; err != nil || out != want {
+		out, err := run(t, dir, "", "-c", "source ./build.sh\n_prep_after_tree=TREE\n_prep_emit_package_report \"$1\" \"$2\"\n", "_", tc.version, "it's ready")
+		if want := "\nPackage complete: " + tc.version + ", " + tc.class + " because <reason>.\n\nRun below to release:\n./build.sh " + tc.version + " 'it'\\''s ready' --tree=TREE\n"; err != nil || out != want {
 			t.Errorf("tag %q version %s: %v\ngot  %q\nwant %q", tc.tag, tc.version, err, out, want)
 		}
 	}
@@ -308,7 +308,7 @@ func TestPrepRefusals(t *testing.T) {
 				t.Fatal(err)
 			}
 			out, err := run(t, dir, "", "-c", "export TMPDIR="+shellQuote(tmpRoot)+"\nsource ./build.sh\n_color_init\n"+tc.probe+`prep_main v1.2.3 "$1"`+"\n", "_", message)
-			if err == nil || !strings.Contains(out, tc.want) || strings.Contains(out, "release command:") || strings.Contains(out, "Package complete:") {
+			if err == nil || !strings.Contains(out, tc.want) || strings.Contains(out, "Run below to release:") || strings.Contains(out, "Package complete:") {
 				t.Fatalf("prep did not refuse with %q: %v\n%s", tc.want, err, out)
 			}
 			assertEmptyDir(t, tmpRoot)
@@ -353,7 +353,7 @@ func TestPrepDryRunWritesNoGitObjects(t *testing.T) {
 	gitBefore, workBefore := pathSnapshot(t, gitDir, "index"), pathSnapshot(t, dir, ".git")
 	for _, flag := range []string{"--dry-run", "-n"} {
 		out, err := run(t, dir, "", "./build.sh", "prep", flag, "v1.2.3", "AC29 dry run")
-		if err != nil || !strings.Contains(out, "release command:") {
+		if err != nil || !strings.Contains(out, "prep command:") {
 			t.Fatalf("prep %s: %v: %s", flag, err, out)
 		}
 		if pathSnapshot(t, gitDir, "index") != gitBefore || pathSnapshot(t, dir, ".git") != workBefore {

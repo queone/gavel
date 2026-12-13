@@ -157,7 +157,7 @@ func TestNoPackagePrepAndRelease(t *testing.T) {
 				t.Fatal("prep changed go.mod")
 			}
 			remote := addBareOrigin(t, dir)
-			out, err = runNoPackageBuild(t, dir, path, version, message, "--yes")
+			out, err = runNoPackageBuild(t, dir, path, append(releaseCommand(t, out), "--yes")...)
 			if err != nil {
 				t.Fatalf("release: %v\n%s", err, out)
 			}
@@ -166,6 +166,9 @@ func TestNoPackagePrepAndRelease(t *testing.T) {
 			}
 			if subject := strings.TrimSpace(string(gitFixtureOutput(t, dir, "log", "-1", "--format=%s"))); subject != message {
 				t.Fatalf("release commit subject = %q, want %q", subject, message)
+			}
+			if out, err := runNoPackageBuild(t, dir, path); err != nil || !strings.Contains(out, "\n    ./build.sh prep v0.1.1 \"<release message>\"\n") {
+				t.Fatalf("build after the release does not point to prep: %v\n%s", err, out)
 			}
 		})
 	}
