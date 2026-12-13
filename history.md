@@ -2,6 +2,22 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.14.0
+
+Added:
+- `gavel` installs, checks and updates shared Go and Rust project files from its own release.
+
+Removed:
+- `gavel drift` replaces `drift.sh` for offline checks.
+
+Decisions:
+- The Director reopened the v0.10.0 decision. Updates now write into adopters, meeting the trigger
+  for a binary. The binary carries its release's canon and restores `--version`.
+- Govna's v0.88.0 reason still holds. Each repository runs its own Bash copy of `build.sh` so
+  projects on different canon versions can use different build logic.
+- An unmarked repository can hold files from several releases after file-by-file updates.
+  Check each shared file against its own gavel release history.
+
 ## v0.13.0
 
 Changed:

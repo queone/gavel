@@ -10,9 +10,9 @@ Keeping them separate lets a project set local rules and keep its own records.
 |---|---|
 | Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root also holds the plan, history and [archived trial notes](next-steps.md). |
 | `govna/` | The guides this project uses and its active written change plans (ACs). |
-| `drift.sh` | Read-only check for missing or changed copies in Go and Rust projects. |
-| `buildtest/` | Go tests for both build scripts and the drift check. |
-| `canon/` | The shared agreement for code repositories and the masters below. |
+| `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go and Rust canon. |
+| `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
+| `canon/` | The shared agreement, the masters below and `embed.go` to package them. |
 | `canon/govna/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
 | `canon/starters/` | Initial documents for a new code repository. |
 | `canon/stacks/` | Groups files by programming language. |
@@ -71,20 +71,24 @@ The local rules stay in `gavel`.
 
 ### Checking released copies
 
-After a release changes `canon/`, the agent runs `./drift.sh` from the `gavel` root.
-It checks this repository and the sibling folders named in the [private list](README.md#checking-for-drift).
-Adoption status stays outside tracked files. Explicit paths bypass the list and select only
-the requested folders. The script compares working files with the masters at the highest
-local release tag. A missing, empty or unreadable list makes the default check incomplete.
-The root manifest selects the script and guides. A lone `go.mod` selects Go and a lone
-`Cargo.toml` selects Rust. With both or neither, an exact match to one tagged script selects
-the language. An ambiguous project makes the check incomplete.
+Go is required. Install with `go install github.com/queone/gavel/cmd/gavel@latest`.
+The binary embeds the canon for its own version. Each project runs its own Bash copy of
+`build.sh`, so different releases can use different build logic. Bare `gavel` prints help.
+Use `gavel version` to identify the release and `gavel init go` or `gavel init rust` in a fresh Git root.
+Move Govna projects by the [hand steps](README.md#moving-from-govna) first.
 
-It checks the bytes above the first matching boundary in the agreement and the build and
-development guides. It checks the entire change plan template and selected build script, including
-whether the script is executable. Missing copies count as drift. A missing project folder
-makes the check incomplete. The script skips children and starters. It cannot detect lost local
-practices below a boundary. Review the adopter's diff after copying.
+`gavel drift` and `gavel update` default to the working directory. They also take paths or
+`--all` from the gavel root for that root and the [private list](README.md#checking-for-drift).
+A lone root manifest selects Go or Rust. Otherwise a unique released script selects the stack.
+Both include children from `govna/children.txt`. Drift checks offline and writes nothing.
+Run `gavel drift --all` after a canon release.
+
+Update checks all targets before writing. It rejects downgrades and unknown shared bytes.
+The release index holds SHA-256 hashes by master path and tag. A versioned parent and its
+children must match that tag. Without an identity, each file can match a different release.
+Update keeps local bytes from the first exact boundary onward, skips starters and replaces the
+whole executable script. Review the Git diff. Use Git for recovery after a partial write.
+[Before prep](README.md#preparing-the-embedded-canon), refresh the root identity and index.
 
 ## From request to release
 

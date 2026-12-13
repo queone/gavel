@@ -1,5 +1,9 @@
 # AGENTS.md
 
+`gavel` vX.Y.Z owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`## Project Practices` in guides, and all of `build.sh`. Update these only with `gavel update`.
+Report faults in the `gavel` repository. Edit local sections below those headings here.
+
 ## Roles
 
 - Treat the person in the session as the Director.

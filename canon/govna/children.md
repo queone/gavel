@@ -13,6 +13,9 @@ developing consumer, its own full adoption instead.
   `canon/orphan/AGENTS.md` over its `AGENTS.md`. After the last child, delete `govna/children.txt` and
   `govna/children.md`.
 
+Use the parent's `gavel update` and `gavel drift` to update and check all listed children.
+Keep the whole child guide, child agreement and parent-stack build script in sync.
+
 ## Work
 
 - Add each child as a writable session directory before you edit it: `--add-dir <path>` in Claude Code or

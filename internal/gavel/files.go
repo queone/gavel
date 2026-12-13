@@ -1,0 +1,131 @@
+package gavel
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"go/version"
+	"io/fs"
+	"regexp"
+	"strings"
+
+	"github.com/queone/gavel/canon"
+)
+
+//go:embed releases/index.json
+var index []byte
+
+type hashes map[string]string
+type catalog map[string]hashes
+
+const contract = "AGENTS.md"
+const registry = "govna/children.txt"
+const guide = "govna/children.md"
+const script = "build.sh"
+const child = "child/AGENTS.md"
+
+var shared = []string{contract, "govna/build-release.md", "govna/development-guidelines.md", "govna/ac-template.md"}
+var starters = []string{"starters/README.md", "starters/plan.md", "starters/CHANGELOG.md", "starters/arch.md"}
+var versionLine = regexp.MustCompile("(?m)^`gavel` (v[0-9]+[.][0-9]+[.][0-9]+) owns ")
+
+func source(stack, name string) string {
+	if name == script || name == ".gitignore" || (stack == "rust" && (name == shared[1] || name == shared[2])) {
+		return "stacks/" + stack + "/" + name
+	}
+	return name
+}
+
+func render(files fs.FS, name, version string) (string, error) {
+	b, err := fs.ReadFile(files, name)
+	s := string(b)
+	if name == contract {
+		s = strings.Replace(s, "vX.Y.Z", version, 1)
+	}
+	return s, err
+}
+
+// split separates the first exact boundary and everything following it.
+func split(name, s string) (string, string, error) {
+	var heading string
+	switch strings.TrimPrefix(name, "stacks/rust/") {
+	case contract:
+		heading = "## Project Rules"
+	case shared[1], shared[2]:
+		heading = "## Project Practices"
+	default:
+		return s, "", nil
+	}
+	for i, line := 0, s; ; {
+		part, rest, next := strings.Cut(line, "\n")
+		if part == heading {
+			return s[:i], s[i:], nil
+		}
+		if !next {
+			return "", "", fmt.Errorf("missing %s", heading)
+		}
+		i += len(part) + 1
+		line = rest
+	}
+}
+
+func hash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+
+func fingerprints(files fs.FS, version string) (hashes, error) {
+	result := hashes{}
+	for _, stack := range []string{"go", "rust"} {
+		if _, err := fs.Stat(files, source(stack, script)); stack == "rust" && err != nil && versionBefore(version, "v0.12.0") {
+			continue
+		}
+		names := append([]string{script, guide, child, ".gitignore"}, shared...)
+		names = append(names, starters...)
+		for _, name := range names {
+			key := source(stack, name)
+			s, err := render(files, key, version)
+			if err != nil {
+				return nil, err
+			}
+			prefix, _, err := split(key, s)
+			if err != nil {
+				return nil, err
+			}
+			result[key] = hash(prefix)
+			if prefix != s {
+				result[key+"#init"] = hash(s)
+			}
+		}
+	}
+	return result, nil
+}
+
+func versionBefore(a, b string) bool { return version.Compare("go"+a[1:], "go"+b[1:]) < 0 }
+
+func releases() catalog {
+	var c catalog
+	if err := json.Unmarshal(index, &c); err != nil {
+		panic(err)
+	}
+	return c
+}
+
+func (c catalog) known(version, before, key, s string) bool {
+	digest := hash(s)
+	if version != "" {
+		return c[version][key] == digest
+	}
+	for tag, files := range c {
+		if (before == "" || versionBefore(tag, before)) && files[key] == digest {
+			return true
+		}
+	}
+	return false
+}
+
+func installedVersion(prefix string) string {
+	if m := versionLine.FindStringSubmatch(prefix); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+var masters fs.FS = canon.Files

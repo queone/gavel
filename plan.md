@@ -10,8 +10,7 @@ Highest IE number used: 11
   final script, with the Go fixes: the full message check in prep, the word-bounded AC parse, the restore
   command, the release branch check, the prepared tree, the undo command, and the child fixes.
   When a second stack adopts, keep one source for shared script parts. When a stack's `build.sh`
-  master lands, add that stack to the drift script in the same change. When an adopter declares
-  its first child, add child checks.
+  master lands, add that stack to the binary. Add the identity to the DOC agreement with DOC support.
 
 ### Open
 
@@ -34,8 +33,7 @@ Highest IE number used: 11
   `trial/job-map.md` (the Director's ask, 2026-12-11).
 
 - IE8: Report outstanding [script issues](next-steps.md#step-3-scope-the-director-2026-12-11) to Govna.
-  When `./drift.sh` flags an adopter's Go `build.sh` and `govna/development-guidelines.md`,
-  copy the updates from `gavel` at that adopter's next change. Preserve its local practices.
+  When `gavel drift` flags an adopter's copies, run `gavel update` under its next approved change plan.
   Report confirmed faults in reading plan numbers inside words (High), clearing unrelated lines
   and conflicting DOC release test timing. Flag Govna's claim that prep rejects a partial batch.
   Check Govna's utility rules against its scripts, Rust library builds and versions that Rust,

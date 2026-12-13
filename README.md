@@ -8,9 +8,9 @@ completed the proof. The comparison with Govna remains open.
 
 ## Layout
 
-- `canon/`: the files that go into a repository.
-- `drift.sh` checks the shared files in Go and Rust projects that use `gavel` (adopters).
-- `buildtest/` tests the build scripts and the drift check. Run `go test ./buildtest/`.
+- `canon/` holds the masters and `embed.go`, which packages them for the binary.
+- `cmd/gavel/` and `internal/gavel/` install and check shared files in Go and Rust projects (adopters).
+- `buildtest/` tests builds and installation. Run `go test ./internal/gavel/` for project file checks.
 - [Project Rules](AGENTS.md#project-rules) list the master files by folder and explain how to change
   and copy them. These rules stay in `gavel`.
 - [Plan](plan.md) lists open work.
@@ -23,28 +23,37 @@ session, one with no project contract loaded.
 
 ## Adopting
 
-Copy the files by hand.
+Go is required, including for Rust projects. Install the binary with
+`go install github.com/queone/gavel/cmd/gavel@latest`. Put Go's binary folder on your PATH.
+Install `parle` v0.25.0 or later for reviews. Run `gavel` for help or `gavel version` for the canon version.
 
-1. Copy `canon/AGENTS.md` to the repository root (`canon/doc/AGENTS.md` for a DOC repository). Put the
-   repository's own rules under `## Project Rules`.
-2. Copy the guides from `canon/govna/` into the repository's `govna/` folder. A guide under
-   `canon/stacks/<stack>/govna/` replaces the one of the same name.
-3. Copy `canon/stacks/go/build.sh` or `canon/stacks/rust/build.sh` to the root as an executable
-   `build.sh` and never edit it there.
-4. Copy the starters from `canon/starters/` and the stack's `.gitignore` once, in a new repository.
-5. Install `parle` v0.25.0 or later: its guide carries the review round limits that the contract leaves out.
+Run `gavel init go` or `gavel init rust` at a new Git repository's root. It installs the agreement,
+guides, executable Bash build script and starters, including `.gitignore`. It leaves child repositories alone.
+It refuses if any destination
+exists. Add local rules under `## Project Rules` and local guide text under `## Project Practices`.
+Swift and DOC still need build scripts.
 
-Go and Rust have build scripts. The original proof covered Go. Swift and DOC still need scripts.
+For an existing adoption run `gavel drift`, then `gavel update` under an approved change plan.
+Review the Git diff and run the project's build. Both commands default to the current directory
+and accept one or more paths instead. The binary uses its embedded canon offline.
+Each update target and child must be a Git root. The binary checks every target before writing.
+It preserves local sections from the first exact heading
+through the end, skips starters and replaces whole files without local sections, including `build.sh`.
+A marked copy must match the stated release. In an older unmarked copy each shared file may
+come from a different gavel release. Unknown bytes, missing files, downgrades and links in place
+of shared files block the update. Resolve differences in Git before trying again.
+Keep a clean starting point for recovery if a write fails partway.
 
 ## Moving from Govna
 
-These steps cover Go and Rust. Skip the final Govna sync. Copy from the same release tag used by
-[the drift check](#checking-for-drift), even if the working files have newer changes.
+These steps cover Go and Rust. Skip the final Govna sync. Use the tag printed by `gavel version`.
+Complete these hand steps first. The binary has no Govna fingerprints.
 Read each original with `git show <tag>:<path>` from the framework root. For example,
 `git show <tag>:canon/AGENTS.md` prints the released agreement.
 
 1. Save the local sections before replacing files. Copy `canon/AGENTS.md` to the project root
-   and restore the project's rules under `## Project Rules`. Update rules that refer to Govna's
+   and replace the identity placeholder `vX.Y.Z` with that tag.
+   Restore the project's rules under `## Project Rules`. Update rules that refer to Govna's
    layout. For example, point the Product Direction rule to `arch.md` instead of `plan.md`.
    If `CLAUDE.md` is a symlink to `AGENTS.md`, delete the symlink.
 2. Copy `canon/govna/ac-template.md` to `govna/`. Copy `build-release.md` and
@@ -78,41 +87,38 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 7. If the Unreleased row in `CHANGELOG.md` lists work, check the release history. Clear the row's
    summary only after confirming that all the listed work shipped. Run `./build.sh` in the project.
    Fix project tests that pin Govna's document layout and rerun the build. Report unrelated failures.
-8. Add the project's sibling folder name to the private list below. Run `./drift.sh` from
-   the framework root. Check the project's diff for lost local rules and practices.
+8. Run `gavel update` in the project. Check the diff for lost rules and practices.
+   Add the sibling folder name to the private list and run `gavel drift --all` from the framework root.
 
 ## Checking for drift
 
-After each release that changes `canon/`, run `./drift.sh` from the `gavel` root with Bash 5 or
-later and Git. Keep the list and the output private. Write no adopter name into a tracked file.
-The script uses the highest local `vMAJOR.MINOR.PATCH` tag in `gavel`. It does not fetch tags.
-
-With no paths, the script checks `gavel` and reads `$XDG_CONFIG_HOME/gavel/adopters.txt`.
-If `XDG_CONFIG_HOME` is empty or unset, it uses `$HOME/.config/gavel/adopters.txt`.
+After a canon release run `gavel drift --all` from the gavel root. Keep the list and output private.
+Use `gavel update --all` there only under an approved change plan. Both include the root and
+read `$XDG_CONFIG_HOME/gavel/adopters.txt`. Never combine paths with `--all`.
+If `XDG_CONFIG_HOME` is empty or unset, use `$HOME/.config/gavel/adopters.txt`.
 The selected base directory must be absolute. Create the list yourself outside the repository.
 
-The script selects Go from a root `go.mod` or Rust from a root `Cargo.toml`. With both files
+The binary selects Go from a root `go.mod` or Rust from a root `Cargo.toml`. With both files
 or neither, the project's `build.sh` must match exactly one released script. Otherwise the
 check is incomplete. Both modes use the selected language's guides and script.
 
 Use one literal sibling folder name per line, relative to the physical parent of `gavel`. Spaces and
-dots in names are fine. Do not use paths, `.`, `..` or comments. The script ignores blank
+dots in names are fine. Do not use paths, `.`, `..` or comments. The binary ignores blank
 lines, repeated names and its own folder name. A missing, unreadable or empty list, a list
 with no sibling names or an invalid entry makes the check incomplete. It still checks the
 root and valid entries. Explicit paths bypass the list and resolve from the caller's folder.
 
-### Usage
+Drift prints the version it checks. Exit 0 means clean. Exit 1 means a missing or different shared
+file or lost execute permission. Exit 2 means bad input or an incomplete check, even with drift.
+Parents with children include the whole `govna/children.md` guide and each child named in
+`govna/children.txt`. The child gets the whole child agreement and its parent's script.
 
-```text
-Usage: ./drift.sh [PATH ...]
-Check Go and Rust copies against the latest local gavel release without changing them.
-No paths: check gavel and the siblings in $XDG_CONFIG_HOME/gavel/adopters.txt.
-Paths: check only the folders supplied.
-Exit: 0 match, 1 drift, 2 incomplete check or invalid input.
-```
+## Preparing the embedded canon
 
-The check covers the shared parts of `AGENTS.md`, `govna/build-release.md` and
-`govna/development-guidelines.md`, the full `govna/ac-template.md` and the full executable
-`build.sh`. A missing copy counts as drift. A missing adopter folder makes the check incomplete.
-It skips starters, children and local sections. Check the adopter's diff for lost local text.
-Drift goes to standard output. Incomplete checks go to standard error and take precedence.
+Before prep, set the version in the root agreement to the shipping tag. Leave `vX.Y.Z` in the master.
+From a checkout with all tags, run
+`GAVEL_INDEX=vX.Y.Z go test ./internal/gavel -run '^TestReleaseIndex$' -count=1 -v`
+with the shipping tag. Save the JSON object it prints in `internal/gavel/releases/index.json`.
+Check the diff for a new entry and unchanged older entries. The hashes cover the owned bytes
+of each file and the full copies used for init. Run the full build. Prep sets the binary version.
+A development build refuses writes if its embedded files differ from its version's fingerprints.
