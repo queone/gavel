@@ -11,6 +11,65 @@ import (
 	"testing"
 )
 
+// checkVersionRefusal exercises both prep modes and the actual release entry point.
+func checkVersionRefusal(t *testing.T, tag, declaration, want string) {
+	t.Helper()
+	const message = "check versions"
+	for _, mode := range []string{"dry", "prep", "release"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			if mode == "release" {
+				prepareReleaseFixture(t, dir, "1.2.3", message, "")
+			} else {
+				dir = writeGoPrepBookkeepingFixture(t)
+			}
+			if declaration != "" {
+				writeBuildFixture(t, filepath.Join(dir, "cmd/widget/main.go"),
+					[]byte("package main\n"+declaration+"\nfunc main() {}\n"), 0o644)
+			}
+			args := []string{"./build.sh", "prep", tag, message}
+			switch mode {
+			case "dry":
+				args = append(args, "--dry-run")
+			case "release":
+				args = []string{"./build.sh", tag, message, "--tree=" + preparedTree(t, dir)}
+			}
+			state := func() string {
+				return pathSnapshot(t, dir, ".git") + revParse(t, dir, "HEAD") +
+					string(gitFixtureOutput(t, dir, "ls-files", "--stage")) +
+					string(gitFixtureOutput(t, dir, "tag", "--list"))
+			}
+			before := state()
+			out, err := run(t, dir, "n\n", args...)
+			if err == nil || !strings.Contains(out, want) || strings.Contains(out, "Proceed") {
+				t.Errorf("expected refusal containing %q before approval, got %v: %s", want, err, out)
+			}
+			if state() != before {
+				t.Fatal("refusal changed project files, HEAD, index or tags")
+			}
+		})
+	}
+}
+
+func TestRejectInvalidUtilityVersions(t *testing.T) {
+	t.Parallel()
+	const valid = `const programVersion = "1.2.3"`
+	for name, declaration := range map[string]string{
+		"missing":   "// no version",
+		"variable":  `var programVersion = "1.2.3"`,
+		"computed":  valid + ` + "-dev"`,
+		"raw":       "const programVersion = `1.2.3`",
+		"duplicate": valid + "\n" + valid,
+		"malformed": `const programVersion = "01.2.3"`,
+		"lookalike": "const (\n oldprogramVersion = \"1.0.0\"\n)",
+		"comment":   "/*\nconst programVersion = \"1.0.0\"\n*/",
+	} {
+		t.Run(name, func(t *testing.T) {
+			checkVersionRefusal(t, "v1.2.3", declaration, "declare one const programVersion")
+		})
+	}
+}
+
 // approvalView returns the release output shown before the approval prompt,
 // and fails the test when there is no prompt.
 func approvalView(t *testing.T, out string) string {

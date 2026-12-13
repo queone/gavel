@@ -256,7 +256,7 @@ EOF
     printf '\n%s\n' "$(yel7 '==> Validate programVersion declarations')"
     local ver
     for target in "${install_targets[@]+"${install_targets[@]}"}"; do
-      ver=$(_utility_version 'build: ' "cmd/$target/main.go") || return 1
+      ver=$(_extract_program_version "cmd/$target/main.go" 'build: ') || return 1
       install_versions+=("$ver")
       printf '    %s: programVersion = %s\n' "$(cya4 "cmd/$target")" "$(grn3 "\"$ver\"")"
     done
@@ -441,23 +441,69 @@ EOF
   trap - EXIT HUP INT TERM
 }
 
-_extract_program_version() { # $1=main.go path -> version or empty
-  [ -f "$1" ] || { printf ''; return 0; }
-  local v
-  v=$(awk '
-    match($0, /^[ \t]*const[ \t]+programVersion[ \t]*(string[ \t]*)?=[ \t]*"[^"]*"/) {
-      s = substr($0, RSTART, RLENGTH); sub(/^[^"]*"/, "", s); sub(/".*/, "", s)
-      print s; exit
-    }' "$1")
-  if [ -n "$v" ]; then printf '%s' "$v"; return 0; fi
-  v=$(awk '
-    /const[ \t]*\(/ { ingroup=1 }
-    ingroup && match($0, /programVersion[ \t]*(string[ \t]*)?=[ \t]*"[^"]*"/) {
-      s = substr($0, RSTART, RLENGTH); sub(/^[^"]*"/, "", s); sub(/".*/, "", s)
-      print s; exit
+# Read the version constant without invoking Go during prep. Track its byte
+# offset so replacement cannot touch examples or similarly named constants.
+_extract_program_version() { # path [diagnostic prefix] [position]
+  local info count offset version
+  info=$(LC_ALL=C awk '
+    function token(t, pos) {
+      if (t == "const") { state = "const"; return }
+      if (t == "(") {
+        if (state == "const") group = 1
+        parens++
+      }
+      if (t == ")") {
+        if (group && parens == 1) { finish(); group = 0 }
+        parens--
+      }
+      if (t == ";") { finish(); return }
+      if ((state == "const" || (group && state == "" && parens == 1)) && t == "programVersion") {
+        count++; state = "name"
+      } else if (state == "name" && t == "string") state = "typed"
+      else if ((state == "name" || state == "typed") && t == "=") state = "value"
+      else if (state == "value" && t ~ /^"/) {
+        state = "literal"
+        if (count == 1) { offset = pos; value = substr(t, 2, length(t)-2) }
+      } else state = "other"
     }
-    ingroup && /\)/ { ingroup=0 }' "$1")
-  printf '%s' "$v"
+    function finish() {
+      if (count == 1 && state == "literal") valid = 1
+      state = ""
+    }
+    {
+      line = $0
+      bytes += length(line) + 1
+      while (length(line)) {
+        if (endmark != "") {
+          i = index(line, endmark)
+          if (!i) break
+          line = substr(line, i + length(endmark)); endmark = ""
+          continue
+        }
+        if (sub(/^[ \t\r]+/, "", line)) continue
+        if (line ~ /^\/\//) break
+        if (sub(/^\/\*/, "", line)) { endmark = "*/"; continue }
+        if (sub(/^\140/, "", line)) { token("raw"); endmark = "\140"; continue }
+        # Consume a whole identifier, quoted string, rune or punctuation mark.
+        match(line, /^[[:alnum:]_\200-\377]+|^"([^"\\]|\\.)*"|^\047([^\047\\]|\\.)*\047|^./)
+        token(substr(line, 1, RLENGTH), bytes - length(line))
+        line = substr(line, RLENGTH+1)
+      }
+      finish()
+    }
+    END { print count+0 ":" offset+0 ":" (valid ? value : "") }
+  ' "$1") || return 1
+  count=${info%%:*}
+  info=${info#*:}
+  offset=${info%%:*}
+  version=${info#*:}
+  if [ "$count" -ne 1 ] || ! _is_strict_stable_semver "$version"; then
+    printf '%s%s: declare one const programVersion as MAJOR.MINOR.PATCH with no leading zeroes, prerelease, or build metadata; found %d declaration(s), value %s\n' \
+      "${2:-}" "$1" "$count" "$(_go_quote "$version")" >&2
+    return 1
+  fi
+  if [ "${3:-}" = position ]; then printf '%s ' "$offset"; fi
+  printf '%s' "$version"
 }
 
 _readme_usage_line() { # $1=README path -> first line of the first text fence after the first "### Usage" heading, or empty
@@ -475,7 +521,8 @@ _readme_usage_version() { # $1=README path $2=utility ID -> version from "<utili
 }
 
 _is_strict_stable_semver() { # $1=version -> success when MAJOR.MINOR.PATCH
-  printf '%s' "$1" | LC_ALL=C grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+  local LC_ALL=C part='(0|[1-9][0-9]*)'
+  [[ $1 =~ ^$part\.$part\.$part$ ]]
 }
 
 _validate_utility_version_output() { # $1=binary $2=utility ID $3=declared version
@@ -897,12 +944,11 @@ _release_validate_prepared() { # $1=tag $2=message
     _failure "release: tag $tag already exists"
     return 1
   fi
-  _prep_detect_version_targets "$root"
-  _prep_validate_multi_utility_versions "$root" || return 1
+  _prep_detect_version_targets "$root" release || return 1
   while IFS="$(printf '\t')" read -r path kind; do
     [ -n "$path" ] || continue
     case "$kind" in
-    programVersion) actual=$(_extract_program_version "$path") ;;
+    programVersion) actual=$(_extract_program_version "$path") || return 1 ;;
     readmeUsage) actual=$(_readme_usage_version "$path" "$(basename "$(dirname "$path")")") ;;
     *) actual='' ;;
     esac
@@ -970,9 +1016,9 @@ $sorted
 EOF
 
   printf '\n%s\n' "$(yel7 '==> Validate release utility declarations')"
-  _prep_detect_version_targets "$PWD"
+  _prep_detect_version_targets "$PWD" release || return 1
   for target in "${targets[@]}"; do
-    version=$(_utility_version 'release: ' "cmd/$target/main.go") || return 1
+    version=$(_extract_program_version "cmd/$target/main.go" 'release: ') || return 1
     if printf '%s\n' "$_prep_vtargets" | cut -f1 | grep -Fxq "$PWD/cmd/$target/main.go" && [ "$version" != "$release_version" ]; then
       _failure "release: prep-changed utility $target version $version does not match $release_version"
       return 1
@@ -1111,8 +1157,7 @@ _prep_run_inner() {
 
   # Phase 3: detect version targets (+ warning). Called directly (not in a
   # command substitution) so the _prep_warning/_prep_vtargets globals propagate.
-  _prep_detect_version_targets "$root"
-  _prep_validate_multi_utility_versions "$root" || return 1
+  _prep_detect_version_targets "$root" prep || return 1
   local vtargets="$_prep_vtargets"
   [ -n "$_prep_warning" ] && printf '%s\n' "$_prep_warning"
   _prep_validate_version_plan "$vtargets" "$vstripped" || return 1
@@ -1223,8 +1268,8 @@ _prep_validate_module_major() { # $1=root $2=version (vMAJOR.MINOR.PATCH)
   return 1
 }
 
-# _prep_detect_version_targets ROOT — prints "path<TAB>kind" lines; sets
-# _prep_warning. Reproduces the primary-cmd convention.
+# Validate every utility before selecting which versions prep may change.
+# Set _prep_vtargets and _prep_warning for the caller.
 _prep_detect_version_targets() {
   local root="$1"
   _prep_warning=''
@@ -1238,9 +1283,8 @@ _prep_detect_version_targets() {
     name=$(basename "$d")
     mainp="$root/cmd/$name/main.go"
     [ -f "$mainp" ] || continue
-    if grep -Eq 'programVersion[[:space:]]*(string[[:space:]]*)?=[[:space:]]*"[^"]*"' "$mainp"; then
-      pv+=("$mainp")
-    fi
+    _extract_program_version "$mainp" "$2: " >/dev/null || return 1
+    pv+=("$mainp")
   done
 
   local primary='' secondaries=() p
@@ -1295,40 +1339,6 @@ _prep_detect_version_targets() {
   fi
 }
 
-_count_program_version_declarations() { # $1=main.go path -> declaration count
-  awk '
-    /^[[:space:]]*const[[:space:]]+programVersion[[:space:]]*(string[[:space:]]*)?=/ { count++ }
-    /const[[:space:]]*\(/ { grouped=1; next }
-    grouped && /programVersion[[:space:]]*(string[[:space:]]*)?=/ { count++ }
-    grouped && /^[[:space:]]*\)/ { grouped=0 }
-    END { print count+0 }' "$1"
-}
-
-# _utility_version prints the one strict programVersion that a main.go
-# declares, or fails with the reason.
-_utility_version() { # $1=message prefix $2=main.go path
-  local count version
-  count=$(_count_program_version_declarations "$2")
-  version=$(_extract_program_version "$2")
-  if [ "$count" -ne 1 ] || ! _is_strict_stable_semver "$version"; then
-    printf '%s%s: declare one const programVersion as MAJOR.MINOR.PATCH with no leading zeroes, prerelease, or build metadata; found %d declaration(s), value %s\n' \
-      "$1" "$2" "$count" "$(_go_quote "$version")" >&2
-    return 1
-  fi
-  printf '%s' "$version"
-}
-
-_prep_validate_multi_utility_versions() { # $1=root
-  local root="$1" cmd_dir count=0
-  for cmd_dir in "$root"/cmd/*/; do
-    [ -f "$cmd_dir/main.go" ] && count=$((count + 1))
-  done
-  [ "$count" -gt 1 ] || return 0
-  for cmd_dir in "$root"/cmd/*/; do
-    [ ! -f "$cmd_dir/main.go" ] || _utility_version 'prep: ' "${cmd_dir}main.go" >/dev/null || return 1
-  done
-}
-
 _prep_validate_readme_usage() { # $1=root $2=targets $3=requested version
   local root="$1" targets="$2" requested="$3" path kind uname readme current line tab
   tab=$(printf '\t')
@@ -1360,7 +1370,7 @@ _prep_validate_version_plan() { # $1=targets $2=requested version
     [ -n "$path" ] || continue
     case "$kind" in
     programVersion)
-      current=$(_utility_version 'prep: ' "$path") || return 1
+      current=$(_extract_program_version "$path" 'prep: ') || return 1
       ;;
     readmeUsage) current=$(_readme_usage_version "$path" "$(basename "$(dirname "$path")")") ;;
     *)
@@ -1418,7 +1428,7 @@ _prep_verify_version_targets() { # vtargets version
   while IFS="$tab" read -r path kind; do
     [ -n "$path" ] || continue
     case "$kind" in
-    programVersion) actual=$(_extract_program_version "$path") ;;
+    programVersion) actual=$(_extract_program_version "$path") || return 1 ;;
     readmeUsage) actual=$(_readme_usage_version "$path" "$(basename "$(dirname "$path")")") ;;
     *) actual='' ;;
     esac
@@ -1463,22 +1473,22 @@ _prep_apply_version_bump() { # $1=path $2=kind $3=vstripped
     _prep_apply_readme_usage "$path" "$v"
     return
   fi
-  local pat
-  case "$kind" in
-  programVersion) pat='(programVersion[[:space:]]*(string[[:space:]]*)?=[[:space:]]*)"[^"]*"' ;;
-  *)
+  if [ "$kind" != programVersion ]; then
     _prep_bump_err="unknown version target kind: $kind"
     return 1
-    ;;
-  esac
-  if ! grep -Eq "$pat" "$path"; then
-    _prep_bump_err="no version constant matched in $path"
-    return 1
   fi
-  local tmp
-  tmp=$(mktemp "$(_tmp_root)/prep-bump.XXXXXX")
-  if ! sed -E "s/$pat/\\1\"$v\"/g" "$path" >"$tmp"; then
-    rm -f "$tmp"; _prep_bump_err="sed failed on $path"; return 1
+  local info offset old tmp
+  info=$(_extract_program_version "$path" 'prep: ' position) || {
+    _prep_bump_err="cannot locate the version literal"; return 1
+  }
+  offset=${info%% *}
+  old=${info#* }
+  tmp=$(mktemp "$(_tmp_root)/prep-bump.XXXXXX") || {
+    _prep_bump_err="cannot create temporary file"; return 1
+  }
+  if ! { head -c "$offset" "$path" && printf '%s' "$v" &&
+    tail -c "+$((offset + ${#old} + 1))" "$path"; } >"$tmp"; then
+    rm -f "$tmp"; _prep_bump_err="version rewrite failed on $path"; return 1
   fi
   if ! cat "$tmp" 2>/dev/null >"$path"; then rm -f "$tmp"; _prep_bump_err="write failed: $path"; return 1; fi
   rm -f "$tmp"
@@ -2726,7 +2736,7 @@ main() {
     return $?
   fi
 
-  if [ "$#" -ge 1 ] && printf '%s' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+  if [[ ${1:-} == v*.*.* ]]; then
     rel_main "$@"
     return $?
   fi
@@ -2843,7 +2853,7 @@ rel_main() {
     ;;
   esac
   if [ "$tag" != "v${tag#v}" ] || ! _is_strict_stable_semver "${tag#v}"; then
-    printf 'release tag must match strict vMAJOR.MINOR.PATCH: %s\n' "$(_go_quote "$tag")" >&2
+    printf 'unsupported argument %s; release tag must match strict vMAJOR.MINOR.PATCH\n' "$(_go_quote "$tag")" >&2
     return 2
   fi
   _validate_release_message release "$message" || return 2

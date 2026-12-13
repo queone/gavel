@@ -16,10 +16,10 @@ Highest IE number used: 8
 - IE6: After the proof, decide whether plan review stays automatic. Keep each attempt here until
   the release that ships this idea moves the outcome to [history](history.md).
 
-  **Proof records** (2026-12-12). One of three clean releases before this attempt. Two remain
-  in `gavel`. Count a release only if no framework fault needs a fix and both reviews and both
-  stops followed the contract and `parle guide`. Record each skipped step, manual correction and
-  framework fix separately.
+  **Proof records** (2026-12-12). Two of three clean releases so far: `parle` v0.26.0 and
+  `gavel` v0.4.0. One remains in `gavel`. Count a release only if no framework fault needs a fix
+  and both reviews and both stops followed the contract and `parle guide`. Record each skipped step,
+  manual correction and framework fix separately.
   Counts below are High / Medium / Low. Record what each plan finding changed, what survived,
   review time and the Director's judgment. Add later results here as they become known.
   Earlier evidence is in the [trial notes](next-steps.md).
@@ -30,7 +30,7 @@ Highest IE number used: 8
   Three fixed built-in option text, blank lines and alignment. All twelve survived.
   The Director requested the missing breakdown in the change report.
   Change review found 0/0/4 in 2m46s. Two fixed and two declined with reasons.
-  Release counted as clean. Director's judgment on plan review value is pending.
+  Release counted as clean. The Director judged the plan review worth its time.
 
   **`parle` plan 30, Go cache.** Claude found 0/1/3 in 59s. Individual changes were not recorded.
   The Director moved the workaround into local agent settings and dropped the plan. No release.
@@ -62,7 +62,17 @@ Highest IE number used: 8
   The proposed appendix and separate status did not survive approval. The other changes remain.
   Change review found 0/4/7 in 3m14s. It restored missing decisions and Rust library work, clarified
   references and evidence, and corrected the measurements and proof conditions.
-  All approved changes survived to release. The Director's judgment is pending.
+  All approved changes survived to release. The Director counted the release as clean.
+  The Director judged the plan review worth its time: the history format finding led to a better choice.
+
+  **`gavel` plan 3, Go version checks, v0.5.0.** Claude found 0/1/4 in 1m56s.
+  The Medium finding led to a more precise Go guide and a record of who checks the batch.
+  The four Low findings made the plan name the release check, use one reader after writing,
+  settle raw strings and name the utility README. The Director kept double-quoted constants.
+  Change review found 0/1/5 in 4m42s. It preserved function-local constants, separated lookalike
+  cases, clarified regression coverage, narrowed tag handling, added failure reasons and restored
+  the report's scope. All five plan changes survived. The Director moved the Go behavior summary
+  to history before release. The Director's judgment is pending.
 
 - IE7: Before a Rust, Swift, or DOC repository adopts `gavel`, write its `build.sh` master from Govna's
   final script, with the Go fixes: the full message check in prep, the word-bounded AC parse, the restore
@@ -79,7 +89,9 @@ Highest IE number used: 8
   `trial/job-map.md` (the Director's ask, 2026-12-11).
 
 - IE8: Report outstanding [script issues](next-steps.md#step-3-scope-the-director-2026-12-11) to Govna.
-  Confirmed faults include prep reading plan numbers inside words (High), removal of unrelated lines
-  when clearing plan references, and conflicting DOC release test timing. Also check Rust library
-  builds, utility version rules against scripts, versions prep accepts but release refuses, and the
-  claim that prep rejects a partial batch. Fix script faults in `gavel` only.
+  At the next change in `parle`, copy the updated Go `build.sh` and `govna/development-guidelines.md`
+  from `gavel` into `parle`. Preserve its local practices.
+  Report confirmed faults in reading plan numbers inside words (High), clearing unrelated lines
+  and conflicting DOC release test timing. Flag Govna's claim that prep rejects a partial batch.
+  Check Govna's utility rules against its scripts, Rust library builds and versions that Rust,
+  Swift and DOC prep accept but release rejects.

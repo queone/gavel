@@ -2,6 +2,23 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.5.0
+
+Changed:
+- Go prep and release check the entire tag and every utility version before prep writes files
+  or release commits. This includes repositories with a single utility.
+- Go prep changes only the selected `programVersion` literal and its matching README usage line.
+  It preserves comments, examples and similarly named constants.
+- The Go guide specifies one double-quoted `MAJOR.MINOR.PATCH` constant per utility.
+- `plan.md` records the second clean release and the Director's assessment of its plan review.
+
+Decisions:
+- Go prep matches whole plan references and leaves `plan.md` untouched.
+- Prep checks the plans named in the release message. The agent checks that the batch is complete.
+- Prep sets the primary or sole utility's version.
+- The author raises a secondary utility's version when its behavior changes.
+- Fix inherited script faults in `gavel` only.
+
 ## v0.4.0
 
 Changed:

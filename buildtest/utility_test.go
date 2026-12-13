@@ -214,6 +214,61 @@ func writeUsageFixture(t *testing.T, readme string) (string, string) {
 	return dir, path
 }
 
+func TestPrepVersionBumpFailures(t *testing.T) {
+	t.Parallel()
+	dir := writeGoPrepBookkeepingFixture(t)
+	before := pathSnapshot(t, dir, ".git")
+	for inject, reason := range map[string]string{
+		"_extract_program_version() { return 1; }": "cannot locate the version literal",
+		"mktemp() { return 1; }":                   "cannot create temporary file",
+		"tail() { return 1; }":                     "version rewrite failed",
+	} {
+		out, err := sourceMaster(t, dir, "", "", inject+`
+if _prep_apply_version_bump cmd/widget/main.go programVersion 1.2.3; then exit 1; fi
+printf '%s' "$_prep_bump_err"`)
+		if err != nil || !strings.Contains(out, reason) || pathSnapshot(t, dir, ".git") != before {
+			t.Fatalf("%s: expected %q and unchanged files, got %v: %s", inject, reason, err, out)
+		}
+	}
+}
+
+func TestPrepChangesOnlyVersionLiteral(t *testing.T) {
+	t.Parallel()
+	const examples = "package main\n// café: programVersion = \"1.0.0\"\n" +
+		"const sample = `\nconst programVersion = \"1.0.0\"\n`\n" +
+		"/*\nconst programVersion = \"1.0.0\"\n*/\n"
+	for name, source := range map[string]string{
+		"sole":  "package main\nconst oldprogramVersion = \"keep\"\nconst programVersion = \"VERSION\" // programVersion = \"keep\"",
+		"local": "package main\nfunc show() {\n const programVersion = \"VERSION\"\n println(programVersion)\n}",
+		"group": examples + "const (\n oldprogramVersion = \"keep\"\n size = len(\"x\")\n programVersion string = \"VERSION\"\n)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, readme := writeUsageFixture(t, usageReadme("1.0.0"))
+			path := filepath.Join(dir, "cmd/widget/main.go")
+			main := func(v string) string {
+				return strings.Replace(source, "VERSION", v, 1) + "\nfunc main() {}"
+			}
+			writeBuildFixture(t, path, []byte(main("1.0.0")), 0o644)
+			helper := filepath.Join(dir, "cmd/helper/main.go")
+			if name == "group" {
+				writeBuildFixture(t, helper, utilityMain("0.5.0"), 0o644)
+			}
+			if out, err := run(t, dir, "", "./build.sh", "prep", "v1.2.3", "AC29 version"); err != nil {
+				t.Fatalf("prep: %v: %s", err, out)
+			}
+			if got := string(mustRead(t, path)); got != main("1.2.3") {
+				t.Errorf("wrong version edit:\n%s", got)
+			}
+			if got := string(mustRead(t, readme)); got != usageReadme("1.2.3") {
+				t.Errorf("wrong usage edit:\n%s", got)
+			}
+			if name == "group" && string(mustRead(t, helper)) != string(utilityMain("0.5.0")) {
+				t.Error("prep changed secondary utility")
+			}
+		})
+	}
+}
+
 func TestPrepRewritesReadmeUsageVersion(t *testing.T) {
 	t.Parallel()
 	dir, readme := writeUsageFixture(t, usageReadme("1.0.0"))

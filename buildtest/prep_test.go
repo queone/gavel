@@ -11,6 +11,17 @@ import (
 	"testing"
 )
 
+// Multiline tags reproduce the bug. Keep the existing refusals for leading
+// zeroes and prereleases. TestPrepIsBookkeepingOnly covers a valid tag.
+func TestRejectInvalidVersionTags(t *testing.T) {
+	t.Parallel()
+	for _, tag := range []string{"v1.2.3\nextra", "vextra\n1.2.3", "v1.2.3\n", "v01.2.3", "v1.2.3-rc1"} {
+		t.Run(fmt.Sprintf("%q", tag), func(t *testing.T) {
+			checkVersionRefusal(t, tag, "", "strict vMAJOR.MINOR.PATCH")
+		})
+	}
+}
+
 // TestPrepIsBookkeepingOnly checks that prep runs no Go tool, bumps the
 // version, adds the CHANGELOG row, deletes the named AC, makes no commit or
 // tag, and prints a release command that the shell reads back unchanged.
