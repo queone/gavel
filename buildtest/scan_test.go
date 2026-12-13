@@ -106,6 +106,9 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 	scan(t, "Git repository", repo, bareIDPlaces, shared, []string{untracked})
 	writeBuildFixture(t, filepath.Join(repo, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0o644)
 	scan(t, "child repository", repo, bareIDChildPlaces, shared, []string{untracked}, child)
+	// Only the pointer's place near the top makes a child, not a quote of it lower down.
+	writeBuildFixture(t, filepath.Join(repo, "AGENTS.md"), append([]byte("# AGENTS.md\n\nA parent repository.\n\nEach child's AGENTS.md says:\n\n"), mustRead(t, canonPath("child/AGENTS.md"))[len("# AGENTS.md\n\n"):]...), 0o644)
+	scan(t, "parent quoting the child pointer", repo, bareIDPlaces, shared, []string{untracked})
 	if err := os.Remove(filepath.Join(repo, "AGENTS.md")); err != nil {
 		t.Fatal(err)
 	}

@@ -420,6 +420,8 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
   longer guards those.
 - T1 (release takes prep's tree; the build hint points to prep): `parle` v0.24.12. The contract's
   release line then lost "Run only the command that a successful prep prints" (the Director, 2026-12-12).
-- Recovery lines after a failed commit check: pending `parle` v0.24.13.
-  Next: the child-folder check, the line-one child pointer, and the `v` hint.
+- Recovery lines after a failed commit check: `parle` v0.24.13.
+- The missing child folder, the child pointer in the first three lines, and the `v` hint: pending `parle`
+  v0.24.14. Rust, Swift, and DOC copies still need them.
+  Next: running step 6 in `trial/step3-result.md` (count the clean releases, measure, and decide).
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).

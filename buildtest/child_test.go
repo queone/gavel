@@ -8,6 +8,30 @@ import (
 	"testing"
 )
 
+// TestPrepRefusesChildOverride checks that prep refuses a go.mod replace that
+// resolves to a declared child, and a declared child whose folder is missing,
+// since a missing folder hides the override.
+func TestPrepRefusesChildOverride(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"present": "prep: go.mod replace ../child builds against declared child ../child; remove the override",
+		"missing": "prep: child ../child is missing; clone the child repository at ../child, or remove its line from govna/children.txt",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := writeGoPrepBookkeepingFixture(t)
+			if name == "present" {
+				writeBuildFixture(t, filepath.Join(filepath.Dir(dir), "child", "go.mod"), []byte("module example.com/child\n"), 0o644)
+			}
+			writeBuildFixture(t, filepath.Join(dir, "govna", "children.txt"), []byte("govna-children-v1\n../child\n"), 0o644)
+			appendFixtureLine(t, filepath.Join(dir, "go.mod"), "replace example.com/child => ../child")
+			if out, err := run(t, dir, "", "./build.sh", "prep", "--dry-run", "v1.0.1", "AC29 Ship it"); err == nil || !strings.Contains(out, want) {
+				t.Fatalf("prep took the override: %v:\n%s", err, out)
+			}
+		})
+	}
+}
+
 // TestParentBuildRunsChildFirst runs a parent's full build with one child in
 // govna/children.txt: the child builds before the parent's own steps, and a
 // child whose build.sh differs from the parent's stops the parent's build

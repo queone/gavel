@@ -125,6 +125,7 @@ func TestUtilityDeclarationAndAtomicInstall(t *testing.T) {
 	for _, tc := range []struct{ name, output, inject, want string }{
 		{"wrong version", "widget 9.9.9", "", "--version output"},
 		{"bare version form", "widget 1.2.3", "", `expected exactly "widget v1.2.3" on stdout; print the v form and rebuild`},
+		{"stderr diagnostics", "widget v1.2.3'; printf 'warn' >&2; printf '", "", "wrote diagnostics to stderr; write only widget v1.2.3 to stdout"},
 		{"staging copy", "widget v1.2.3", "cp", "injected cp"},
 		{"staging permission", "widget v1.2.3", "chmod", "injected chmod"},
 		{"atomic rename", "widget v1.2.3", "mv", "injected mv"},

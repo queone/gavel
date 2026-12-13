@@ -1454,3 +1454,17 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
   command and checks HEAD and the files. A mutation that always prints the first-commit form fails.
 - Also fixed: two recovery lines still said "the same two-argument release command"; T1 made it three.
 - No Codex review: one small check with its tests.
+- Released as `parle` v0.24.13, with the shorter release line in `AGENTS.md`.
+
+### Step 5, theme 10: the three small faults (2026-12-12)
+
+- A missing child folder: prep and release now refuse a declared child whose folder is missing, since an
+  override into it could not be matched. The override check had no test; it has one now. Go itself fails
+  a build that uses such an override, but not one that leaves it unused.
+- The child pointer counts only in the first three lines of `AGENTS.md`, where its sentence sits under the
+  heading; a parent that quotes it lower down stays a parent. The plan said "line 1", but the sentence is
+  on line 3.
+- The stderr message of the `--version` probe now names the `v` form.
+- Test first: each of the three failed before its fix. +5 lines (3,093).
+- No Codex review: three small checks with their tests.
+- Rust and Swift share the child functions and DOC shares the pointer check; their copies still need these.
