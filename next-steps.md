@@ -536,6 +536,21 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
   of `build.sh`, the three guides, and the Go `.gitignore`, and a canon-format `plan.md` (IE1 to IE7) from
   the open items here. `upkeep.md`'s Plain-session line now reads as decided. `gavel`'s first full build
   passed. This replaces the layout notes above on a Plain root. Next proof AC: IE1, `gavel`'s `arch.md`.
+- `gavel` v0.2.0 released at `b120770` with `rel` (2026-12-12): the first release through its own `build.sh`.
+- Proof AC 2, AC1 (IE1, `arch.md`) in `gavel`, plan stop: a 46-line plan with six manual tests.
+- AC1 plan review: Claude found 0 High, 5 Medium, 7 Low in 1m34s, one round, all 12 applied, none open.
+  Changes: link to README's Adopting instead of copying it (M1, M2); name `AGENTS.md` and `parle guide` as
+  the rule sources (M3, L2); the phase table stays in `next-steps.md` too (M4); cover `gavel`'s own contract
+  (M5); drop update procedures (L1); group like paths (L3); explain file ownership (L4); Go is the only
+  working release path (L5); explicit scope and test choices (L6); define contract terms (L7).
+  Survival: check at the change stop.
+- Deviation: the plan stop reply gave no review report; `parle guide` says "Give your user one report".
+  The report came only when the Director asked. Seen by the Director, so no new rule.
+- The Director (2026-12-12): AC1 counts as not clean; proof AC 2 needs another AC. `Implement` AC1.
+- AC1 change stop: Claude found 0 High, 2 Medium, 5 Low in 1m58s, one round, all 7 fixed. New `arch.md`,
+  84 lines; Markdown build passes; the agent ran AT1 to AT6 itself. All 12 plan-review changes survived.
+  Spot check: the folder map matches `git ls-files`, and the starter and stack files match `canon/`.
+  The report asked whether this file joins the batch, as the release rules require, before naming `rel`.
 - After AC28 ships, add this idea to `parle`'s `plan.md` (the Director, 2026-12-12): in the Codex sandbox, a
   focused `go test` still asks the Director for access to the Go build cache, though the full build runs
   there without a prompt since AC27. Find a way for focused tests to run without that prompt.

@@ -20,9 +20,6 @@ Highest IE number used: 7
 
 ### Open
 
-- IE1: Write `arch.md` for `gavel`: what each folder holds, how a repository adopts `gavel`, and the AC
-  phases with their consults (the table in `next-steps.md`).
-
 - IE2: Let a fix that only makes approved behavior safer, with no new capability, go ahead without a stop
   when the report names it. Today the contract says to stop and ask first. Judge the rule in a Plain session.
 
