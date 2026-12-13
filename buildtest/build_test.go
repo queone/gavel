@@ -210,11 +210,16 @@ func TestGoBuildOffline(t *testing.T) {
 	t.Run("invalid declaration", func(t *testing.T) {
 		main := filepath.Join(f.dir, "cmd/widget/main.go")
 		valid := mustRead(t, main)
-		writeBuildFixture(t, main, []byte("package main\n\nconst programVersion = \"invalid\"\n\nfunc main() {}\n"), 0o644)
-		out, err := f.build(t, nil)
-		writeBuildFixture(t, main, valid, 0o644)
-		if err == nil || !strings.Contains(out, "invalid utility version") {
-			t.Fatalf("invalid declaration: %v:\n%s", err, out)
+		for body, found := range map[string]string{
+			"const programVersion = \"invalid\"\n":                                           `found 1 declaration(s), value "invalid"`,
+			"const programVersion = \"1.2.3\"\n\nconst (\n\tprogramVersion = \"1.2.3\"\n)\n": `found 2 declaration(s), value "1.2.3"`,
+		} {
+			writeBuildFixture(t, main, []byte("package main\n\n"+body+"\nfunc main() {}\n"), 0o644)
+			out, err := f.build(t, nil)
+			writeBuildFixture(t, main, valid, 0o644)
+			if err == nil || !strings.Contains(out, `build: cmd/widget/main.go: declare one const programVersion as MAJOR.MINOR.PATCH`) || !strings.Contains(out, found) {
+				t.Fatalf("invalid declaration: %v:\n%s", err, out)
+			}
 		}
 		if trace := f.traceText(t); strings.Contains(trace, "fmt ") || strings.Contains(trace, "build ") {
 			t.Fatalf("invalid declaration ran build work:\n%s", trace)
@@ -274,10 +279,10 @@ func TestGoBuildStopsOnFailedGoFix(t *testing.T) {
 func TestGoBuildStopsOnTestNameLint(t *testing.T) {
 	t.Parallel()
 	f := newGoBuildFixture(t)
-	name := "TestWidget_" + "at" + "3"
-	writeBuildFixture(t, filepath.Join(f.dir, "internal/domain/domain_test.go"), []byte("package domain\n\nimport \"testing\"\n\nfunc "+name+"(t *testing.T) {}\n"), 0o644)
+	name, label := "TestWidget_"+"at"+"3", "A"+"C3 works"
+	writeBuildFixture(t, filepath.Join(f.dir, "internal/domain/domain_test.go"), []byte("package domain\n\nimport \"testing\"\n\nfunc "+name+"(t *testing.T) {}\n\n// "+name+" in a comment passes.\nfunc TestLabel(t *testing.T) { t.Run(\""+label+"\", func(t *testing.T) {}) }\n"), 0o644)
 	out, err := f.build(t, nil)
-	if err == nil || !strings.Contains(out, "domain_test.go:5:") {
+	if err == nil || !strings.Contains(out, "domain_test.go:5:") || !strings.Contains(out, "domain_test.go:8:") || strings.Contains(out, "domain_test.go:7:") {
 		t.Fatalf("build passed a test name with an AT number: %v:\n%s", err, out)
 	}
 }

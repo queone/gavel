@@ -255,6 +255,17 @@ func TestPrepRefusals(t *testing.T) {
 	}{
 		{name: "named AC without a file", message: "AC31 fix",
 			want: "prep: AC31 must select exactly one govna/ac31-*.md file; found 0", unchanged: true},
+		{name: "nothing to release", setup: func(t *testing.T, dir string) {
+			gitFixture(t, dir, "tag", "v1.2.2")
+		}, want: "prep: nothing to release: HEAD is at v1.2.2 and working tree is clean", unchanged: true},
+		{name: "nothing to release, annotated tag", setup: func(t *testing.T, dir string) {
+			gitFixture(t, dir, "tag", "-a", "-m", "v1.2.2", "v1.2.2")
+		}, want: "prep: nothing to release: HEAD is at v1.2.2 and working tree is clean", unchanged: true},
+		{name: "outside Git", setup: func(t *testing.T, dir string) {
+			if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "prep: not inside a Git work tree; run it from the repository", unchanged: true},
 		{name: "branch other than main", setup: func(t *testing.T, dir string) {
 			gitFixture(t, dir, "checkout", "-q", "-b", "feature")
 		}, want: "prep: branch feature is not the release branch main; check out main and rerun", unchanged: true},

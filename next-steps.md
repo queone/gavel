@@ -421,7 +421,21 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
 - T1 (release takes prep's tree; the build hint points to prep): `parle` v0.24.12. The contract's
   release line then lost "Run only the command that a successful prep prints" (the Director, 2026-12-12).
 - Recovery lines after a failed commit check: `parle` v0.24.13.
-- The missing child folder, the child pointer in the first three lines, and the `v` hint: pending `parle`
-  v0.24.14. Rust, Swift, and DOC copies still need them.
-  Next: running step 6 in `trial/step3-result.md` (count the clean releases, measure, and decide).
+- The missing child folder, the child pointer in the first three lines, and the `v` hint: `parle`
+  v0.24.14. Rust, Swift, and DOC copies still need them. Running step 5 is done.
+- Running step 6 measured (2026-12-12, `trial/log.md`): `build.sh` 3,093 (plan 3,012 est.); no AC release
+  yet on the slim files, so the proof has not started.
+- The Director (2026-12-12), all as recommended: one last shrink theme (about -95 est.) with a Codex review;
+  cut the three Govna sync files from `parle` in that release; then three AC releases in `parle` as the
+  proof (both stops with a `parle` review run, and no framework fault needs a fix); hold the replace,
+  binary, and compatibility decisions until the proof is done.
+- The Director (2026-12-12): `gavel` stays a separate product for now, compared with Govna after the proof,
+  while Govna stays the product for every other local repo. The tree follows Govna's only where a product
+  needs it: `README.md` now; `CHANGELOG.md` and tags at the first proof release; `cmd/`, `internal/`, and
+  the move of `canon/` under the binary after the binary decision; no root `AGENTS.md`; `trial/` and
+  `next-steps.md` may become `history.md` and `plan.md` once the proof ends.
+- The last shrink theme: `build.sh` 2,893; the sync files are cut from `parle`. Pending `parle` v0.24.15.
+  Next: the three AC releases in `parle` as the proof; add `CHANGELOG.md` and a tag to `gavel` at the first.
+- Cutting the Govna sync files from `parle` replaces stop 7's "`parle` keeps its copies until the end
+  decision on Govna compatibility"; Git history keeps them.
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).

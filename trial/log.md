@@ -1468,3 +1468,43 @@ The trial's five changes are done. Next: the Director's decision on `trial/revie
 - Test first: each of the three failed before its fix. +5 lines (3,093).
 - No Codex review: three small checks with their tests.
 - Rust and Swift share the child functions and DOC shares the pointer check; their copies still need these.
+- Released as `parle` v0.24.14. Running step 5 is done.
+
+### Running step 6: count and measure (2026-12-12)
+
+| Part | Before | Now | Planned |
+|---|---:|---:|---:|
+| `AGENTS.md` (`parle`; canon master 131) | 146 | 134 | - |
+| Docs under `govna/` | about 600 | 132 (3 files) | - |
+| `build.sh` (`parle`'s copy of Govna's final) | 3,594 | 3,093 | 3,012 est. |
+| Script tests (`buildtest`) | 8,808 in Govna | 3,302 | about 2,500 est. |
+
+- `build.sh` is 81 lines over its plan. The map's smaller shrinks were never decided or made: section
+  banners (-20 est.), the test-name lint's `rg`/`find` fallbacks (-20 est.), the module-path, version, and
+  Git-repo merges in prep (-35 est.), the three `programVersion` checks (-20 est.), and the build's closing
+  hint (-24 est.; reworded to point at prep instead). The fixes added +69, as estimated.
+- `parle` still holds Govna's sync files: `govna/canon-baseline.txt`, `metadata.txt`, and `preserve.txt`
+  (24 lines). Nothing reads them since the syncs stopped.
+- Releases on the slim contract and docs: 12 (v0.24.3 to v0.24.14), all direct changes. Each passed the
+  full build, the Markdown check, prep, and the release on the first try. v0.24.12 paused once, as the
+  path-list rule asks, on an `AGENTS.md` change my handoff left out.
+- None used an AC. Of the six things the slim files must still do, the two stops with a `parle` review and
+  the plan template have not run on them. The proof of three clean releases has not started.
+
+### Running step 6: the last shrink theme (2026-12-12)
+
+- `build.sh` 3,093 to 2,893, 119 under the plan's 3,012. Banners are one-line markers; comments that
+  pointed at Govna's Go tools are gone or short; `gra5` and the closing hint went.
+- Test-name lint: no `rg`/`find` fallbacks, no `tests/run.sh` or shell labels; it lists files through
+  `_list_files`, shared with the identifier scan.
+- One `_utility_version` replaces four `programVersion` checks; one `_ensure_git_repo` serves prep and
+  release; one `_go_module` replaces four module-path helpers.
+- Fixed on the way: "nothing to release" never fired at an annotated tag; it now compares the tag's commit.
+- New tests: a `t.Run` label and a comment line in the lint, two declarations, nothing to release (plain
+  and annotated tag), and prep outside Git. A mutation of the "nothing to release" check fails.
+- Codex through `parle`, 1 ask in 1m47s: 0 High, 2 Medium, 2 Low. Applied the annotated-tag test and a
+  stale comment. Declined: hidden Git failures (a failed `git status` refuses, and a failed `rev-parse`
+  lets later Git steps fail loudly); the lint's file set (it matches the old `rg` path, the usual one);
+  the post-release build check (added only for the cut hint).
+- `parle` lost `govna/canon-baseline.txt`, `metadata.txt`, and `preserve.txt` (24 lines). A `parle`
+  dry-run prep passed.

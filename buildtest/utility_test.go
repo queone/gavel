@@ -190,7 +190,7 @@ func TestPrepDryRunChecksEveryUtility(t *testing.T) {
 	writeBuildFixture(t, filepath.Join(dir, "cmd/gamma/main.go"), []byte("package main\nconst programVersion = \"two\"\n"), 0o644)
 	gitFixture(t, dir, "add", ".")
 	gitFixture(t, dir, "commit", "-qm", "gamma")
-	if out, err := run(t, dir, "", "./build.sh", "prep", "v3.0.0", "AC14 fixture", "--dry-run"); err == nil || !strings.Contains(out, `/cmd/gamma/main.go declares invalid utility version "two"`) {
+	if out, err := run(t, dir, "", "./build.sh", "prep", "v3.0.0", "AC14 fixture", "--dry-run"); err == nil || !strings.Contains(out, `/cmd/gamma/main.go: declare one const programVersion as MAJOR.MINOR.PATCH with no leading zeroes, prerelease, or build metadata; found 1 declaration(s), value "two"`) {
 		t.Fatalf("dry run accepted a bad declaration: %v: %s", err, out)
 	}
 }
