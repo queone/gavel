@@ -9,7 +9,7 @@ export LC_ALL=C GIT_NO_LAZY_FETCH=1
 usage() {
     cat <<'EOF'
 Usage: ./drift.sh [PATH ...]
-Check Go copies against the latest local gavel release without changing them.
+Check Go and Rust copies against the latest local gavel release without changing them.
 No paths: check gavel and the siblings in $XDG_CONFIG_HOME/gavel/adopters.txt.
 Paths: check only the folders supplied.
 Exit: 0 match, 1 drift, 2 incomplete check or invalid input.
@@ -135,40 +135,80 @@ if (( $# == 0 )); then
     paths=("$root")
     load_adopters
 fi
-adopters=()
-for path in "${paths[@]}"; do
-    if [[ -d $path && -x $path ]]; then
-        adopters+=("$path")
-        printf 'Checking %s\n' "$path"
-    else
-        report 2 "$path" "missing or inaccessible adopter folder"
-    fi
-done
+# Resolve each path independently. A mixed or empty project can still be
+# identified by a single exact match with a released script.
+select_stack() {
+    local path=$1 candidate rc master
+    stack=
+    if [[ -f $path/Cargo.toml && ! -f $path/go.mod ]]; then stack=rust; return; fi
+    if [[ -f $path/go.mod && ! -f $path/Cargo.toml ]]; then stack=go; return; fi
+    [[ -f $path/build.sh ]] || return 1
+    for candidate in go rust; do
+        # Older releases only shipped Go. Skip absent candidates, never failed reads.
+        master=canon/stacks/$candidate/build.sh
+        local entry
+        entry=$(git -C "$root" ls-tree "$commit" -- "$master") || return 1
+        [[ -n $entry ]] || continue
+        git -C "$root" cat-file blob "$commit:$master" > "$scratch/master" || return 1
+        cmp -s "$scratch/master" "$path/build.sh"
+        rc=$?
+        if (( rc == 0 )); then
+            [[ -z $stack ]] || return 1
+            stack=$candidate
+        elif (( rc != 1 )); then
+            return 1
+        fi
+    done
+    [[ -n $stack ]]
+}
 
-for file in AGENTS.md build.sh govna/{ac-template,build-release,development-guidelines}.md; do
-    source_path=canon/$file
-    heading=
-    case "$file" in
-        AGENTS.md) heading='## Project Rules' ;;
-        build.sh) source_path=canon/stacks/go/build.sh ;;
-        govna/ac-template.md) ;;
-        govna/*) heading='## Project Practices' ;;
-    esac
-    master=$scratch/master
-    if ! git -C "$root" cat-file blob "$commit:$source_path" > "$master"; then
-        report 2 "$source_path" "cannot read master at $tag"
-        continue
-    fi
-    if [[ -n $heading ]]; then
-        if ! prefix "$heading" "$master" "$scratch/shared"; then
-            report 2 "$source_path" "cannot read master up to $heading"
+check_stack() {
+    local stack=$1 path file source_path heading master
+    shift
+    (( $# )) || return 0
+    for file in AGENTS.md build.sh govna/{ac-template,build-release,development-guidelines}.md; do
+        source_path=canon/$file
+        heading=
+        case "$file" in
+            AGENTS.md) heading='## Project Rules' ;;
+            build.sh) source_path=canon/stacks/$stack/build.sh ;;
+            govna/ac-template.md) ;;
+            govna/*)
+                heading='## Project Practices'
+                if [[ $stack == rust ]]; then source_path=canon/stacks/rust/$file; fi
+                ;;
+        esac
+        master=$scratch/master
+        if ! git -C "$root" cat-file blob "$commit:$source_path" > "$master"; then
+            report 2 "$source_path" "cannot read master at $tag"
             continue
         fi
-        master=$scratch/shared
-    fi
-    for path in "${adopters[@]}"; do
-        check_copy "$path/$file" "$heading" "$master"
+        if [[ -n $heading ]]; then
+            if ! prefix "$heading" "$master" "$scratch/shared"; then
+                report 2 "$source_path" "cannot read master up to $heading"
+                continue
+            fi
+            master=$scratch/shared
+        fi
+        for path in "$@"; do
+            check_copy "$path/$file" "$heading" "$master"
+        done
     done
+}
+
+go_paths=()
+rust_paths=()
+for path in "${paths[@]}"; do
+    if [[ ! -d $path || ! -x $path ]]; then
+        report 2 "$path" "missing or inaccessible adopter folder"
+    elif ! select_stack "$path"; then
+        report 2 "$path" "cannot identify Go or Rust from manifests or released build scripts"
+    else
+        printf 'Checking %s\n' "$path"
+        if [[ $stack == go ]]; then go_paths+=("$path"); else rust_paths+=("$path"); fi
+    fi
 done
+check_stack go "${go_paths[@]}"
+check_stack rust "${rust_paths[@]}"
 if (( status == 0 )); then echo "All copies match"; fi
 exit "$status"

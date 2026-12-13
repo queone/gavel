@@ -21,9 +21,15 @@
    - Omit the token to make prep run a full build first; `GOVNA_PREP_VALIDATION_TOKEN` stands in for `-t`.
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
+   - A full build runs after prep edits. It installs the package's utilities. A library-only
+     package has nothing to install. Prep sets the package version and leaves utility versions alone.
+   - A failure after writes prints recovery commands for the planned files and any lockfile.
+     Restoring those files overwrites later edits. It does not undo a utility installation.
 2. **Run the printed release command.**
+   - The command includes `--tree` with the snapshot prepared by prep. Release rejects a changed tree.
    - Without `--yes`, check the candidate files and steps it shows, then approve its prompt to commit,
-     build, install, tag, and push.
+     tag and push. Release does not rebuild or reinstall. If the new commit fails verification,
+     the script prints a command to undo that commit and keep the files.
    - Append `--yes` (`-y`) only under `AGENTS.md` `## Release`, after its changed-path list.
 
 ## CHANGELOG Conventions

@@ -509,6 +509,11 @@ func TestReleaseRefusals(t *testing.T) {
 // prints a command that undoes the commit and keeps its files.
 func TestReleaseRejectsCorruptedResults(t *testing.T) {
 	t.Parallel()
+	testCorruptedRelease(t, prepareUnbornReleaseFixture)
+}
+
+func testCorruptedRelease(t *testing.T, prepare func(*testing.T, string, string, string) string) {
+	t.Helper()
 	const commitTree = `if [ "$1" = commit ]; then printf 'corrupt\n' >> notes.txt; command git add notes.txt; command git commit --amend --no-verify -qm 'guard safety'; fi`
 	for _, tc := range []struct {
 		name, mutation, refusal string
@@ -524,7 +529,7 @@ func TestReleaseRejectsCorruptedResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			remote := prepareUnbornReleaseFixture(t, dir, "1.0.0", "guard safety")
+			remote := prepare(t, dir, "1.0.0", "guard safety")
 			baseline := ""
 			if !tc.unborn {
 				gitFixture(t, dir, "add", ".")
@@ -532,6 +537,7 @@ func TestReleaseRejectsCorruptedResults(t *testing.T) {
 				baseline = revParse(t, dir, "HEAD")
 			}
 			writeBuildFixture(t, filepath.Join(dir, "notes.txt"), []byte("candidate\n"), 0o644)
+			tree := preparedTree(t, dir)
 			out, err := run(t, dir, "", "-c", `source ./build.sh
 _color_init
 _rel_assume_yes=1
@@ -542,8 +548,8 @@ git() {
 `+tc.mutation+`
   return 0
 }
-rel_run v1.0.0 'guard safety'
-`)
+rel_main v1.0.0 'guard safety' "--tree=$1" --yes
+`, "fixture", tree)
 			if err == nil || !strings.Contains(out, tc.refusal) || strings.Contains(out, "UNEXPECTED PUSH") || remoteRefs(t, remote) != "" {
 				t.Fatalf("corrupted %s was not refused before push: %v\n%s", tc.name, err, out)
 			}

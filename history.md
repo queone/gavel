@@ -2,6 +2,23 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.12.0
+
+Added:
+- The [Rust build script](canon/stacks/rust/build.sh) builds and releases utilities and
+  library-only crates. It applies the Go release checks and prints recovery commands on failure.
+- `drift.sh` checks Rust and Go projects together against the latest local release.
+
+Changed:
+- [Moving from Govna](README.md#moving-from-govna) covers both languages, older files and
+  the 110-character limit for `plan.md`.
+
+Decisions:
+- A single root manifest selects the language. With both manifests or neither, the build
+  script must match exactly one released master. Otherwise the check is incomplete.
+- Rust prep builds and installs utilities after updating the files. Release verifies the
+  prepared tree and publishes it without a second build or install.
+
 ## v0.11.0
 
 Added:

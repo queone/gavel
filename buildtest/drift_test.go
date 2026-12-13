@@ -27,6 +27,9 @@ func driftFixture(t *testing.T) driftCase {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "private config"))
 	d := driftCase{root, filepath.Join(root, "source", "drift.sh"), filepath.Join(root, "Go project")}
 	source := filepath.Dir(d.script)
+	for _, dir := range []string{source, d.adopter} {
+		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module sample\n"), 0o644)
+	}
 	writeBuildFixture(t, d.script, mustRead(t, "../drift.sh"), 0o755)
 	gitCommitAll(t, source)
 	gitFixture(t, source, "tag", "v1.9.0")
@@ -140,6 +143,7 @@ func TestDriftOwnership(t *testing.T) {
 func TestDriftPaths(t *testing.T) {
 	d := driftFixture(t)
 	other := filepath.Join(d.root, "another adopter")
+	writeBuildFixture(t, filepath.Join(other, "go.mod"), nil, 0o644)
 	for name, text := range driftFiles {
 		writeBuildFixture(t, filepath.Join(other, name), []byte(text), 0o755)
 	}
@@ -184,6 +188,7 @@ func TestDriftList(t *testing.T) {
 	d := driftFixture(t)
 	source := filepath.Dir(d.script)
 	other := filepath.Join(d.root, "-other.*")
+	writeBuildFixture(t, filepath.Join(other, "go.mod"), nil, 0o644)
 	for file, text := range driftFiles {
 		writeBuildFixture(t, filepath.Join(other, file), []byte(text), 0o755)
 	}
@@ -369,6 +374,92 @@ func TestDriftExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.check(t, 0, d.adopter)
+}
+
+func rustDriftFixture(t *testing.T) (driftCase, string) {
+	t.Helper()
+	d := driftFixture(t)
+	source := filepath.Dir(d.script)
+	gitFixture(t, source, "checkout", "-q", "v1.10.0")
+	dir := filepath.Join(d.root, "Rust project")
+	writeBuildFixture(t, filepath.Join(dir, "Cargo.toml"), nil, 0o644)
+	for name, body := range driftFiles {
+		if name != "AGENTS.md" && name != "govna/ac-template.md" {
+			body = "Rust " + body
+			writeBuildFixture(t, filepath.Join(source, "canon/stacks/rust", name), []byte(body), 0o755)
+		}
+		if strings.Contains(body, "## Project") {
+			body += "local content\n"
+		}
+		writeBuildFixture(t, filepath.Join(dir, name), []byte(body), 0o755)
+	}
+	d.check(t, 2, dir) // Required Rust masters exist only in the working tree.
+	gitCommitAll(t, source)
+	gitFixture(t, source, "tag", "v1.11.0")
+	appendFixtureLine(t, filepath.Join(source, "canon/stacks/rust/build.sh"), "unreleased")
+	writeBuildFixture(t, listPath(), []byte("Go project\nRust project\n"), 0o600)
+	return d, dir
+}
+
+func TestDriftMixedStacks(t *testing.T) {
+	d, dir := rustDriftFixture(t)
+	for _, args := range [][]string{nil, {d.adopter, dir}} {
+		before := pathSnapshot(t, d.root)
+		d.check(t, 0, args...)
+		for file := range driftFiles {
+			path := filepath.Join(dir, file)
+			body := mustRead(t, path)
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if out := d.check(t, 1, args...); !strings.Contains(out, file+": missing copy") {
+				t.Fatal(out)
+			}
+			writeBuildFixture(t, path, append([]byte("changed"), body...), 0o755)
+			d.check(t, 1, args...)
+			writeBuildFixture(t, path, body, 0o755)
+		}
+		script := filepath.Join(dir, "build.sh")
+		if err := os.Chmod(script, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		d.check(t, 1, args...)
+		if err := os.Chmod(script, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if before != pathSnapshot(t, d.root) {
+			t.Fatal("mixed check changed files")
+		}
+	}
+}
+
+func TestDriftAmbiguousStack(t *testing.T) {
+	d, dir := rustDriftFixture(t)
+	if err := os.Remove(filepath.Join(dir, "Cargo.toml")); err != nil {
+		t.Fatal(err)
+	}
+	writeBuildFixture(t, filepath.Join(d.adopter, "Cargo.toml"), nil, 0o644)
+	d.check(t, 0)
+	for _, project := range []string{dir, d.adopter} {
+		appendFixtureLine(t, filepath.Join(project, "build.sh"), "unknown")
+	}
+	source := filepath.Dir(d.script)
+	appendFixtureLine(t, filepath.Join(source, "AGENTS.md"), "ignored")
+	appendFixtureLine(t, filepath.Join(source, "govna/ac-template.md"), "drift")
+	out := d.check(t, 2, dir, d.adopter, source)
+	if strings.Count(out, "cannot identify") != 2 || !strings.Contains(out, "content differs") {
+		t.Fatal(out)
+	}
+}
+
+func TestDriftBeforeRust(t *testing.T) {
+	d := driftFixture(t)
+	writeBuildFixture(t, filepath.Join(d.adopter, "Cargo.toml"), nil, 0o644)
+	if out := d.check(t, 0, d.adopter); strings.Contains(out, "fatal:") {
+		t.Fatal(out)
+	}
+	appendFixtureLine(t, filepath.Join(d.adopter, "build.sh"), "unknown")
+	d.check(t, 2, d.adopter)
 }
 
 func TestDriftHelp(t *testing.T) {

@@ -6,12 +6,12 @@ Highest IE number used: 11
 
 ### Deferred
 
-- IE7: Before a Rust, Swift, or DOC repository adopts `gavel`, write its `build.sh` master from Govna's
+- IE7: Before a Swift or DOC repository adopts `gavel`, write its `build.sh` master from Govna's
   final script, with the Go fixes: the full message check in prep, the word-bounded AC parse, the restore
   command, the release branch check, the prepared tree, the undo command, and the child fixes.
-  Make the Rust build work for library-only crates. When a second stack adopts, keep one source
-  for shared script parts. When a stack's `build.sh` master lands, add that stack to the drift script
-  in the same change. When an adopter declares its first child, add child checks.
+  When a second stack adopts, keep one source for shared script parts. When a stack's `build.sh`
+  master lands, add that stack to the drift script in the same change. When an adopter declares
+  its first child, add child checks.
 
 ### Open
 

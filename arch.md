@@ -10,13 +10,13 @@ Keeping them separate lets a project set local rules and keep its own records.
 |---|---|
 | Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root also holds the plan, history and [archived trial notes](next-steps.md). |
 | `govna/` | The guides this project uses and its active written change plans (ACs). |
-| `drift.sh` | Read-only check for missing or changed copies in Go projects. |
-| `buildtest/` | Go tests for the Go build script and the drift check. |
+| `drift.sh` | Read-only check for missing or changed copies in Go and Rust projects. |
+| `buildtest/` | Go tests for both build scripts and the drift check. |
 | `canon/` | The shared agreement for code repositories and the masters below. |
 | `canon/govna/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
 | `canon/starters/` | Initial documents for a new code repository. |
 | `canon/stacks/` | Groups files by programming language. |
-| `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore`. Only Go has a `build.sh`. |
+| `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore`. Go and Rust have a `build.sh`. |
 | `canon/stacks/<stack>/govna/` | Rust and Swift replacements for selected shared guides. |
 | `canon/doc/` | The agreement for a documentation-only repository (DOC). |
 | `canon/doc/govna/` | The DOC editing guide. |
@@ -46,7 +46,10 @@ For a new Go project, the paths on the right start at the project's root.
 A guide in a stack's `govna/` replaces the shared guide of the same name. Rust supplies its own
 build and release guide and development guidelines. Swift replaces only the development guidelines.
 DOC uses its own agreement, editing guide and starters, plus the shared `canon/govna/ac-template.md`.
-Only Go has a complete build and release path today.
+For Rust, substitute `canon/stacks/rust/build.sh` and `canon/stacks/rust/.gitignore` in the table.
+Go and Rust have self-contained scripts. The Rust script checks libraries and utilities with
+Cargo. A full build installs utilities, including the build after prep edits. Release verifies
+the prepared tree and commits, tags and pushes without rebuilding.
 
 ### Why the guides stay separate
 
@@ -73,9 +76,12 @@ It checks this repository and the sibling folders named in the [private list](RE
 Adoption status stays outside tracked files. Explicit paths bypass the list and select only
 the requested folders. The script compares working files with the masters at the highest
 local release tag. A missing, empty or unreadable list makes the default check incomplete.
+The root manifest selects the script and guides. A lone `go.mod` selects Go and a lone
+`Cargo.toml` selects Rust. With both or neither, an exact match to one tagged script selects
+the language. An ambiguous project makes the check incomplete.
 
 It checks the bytes above the first matching boundary in the agreement and the build and
-development guides. It checks the entire change plan template and Go build script, including
+development guides. It checks the entire change plan template and selected build script, including
 whether the script is executable. Missing copies count as drift. A missing project folder
 makes the check incomplete. The script skips children and starters. It cannot detect lost local
 practices below a boundary. Review the adopter's diff after copying.
