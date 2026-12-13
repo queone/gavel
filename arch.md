@@ -68,9 +68,11 @@ The local rules stay in `gavel`.
 
 ### Checking released copies
 
-After a release changes `canon/`, the agent runs `./drift.sh . ../parle` from the `gavel` root
-and reports differences and incomplete checks. The script reads the highest local release tag
-in `gavel` and compares its masters with each Go adopter's working files.
+After a release changes `canon/`, the agent runs `./drift.sh` from the `gavel` root.
+It checks this repository and the sibling folders named in the [private list](README.md#checking-for-drift).
+Adoption status stays outside tracked files. Explicit paths bypass the list and select only
+the requested folders. The script compares working files with the masters at the highest
+local release tag. A missing, empty or unreadable list makes the default check incomplete.
 
 It checks the bytes above the first matching boundary in the agreement and the build and
 development guides. It checks the entire change plan template and Go build script, including

@@ -2,12 +2,27 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.11.0
+
+Added:
+- [Moving from Govna](README.md#moving-from-govna) explains how to keep local rules and practices.
+
+Changed:
+- With no arguments, `./drift.sh` checks `gavel` and the sibling folders on a private list.
+  Explicit paths bypass the list.
+- The release rule now uses the no-argument check and keeps adopter names out of tracked files.
+
+Decisions:
+- The Director keeps the name `gavel`. This replaces the v0.4.0 decision to use `govna` if
+  the shorter framework replaces Govna.
+- Adoption status stays private. Keep the adopter list outside the repository.
+
 ## v0.10.0
 
 Added:
 - `drift.sh` checks Go projects for missing or changed copies of shared files against the latest
   local `gavel` release tag. It leaves local rules and practices alone.
-- After a release changes `canon/`, the agent runs `./drift.sh . ../parle` from the `gavel` root.
+- After a release changes `canon/`, the agent runs `./drift.sh` with paths for `gavel` and an adopter.
 
 Changed:
 - The [workflow notes](trial/repeated-workflow-text.md) moved into the trial records.
@@ -60,7 +75,7 @@ Decisions:
   qualifying reviews worth their combined 6 minutes and 12 seconds.
 - Three clean releases completed the proof. Each followed both reviews and both stops
   without needing a framework fix.
-- In `parle` v0.26.0, the review restored meaning lost in the help rewrite. All twelve
+- In the trial repo at v0.26.0, the review restored meaning lost in the help rewrite. All twelve
   changes survived to release.
 - In `gavel` v0.4.0, the review caught a conflict with the history format. The Director
   chose to record settled decisions in release entries and keep proof records in the plan
@@ -96,7 +111,7 @@ Decisions:
   [proposal to wait](next-steps.md#next).
 - Keep proof records in [the plan](plan.md) until the release that decides automatic plan review
   records the outcome here.
-- After [nine releases in `parle`](trial/conclusion.md), the Director chose on 2026-12-11 to
+- After [nine releases in the trial repo](trial/conclusion.md), the Director chose on 2026-12-11 to
   shorten the whole framework before deciding whether to replace Govna.
 - Keep the name `govna` if the shorter framework replaces it.
 - Keep trial rules out of Govna's full contract for now.
@@ -134,7 +149,7 @@ Decisions:
   and [release notes](next-steps.md#next) show 3,594 lines initially, 3,024 after cuts, 3,093 after
   fixes and 2,893 after the final pass.
 - Copy files by hand during the proof.
-- Omit Govna's sync files from `gavel` and remove the copies from `parle`.
+- Omit Govna's sync files from `gavel` and remove the copies from an adopter.
 - Release children before their parent.
 - Keep the former child notice until the compatibility decision.
 - Retain link and cross-reference checks in the documentation editing guide.
@@ -167,4 +182,4 @@ Changed:
   under the contract.
 
 Decisions:
-- The rest of the proof runs in `gavel`, since `parle` has no open work (the Director, 2026-12-12).
+- The rest of the proof runs in `gavel`, since the trial repo has no open work (the Director, 2026-12-12).

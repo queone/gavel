@@ -34,8 +34,8 @@ Highest IE number used: 11
   `trial/job-map.md` (the Director's ask, 2026-12-11).
 
 - IE8: Report outstanding [script issues](next-steps.md#step-3-scope-the-director-2026-12-11) to Govna.
-  At the next change in `parle`, copy the updated Go `build.sh` and `govna/development-guidelines.md`
-  from `gavel` into `parle`. Preserve its local practices.
+  When `./drift.sh` flags an adopter's Go `build.sh` and `govna/development-guidelines.md`,
+  copy the updates from `gavel` at that adopter's next change. Preserve its local practices.
   Report confirmed faults in reading plan numbers inside words (High), clearing unrelated lines
   and conflicting DOC release test timing. Flag Govna's claim that prep rejects a partial batch.
   Check Govna's utility rules against its scripts, Rust library builds and versions that Rust,

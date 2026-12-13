@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.11.0 | Check private adopter lists and document migration from Govna (AC7) |
 | 0.10.0 | Add Go drift checks (AC6), update plan and move workflow notes to trial |
 | 0.9.0 | Move upkeep to AGENTS.md (AC5) and fix Govna version in plan and history |
 | 0.8.0 | Record twenty job decisions, move IE5 to Open and add IE9 for upkeep rules |
@@ -13,4 +14,4 @@
 | 0.3.0 | Document gavel architecture (AC1) and record trial results |
 | 0.2.0 | Adopt gavel's own contract, guides, build script, and plan |
 | 0.1.1 | Review round limits move into `parle guide`; the AC template's data-change rule covers only data that outlives one run |
-| 0.1.0 | First version for the proof: the slim contract, guides, starters, and the Go `build.sh` as in `parle` v0.24.15 |
+| 0.1.0 | First version for the proof: the slim contract, guides, starters, and the Go `build.sh` as in the trial repo at v0.24.15 |

@@ -24,6 +24,7 @@ type driftCase struct {
 func driftFixture(t *testing.T) driftCase {
 	t.Helper()
 	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "private config"))
 	d := driftCase{root, filepath.Join(root, "source", "drift.sh"), filepath.Join(root, "Go project")}
 	source := filepath.Dir(d.script)
 	writeBuildFixture(t, d.script, mustRead(t, "../drift.sh"), 0o755)
@@ -35,6 +36,7 @@ func driftFixture(t *testing.T) driftCase {
 			master, mode = "stacks/go/build.sh", 0o755
 		}
 		writeBuildFixture(t, filepath.Join(source, "canon", master), []byte(text), mode)
+		writeBuildFixture(t, filepath.Join(source, name), []byte(text), mode)
 		writeBuildFixture(t, filepath.Join(d.adopter, name), []byte(text), mode)
 	}
 	gitCommitAll(t, d.adopter)
@@ -160,12 +162,172 @@ func TestDriftPaths(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
-	d.check(t, 2)
 	d.check(t, 2, "")
 	if err := os.Mkdir(filepath.Join(other, "AGENTS.md"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	d.check(t, 2, rel)
+}
+
+func listPath() string {
+	return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "gavel", "adopters.txt")
+}
+
+func (d driftCase) command(args ...string) *exec.Cmd {
+	cmd := exec.Command(bash5, append([]string{d.script}, args...)...)
+	cmd.Dir = d.root
+	cmd.Env = append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb")
+	return cmd
+}
+
+func TestDriftList(t *testing.T) {
+	d := driftFixture(t)
+	source := filepath.Dir(d.script)
+	other := filepath.Join(d.root, "-other.*")
+	for file, text := range driftFiles {
+		writeBuildFixture(t, filepath.Join(other, file), []byte(text), 0o755)
+	}
+	writeBuildFixture(t, filepath.Join(d.root, "-other.hidden", "build.sh"), []byte("unlisted"), 0o755)
+	writeBuildFixture(t, listPath(), []byte("source\n \t\nGo project\r\nGo project\n-other.*"), 0o600)
+	// Invoke from outside the directory that contains the projects.
+	caller := d
+	caller.root = t.TempDir()
+	before := pathSnapshot(t, d.root)
+	out := caller.check(t, 0)
+	if strings.Count(out, "Checking ") != 3 || strings.Contains(out, "hidden") || before != pathSnapshot(t, d.root) {
+		t.Fatal(out)
+	}
+	for _, dir := range []string{source, d.adopter, other} {
+		file := filepath.Join(dir, "govna/ac-template.md")
+		appendFixtureLine(t, file, "changed")
+		before = pathSnapshot(t, d.root)
+		out := caller.check(t, 1)
+		if !strings.Contains(out, filepath.Base(dir)+"/govna/ac-template.md: content differs") || before != pathSnapshot(t, d.root) {
+			t.Fatal(out)
+		}
+		writeBuildFixture(t, file, []byte(driftFiles["govna/ac-template.md"]), 0o644)
+	}
+}
+
+func TestDriftListErrors(t *testing.T) {
+	d := driftFixture(t)
+	for _, kind := range []string{"missing", "empty", "blank", "directory", "root only", "unreadable"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			list := listPath()
+			switch kind {
+			case "missing":
+			case "directory":
+				if err := os.MkdirAll(list, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			case "unreadable":
+				if os.Geteuid() == 0 {
+					t.Skip("root can read mode 000")
+				}
+				writeBuildFixture(t, list, []byte("Go project"), 0o600)
+			default:
+				text := map[string]string{"blank": "\n \t\r\n", "root only": "source\n"}
+				writeBuildFixture(t, list, []byte(text[kind]), 0o600)
+			}
+			snapshot := func() string {
+				return pathSnapshot(t, d.root) + pathSnapshot(t, os.Getenv("XDG_CONFIG_HOME"))
+			}
+			before := snapshot()
+			if kind == "unreadable" {
+				if err := os.Chmod(list, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := d.command()
+			var diagnostic strings.Builder
+			cmd.Stderr = &diagnostic
+			out, err := cmd.Output()
+			if buildExitCode(t, err) != 2 || !strings.Contains(diagnostic.String(), "Incomplete check: "+list) ||
+				!strings.Contains(string(out), "/source\n") || strings.Contains(string(out), "All copies match") {
+				t.Fatalf("%v %s %s", err, out, diagnostic.String())
+			}
+			if kind == "unreadable" {
+				info, err := os.Stat(list)
+				if err != nil || info.Mode().Perm() != 0 {
+					t.Fatal("unreadable list changed")
+				}
+				if err := os.Chmod(list, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if before != snapshot() {
+				t.Fatal("list error changed files")
+			}
+		})
+	}
+}
+
+func TestDriftListEntries(t *testing.T) {
+	d := driftFixture(t)
+	appendFixtureLine(t, filepath.Join(d.adopter, "build.sh"), "changed")
+	for _, name := range []string{".", "..", "source/canon", d.adopter, "missing sibling"} {
+		writeBuildFixture(t, listPath(), []byte(name+"\nGo project"), 0o600)
+		out := d.check(t, 2)
+		if strings.Count(out, "Checking ") != 2 || !strings.Contains(out, "Go project/build.sh: content differs") {
+			t.Fatal(out)
+		}
+		if name == "missing sibling" && !strings.Contains(out, name+": missing") {
+			t.Fatal(out)
+		}
+	}
+}
+
+func TestDriftConfig(t *testing.T) {
+	d := driftFixture(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeBuildFixture(t, filepath.Join(home, ".config/gavel/adopters.txt"), []byte("Go project"), 0o600)
+	// An explicit path ignores even a missing or invalid list.
+	d.check(t, 0, d.adopter)
+	writeBuildFixture(t, listPath(), []byte("absent"), 0o600)
+	d.check(t, 2)
+	d.check(t, 0, d.adopter)
+	for _, base := range []string{"relative", "relative/.config"} {
+		writeBuildFixture(t, filepath.Join(d.root, base, "gavel/adopters.txt"), []byte("Go project"), 0o600)
+	}
+	rejectConfig := func() {
+		t.Helper()
+		var diagnostic strings.Builder
+		cmd := d.command()
+		cmd.Stderr = &diagnostic
+		if err := cmd.Run(); buildExitCode(t, err) != 2 || !strings.Contains(diagnostic.String(), "need an absolute") {
+			t.Fatalf("%v: %s", err, diagnostic.String())
+		}
+	}
+	t.Setenv("XDG_CONFIG_HOME", "relative")
+	rejectConfig()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	d.check(t, 0)
+	if err := os.Unsetenv("XDG_CONFIG_HOME"); err != nil {
+		t.Fatal(err)
+	}
+	d.check(t, 0)
+	for _, bad := range []string{"", "relative"} {
+		t.Setenv("HOME", bad)
+		rejectConfig()
+	}
+	if err := os.Unsetenv("HOME"); err != nil {
+		t.Fatal(err)
+	}
+	rejectConfig()
+}
+
+func TestDriftPartialList(t *testing.T) {
+	d := driftFixture(t)
+	writeBuildFixture(t, listPath(), []byte("Go project\nsecond\n"), 0o600)
+	dir := t.TempDir()
+	writeBuildFixture(t, filepath.Join(dir, "cat"), []byte("#!/bin/sh\necho 'Go project'\nexit 2\n"), 0o755)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	out := d.check(t, 2)
+	if !strings.Contains(out, "cannot read list") || !strings.Contains(out, "/Go project\n") {
+		t.Fatal(out)
+	}
 }
 
 func TestDriftReadOnly(t *testing.T) {
@@ -214,7 +376,7 @@ func TestDriftHelp(t *testing.T) {
 	_, rest, ok := strings.Cut(string(mustRead(t, "../README.md")), "### Usage\n\n```text\n")
 	want, _, end := strings.Cut(rest, "```")
 	for _, flag := range []string{"-h", "-?", "--help"} {
-		out, err := exec.Command(d.script, flag).Output()
+		out, err := d.command(flag).Output()
 		if !ok || !end || err != nil || string(out) != want {
 			t.Fatalf("%s: %v %q", flag, err, out)
 		}

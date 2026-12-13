@@ -8,9 +8,10 @@ export LC_ALL=C GIT_NO_LAZY_FETCH=1
 
 usage() {
     cat <<'EOF'
-Usage: ./drift.sh PATH [PATH ...]
-Check Go adopter files against the latest local gavel release without changing them.
-Example: ./drift.sh . ../parle
+Usage: ./drift.sh [PATH ...]
+Check Go copies against the latest local gavel release without changing them.
+No paths: check gavel and the siblings in $XDG_CONFIG_HOME/gavel/adopters.txt.
+Paths: check only the folders supplied.
 Exit: 0 match, 1 drift, 2 incomplete check or invalid input.
 EOF
 }
@@ -25,7 +26,6 @@ if (( $# == 1 )); then
         -h|'-?'|--help) usage; exit 0 ;;
     esac
 fi
-(( $# )) || { usage >&2; exit 2; }
 for path in "$@"; do
     [[ -n $path && $path != -* ]] || { usage >&2; exit 2; }
 done
@@ -100,8 +100,43 @@ check_copy() {
     fi
 }
 
+# Keep list failures separate from drift so the root and valid siblings still get checked.
+load_adopters() {
+    local config=${XDG_CONFIG_HOME:-} list name
+    local -A seen=()
+    if [[ -z $config && ${HOME:-} == /* ]]; then config=$HOME/.config; fi
+    if [[ $config != /* ]]; then
+        report 2 "adopters.txt" "need an absolute XDG_CONFIG_HOME or fallback HOME"
+        return
+    fi
+    list=$config/gavel/adopters.txt
+    if [[ ! -f $list || ! -r $list ]]; then
+        report 2 "$list" "missing or unreadable list"
+        return
+    fi
+    # Check the reader's exit status independently of the end of the loop.
+    while IFS= read -r name || [[ -n $name ]]; do
+        name=${name%$'\r'}
+        [[ $name =~ ^[[:space:]]*$ ]] && continue
+        if [[ $name == */* || $name == . || $name == .. ]]; then
+            report 2 "$list" "expected a sibling folder name"
+            continue
+        fi
+        [[ $name == "${root##*/}" || -n ${seen[$name]+yes} ]] && continue
+        seen["$name"]=1
+        paths+=("${root%/*}/$name")
+    done < <(cat "$list")
+    wait "$!" || report 2 "$list" "cannot read list"
+    if (( ${#paths[@]} == 1 )); then report 2 "$list" "no sibling names"; fi
+}
+
+paths=("$@")
+if (( $# == 0 )); then
+    paths=("$root")
+    load_adopters
+fi
 adopters=()
-for path in "$@"; do
+for path in "${paths[@]}"; do
     if [[ -d $path && -x $path ]]; then
         adopters+=("$path")
         printf 'Checking %s\n' "$path"
