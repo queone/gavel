@@ -434,8 +434,9 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
   needs it: `README.md` now; `CHANGELOG.md` and tags at the first proof release; `cmd/`, `internal/`, and
   the move of `canon/` under the binary after the binary decision; no root `AGENTS.md`; `trial/` and
   `next-steps.md` may become `history.md` and `plan.md` once the proof ends.
-- The last shrink theme: `build.sh` 2,893; the sync files are cut from `parle`. Pending `parle` v0.24.15.
-  Next: the three AC releases in `parle` as the proof; add `CHANGELOG.md` and a tag to `gavel` at the first.
+- The last shrink theme: `build.sh` 2,893; the sync files are cut from `parle`. `parle` v0.24.15.
+- The proof runs on `gavel` v0.1.0. First proof release: an AC for IE27 (the review round limit in `parle`),
+  the Director's pick (2026-12-12). If it cuts the two round-limit lines, copy that cut into `canon/AGENTS.md`.
 - Cutting the Govna sync files from `parle` replaces stop 7's "`parle` keeps its copies until the end
   decision on Govna compatibility"; Git history keeps them.
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).
