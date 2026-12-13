@@ -2,6 +2,12 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.8.0
+
+Decisions:
+- The Director kept all twenty open gaps between `gavel` and Govna and added no rule to the canon.
+  The [job walk](trial/job-walk.md) gives the reason for each decision.
+
 ## v0.7.0
 
 Added:
