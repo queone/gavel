@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.13.0 | Clarify cleanup and release history checks when moving from Govna |
 | 0.12.0 | Add Rust builds, releases, drift checks and migration guidance (AC8) |
 | 0.11.0 | Check private adopter lists and document migration from Govna (AC7) |
 | 0.10.0 | Add Go drift checks (AC6), update plan and move workflow notes to trial |

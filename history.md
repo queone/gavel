@@ -2,6 +2,13 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.13.0
+
+Changed:
+- [Moving from Govna](README.md#moving-from-govna) now covers local rules, old plan references,
+  obsolete build tests and the `CLAUDE.md` symlink.
+- The guide explains when to clear the Unreleased summary so unshipped work stays visible.
+
 ## v0.12.0
 
 Added:

@@ -44,13 +44,15 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 `git show <tag>:canon/AGENTS.md` prints the released agreement.
 
 1. Save the local sections before replacing files. Copy `canon/AGENTS.md` to the project root
-   and restore the project's rules under `## Project Rules`.
+   and restore the project's rules under `## Project Rules`. Update rules that refer to Govna's
+   layout. For example, point the Product Direction rule to `arch.md` instead of `plan.md`.
+   If `CLAUDE.md` is a symlink to `AGENTS.md`, delete the symlink.
 2. Copy `canon/govna/ac-template.md` to `govna/`. Copy `build-release.md` and
    `development-guidelines.md` into that folder from `canon/govna/` for Go or
    `canon/stacks/rust/govna/` for Rust. Restore each guide's local text under
    `## Project Practices`. The template has no local section.
 3. Copy `canon/stacks/go/build.sh` or `canon/stacks/rust/build.sh` to the project root as
-   `build.sh`. Run `chmod +x build.sh` there.
+   `build.sh`. Run `chmod +x build.sh` there. Delete the project's tests of Govna's old `build.sh`.
 4. Remove the following files if present, plus any other Govna-only files left in `govna/`
    by older versions. Check the old release or project history to identify them. Stop and ask
    before removing a file if it holds local text or its ownership is unclear. Keep all other
@@ -64,15 +66,18 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
    - `govna/README.md`
    - `govna/roles.md`
 
-5. Fix references to removed files in the root `arch.md` and `README.md`.
+5. Fix references to removed files in the root `arch.md` and `README.md`. The build rejects bare
+   change plan (AC) numbers in these docs. Replace old AC references with the release numbers
+   that shipped the work.
 6. Move Product Direction from `plan.md` to `arch.md`. Follow `canon/starters/plan.md` for
    the layout. Keep ideas under Deferred or Open with their numbers. Use `git log -p plan.md`
    to set Highest IE number used to the largest idea number ever used, including removed ideas.
    Older Govna versions allowed 120 characters per line. Current Govna and `gavel` use 110,
    so you may need to rewrap `plan.md`. Stop and ask before dropping any section without a
    clear destination.
-7. Run `./build.sh` in the project. Fix project tests that pin Govna's document layout and
-   rerun the build. Report unrelated failures.
+7. If the Unreleased row in `CHANGELOG.md` lists work, check the release history. Clear the row's
+   summary only after confirming that all the listed work shipped. Run `./build.sh` in the project.
+   Fix project tests that pin Govna's document layout and rerun the build. Report unrelated failures.
 8. Add the project's sibling folder name to the private list below. Run `./drift.sh` from
    the framework root. Check the project's diff for lost local rules and practices.
 
