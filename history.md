@@ -2,6 +2,24 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.6.0
+
+Changed:
+- Removed the completed plan review decision and its proof records from `plan.md`.
+
+Decisions:
+- On 2026-12-13 the Director kept plan review automatic. The Director judged all three
+  qualifying reviews worth their combined 6 minutes and 12 seconds.
+- Three clean releases completed the proof. Each followed both reviews and both stops
+  without needing a framework fix.
+- In `parle` v0.26.0, the review restored meaning lost in the help rewrite. All twelve
+  changes survived to release.
+- In `gavel` v0.4.0, the review caught a conflict with the history format. The Director
+  chose to record settled decisions in release entries and keep proof records in the plan
+  until this decision.
+- In `gavel` v0.5.0, the review caught a mismatch between the Go guide and the script's
+  version checks. All five plan changes survived to release.
+
 ## v0.5.0
 
 Changed:

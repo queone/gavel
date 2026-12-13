@@ -27,7 +27,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 | `trial/reviews/` | Reviews of groups of tasks the framework handles. |
 
 Use [the plan](plan.md) for open work and [history](history.md) for settled decisions.
-The plan holds proof records under automatic plan review until its release moves the outcome to history.
+The v0.6.0 history entry explains why plan review stays automatic.
 
 ## Choosing files for a repository
 

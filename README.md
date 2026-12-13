@@ -4,15 +4,15 @@
 a few guides, starter files, and a `build.sh` that builds, checks, prepares, and releases a repository.
 
 `gavel` is a separate product from Govna for now. Govna stays the framework for every other repository.
-The trial started in `parle` and continues here before the comparison with Govna.
+Three clean releases in `parle` and `gavel` completed the proof. The comparison with Govna remains open.
 
 ## Layout
 
 - `canon/`: the files that go into a repository. `upkeep.md` says which folder holds which master.
 - `buildtest/`: the Go tests for `canon/stacks/go/build.sh`. Run `go test ./buildtest/`.
 - `upkeep.md`: the rules for changing the canon. It is not copied into a repository.
-- [Plan](plan.md) lists open work and holds proof records until the decision on automatic plan review ships.
-- [History](history.md) records settled decisions by release.
+- [Plan](plan.md) lists open work.
+- [History](history.md) records settled decisions by release, including why plan review stays automatic.
 - [Trial notes](next-steps.md) and [supporting files](trial/) preserve the original evidence.
 
 `gavel` follows its own contract: the root `AGENTS.md`, `build.sh`, and the guides under `govna/` are copies
@@ -30,5 +30,5 @@ There is no binary yet; copy the files by hand.
 4. Copy the starters from `canon/starters/` and the stack's `.gitignore` once, in a new repository.
 5. Install `parle` v0.25.0 or later: its guide carries the review round limits that the contract leaves out.
 
-Only Go has a `build.sh` master so far, and only Go is proved, in `parle`. The Rust, Swift, and DOC files
-stay unproven until a second repository adopts `gavel`.
+Only Go has a `build.sh` master so far. The proof covered Go in `parle` and `gavel`.
+The Rust, Swift and DOC files remain unproven.
