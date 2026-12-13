@@ -149,3 +149,5 @@ The rules below apply only to work on the canon, the set of files under `canon/`
 - Copy each later canon change into every adopter: only the text above the boundary heading (`## Project Rules`
   in `AGENTS.md`, `## Project Practices` in a guide), and whole files that only the canon owns.
 - Copy the stack's `build.sh` to every declared child in the same change.
+- After each release that changes `canon/`, run `./drift.sh . ../parle` from the `gavel` root.
+  Report any differences or incomplete checks.

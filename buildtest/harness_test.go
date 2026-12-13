@@ -1,5 +1,5 @@
-// Package buildtest tests gavel's Go build.sh master. Each test copies the
-// master into a temp Git repo and runs it with Bash 5 and fake tools, offline.
+// Package buildtest tests gavel's Go build.sh master and drift.sh offline
+// with temporary Git repositories, Bash 5 and fake tools.
 // Ported from Govna's internal/buildtest; see trial/step4-test-plan.md.
 package buildtest
 

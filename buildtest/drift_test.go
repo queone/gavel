@@ -1,0 +1,265 @@
+package buildtest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+var driftFiles = map[string]string{
+	"AGENTS.md":                       "shared\n## Project Rules\n",
+	"govna/build-release.md":          "build\n## Project Practices\n",
+	"govna/development-guidelines.md": "develop\n## Project Practices\n",
+	"govna/ac-template.md":            "template\n",
+	"build.sh":                        "#!/bin/sh\ntouch ran-build\n",
+}
+
+type driftCase struct {
+	root, script, adopter string
+}
+
+func driftFixture(t *testing.T) driftCase {
+	t.Helper()
+	root := t.TempDir()
+	d := driftCase{root, filepath.Join(root, "source", "drift.sh"), filepath.Join(root, "Go project")}
+	source := filepath.Dir(d.script)
+	writeBuildFixture(t, d.script, mustRead(t, "../drift.sh"), 0o755)
+	gitCommitAll(t, source)
+	gitFixture(t, source, "tag", "v1.9.0")
+	for name, text := range driftFiles {
+		master, mode := name, os.FileMode(0o644)
+		if name == "build.sh" {
+			master, mode = "stacks/go/build.sh", 0o755
+		}
+		writeBuildFixture(t, filepath.Join(source, "canon", master), []byte(text), mode)
+		writeBuildFixture(t, filepath.Join(d.adopter, name), []byte(text), mode)
+	}
+	gitCommitAll(t, d.adopter)
+	gitCommitAll(t, source)
+	gitFixture(t, source, "tag", "-a", "v1.10.0", "-m", "release")
+	writeBuildFixture(t, filepath.Join(source, "canon/AGENTS.md"), []byte("unreleased\n"), 0o644)
+	gitCommitAll(t, source)
+	gitFixture(t, source, "tag", "v2.0.0-rc1")
+	return d
+}
+
+func (d driftCase) check(t *testing.T, want int, args ...string) string {
+	t.Helper()
+	out, err := run(t, d.root, "", append([]string{d.script}, args...)...)
+	if code := buildExitCode(t, err); code != want || (want != 0 && strings.Contains(out, "All copies match")) {
+		t.Fatalf("%q: exit %d, want %d: %s", args, code, want, out)
+	}
+	return out
+}
+
+func TestDriftTag(t *testing.T) {
+	d := driftFixture(t)
+	if out := d.check(t, 0, d.adopter); !strings.Contains(out, "gavel v1.10.0\n") {
+		t.Fatal(out)
+	}
+	source := filepath.Dir(d.script)
+	gitFixture(t, source, "tag", "-d", "v1.10.0")
+	if out := d.check(t, 2, d.adopter); !strings.Contains(out, "canon/stacks/go/build.sh") {
+		t.Fatal(out)
+	}
+	gitFixture(t, source, "tag", "-d", "v1.9.0")
+	if out := d.check(t, 2, d.adopter); !strings.Contains(out, "no local gavel release tag") {
+		t.Fatal(out)
+	}
+}
+
+func TestDriftRepository(t *testing.T) {
+	d := driftFixture(t)
+	t.Setenv("CDPATH", d.root)
+	t.Setenv("GIT_DIR", filepath.Join(d.adopter, ".git"))
+	d.script = "source/drift.sh"
+	d.check(t, 0, d.adopter)
+}
+
+func TestDriftPermissions(t *testing.T) {
+	d := driftFixture(t)
+	for _, name := range []string{"govna", "AGENTS.md"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(d.adopter, name)
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(path, info.Mode()); err != nil {
+					t.Error(err)
+				}
+			})
+			if os.Geteuid() == 0 {
+				t.Skip("root can bypass file permissions")
+			}
+			if out := d.check(t, 2, d.adopter); !strings.Contains(out, "Incomplete check: "+path) {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+func TestDriftOwnership(t *testing.T) {
+	d := driftFixture(t)
+	for _, name := range []string{"README.md", ".gitignore", "govna/children.md", "plan.md"} {
+		writeBuildFixture(t, filepath.Join(d.adopter, name), []byte("local"), 0o644)
+	}
+	d.check(t, 0, d.adopter)
+	for name, text := range driftFiles {
+		path := filepath.Join(d.adopter, name)
+		try := func(body string, want int) {
+			t.Helper()
+			writeBuildFixture(t, path, []byte(body), 0o644)
+			if out := d.check(t, want, d.adopter); want == 1 && !strings.Contains(out, path) {
+				t.Fatal(out)
+			}
+		}
+		try("different "+text, 1)
+		if prefix, _, ok := strings.Cut(text, "## "); ok {
+			try(text+"custom rules\n## Project Practices\n", 0)
+			try(prefix, 1)
+			try(strings.Replace(text, "## ", "### ", 1), 1)
+			try(strings.Replace(text, "\n", "\r\n", 1), 1)
+		} else {
+			try(strings.TrimSuffix(text, "\n"), 1)
+			try(text+"## Project Practices\n", 1)
+		}
+		writeBuildFixture(t, path, []byte(text), 0o644)
+	}
+}
+
+func TestDriftPaths(t *testing.T) {
+	d := driftFixture(t)
+	other := filepath.Join(d.root, "another adopter")
+	for name, text := range driftFiles {
+		writeBuildFixture(t, filepath.Join(other, name), []byte(text), 0o755)
+	}
+	rel := filepath.Base(other)
+	d.check(t, 0, rel, d.adopter)
+	if err := os.Remove(filepath.Join(other, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeBuildFixture(t, filepath.Join(d.adopter, "build.sh"), []byte("private-copy-content"), 0o755)
+	for _, code := range []int{1, 2} {
+		args := []string{rel, d.adopter}
+		if code == 2 {
+			args = append([]string{"absent"}, args...)
+		}
+		out := d.check(t, code, args...)
+		if !strings.Contains(out, rel+"/AGENTS.md: missing copy") ||
+			!strings.Contains(out, d.adopter+"/build.sh: content differs") ||
+			strings.Contains(out, "private-copy-content") ||
+			(code == 2 && !strings.Contains(out, "Incomplete check: absent")) {
+			t.Fatal(out)
+		}
+	}
+	d.check(t, 2)
+	d.check(t, 2, "")
+	if err := os.Mkdir(filepath.Join(other, "AGENTS.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.check(t, 2, rel)
+}
+
+func TestDriftReadOnly(t *testing.T) {
+	d := driftFixture(t)
+	trace := filepath.Join(t.TempDir(), "git.trace")
+	t.Setenv("GIT_TRACE", trace)
+	scratch := t.TempDir()
+	t.Setenv("TMPDIR", scratch)
+	for _, code := range []int{0, 1, 2} {
+		args := []string{d.adopter}
+		if code == 1 {
+			appendFixtureLine(t, filepath.Join(d.adopter, "govna/ac-template.md"), "edit")
+		}
+		if code == 2 {
+			args = append(args, "missing")
+		}
+		before := pathSnapshot(t, d.root)
+		d.check(t, code, args...)
+		assertEmptyDir(t, scratch)
+		if before != pathSnapshot(t, d.root) {
+			t.Fatalf("exit %d changed files or Git state", code)
+		}
+	}
+	if calls := string(mustRead(t, trace)); !strings.Contains(calls, "cat-file") || strings.Contains(calls, "fetch") {
+		t.Fatal(calls)
+	}
+}
+
+func TestDriftExecute(t *testing.T) {
+	d := driftFixture(t)
+	path := filepath.Join(d.adopter, "build.sh")
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := d.check(t, 1, d.adopter); !strings.Contains(out, path+": not executable") {
+		t.Fatal(out)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.check(t, 0, d.adopter)
+}
+
+func TestDriftHelp(t *testing.T) {
+	d := driftFixture(t)
+	_, rest, ok := strings.Cut(string(mustRead(t, "../README.md")), "### Usage\n\n```text\n")
+	want, _, end := strings.Cut(rest, "```")
+	for _, flag := range []string{"-h", "-?", "--help"} {
+		out, err := exec.Command(d.script, flag).Output()
+		if !ok || !end || err != nil || string(out) != want {
+			t.Fatalf("%s: %v %q", flag, err, out)
+		}
+	}
+	d.check(t, 2, "-v")
+	d.check(t, 2, "--version")
+}
+
+func TestDriftFailures(t *testing.T) {
+	d := driftFixture(t)
+	for _, op := range []string{"tag", "rev-parse", "cat-file"} {
+		t.Run(op, func(t *testing.T) {
+			dir := t.TempDir()
+			git, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stub := `#!/bin/sh
+if [ "$3" = "$FAIL_OP" ]; then echo "forced-$3" >&2; exit 2; fi
+exec "$REAL_GIT" "$@"
+`
+			t.Setenv("FAIL_OP", op)
+			writeBuildFixture(t, filepath.Join(dir, "git"), []byte(stub), 0o755)
+			t.Setenv("REAL_GIT", git)
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			if out := d.check(t, 2, d.adopter); !strings.Contains(out, "forced-"+op) {
+				t.Fatal(out)
+			}
+		})
+	}
+	for _, tool := range []string{"grep", "cmp", "sed", "mktemp"} {
+		t.Run(tool, func(t *testing.T) {
+			dir := t.TempDir()
+			writeBuildFixture(t, filepath.Join(dir, tool), []byte("#!/bin/sh\nexit 2\n"), 0o755)
+			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+			d.check(t, 2, d.adopter)
+		})
+	}
+	t.Run("Bash3", func(t *testing.T) {
+		if runtime.GOOS != "darwin" {
+			t.Skip("uses the macOS system Bash")
+		}
+		out, err := exec.Command("/bin/bash", d.script, d.adopter).CombinedOutput()
+		if buildExitCode(t, err) != 2 || string(out) != "drift.sh requires Bash 5 or later\n" {
+			t.Fatalf("system Bash: %v %s", err, out)
+		}
+	})
+}

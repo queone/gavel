@@ -2,6 +2,26 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.10.0
+
+Added:
+- `drift.sh` checks Go projects for missing or changed copies of shared files against the latest
+  local `gavel` release tag. It leaves local rules and practices alone.
+- After a release changes `canon/`, the agent runs `./drift.sh . ../parle` from the `gavel` root.
+
+Changed:
+- The [workflow notes](trial/repeated-workflow-text.md) moved into the trial records.
+
+Decisions:
+- The Director chose a read-only script and dropped the planned `render` and `--version` commands.
+- Keep the shared `build.sh` logic in Bash and copy it into each repository. Govna's v0.88.0
+  reason still holds. One installed version would run the same logic for projects using
+  different versions of the canon.
+- Build a binary only when a tool such as `copy` must write to adopters or the script grows
+  past about 300 lines.
+- The Director accepts that a hand copy can erase local practices without causing drift.
+  The adopter's diff shows the loss.
+
 ## v0.9.0
 
 Changed:

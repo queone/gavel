@@ -9,7 +9,8 @@ Three clean releases in `parle` and `gavel` completed the proof. The comparison 
 ## Layout
 
 - `canon/`: the files that go into a repository.
-- `buildtest/`: the Go tests for `canon/stacks/go/build.sh`. Run `go test ./buildtest/`.
+- `drift.sh` checks the shared files in Go projects that use `gavel` (adopters).
+- `buildtest/` tests the Go build script and the drift check. Run `go test ./buildtest/`.
 - [Project Rules](AGENTS.md#project-rules) list the master files by folder and explain how to change
   and copy them. These rules stay in `gavel`.
 - [Plan](plan.md) lists open work.
@@ -22,7 +23,7 @@ session, one with no project contract loaded.
 
 ## Adopting
 
-There is no binary yet; copy the files by hand.
+Copy the files by hand.
 
 1. Copy `canon/AGENTS.md` to the repository root (`canon/doc/AGENTS.md` for a DOC repository). Put the
    repository's own rules under `## Project Rules`.
@@ -34,3 +35,24 @@ There is no binary yet; copy the files by hand.
 
 Only Go has a `build.sh` master so far. The proof covered Go in `parle` and `gavel`.
 The Rust, Swift and DOC files remain unproven.
+
+## Checking for drift
+
+After each release that changes `canon/`, run the example from the `gavel` root with Bash 5 or
+later and Git. Report differences and incomplete checks. Pass one or more Go adopter folders.
+The script uses the highest local `vMAJOR.MINOR.PATCH` tag in `gavel`. It does not fetch tags.
+
+### Usage
+
+```text
+Usage: ./drift.sh PATH [PATH ...]
+Check Go adopter files against the latest local gavel release without changing them.
+Example: ./drift.sh . ../parle
+Exit: 0 match, 1 drift, 2 incomplete check or invalid input.
+```
+
+The check covers the shared parts of `AGENTS.md`, `govna/build-release.md` and
+`govna/development-guidelines.md`, the full `govna/ac-template.md` and the full executable
+`build.sh`. A missing copy counts as drift. A missing adopter folder makes the check incomplete.
+It skips starters, children and local sections. Check the adopter's diff for lost local text.
+Drift goes to standard output. Incomplete checks go to standard error and take precedence.

@@ -10,7 +10,8 @@ Keeping them separate lets a project set local rules and keep its own records.
 |---|---|
 | Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root also holds the plan, history and [archived trial notes](next-steps.md). |
 | `govna/` | The guides this project uses and its active written change plans (ACs). |
-| `buildtest/` | Go tests for the master Go build script. |
+| `drift.sh` | Read-only check for missing or changed copies in Go projects. |
+| `buildtest/` | Go tests for the Go build script and the drift check. |
 | `canon/` | The shared agreement for code repositories and the masters below. |
 | `canon/govna/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
 | `canon/starters/` | Initial documents for a new code repository. |
@@ -47,6 +48,12 @@ build and release guide and development guidelines. Swift replaces only the deve
 DOC uses its own agreement, editing guide and starters, plus the shared `canon/govna/ac-template.md`.
 Only Go has a complete build and release path today.
 
+### Why the guides stay separate
+
+Agents load `AGENTS.md` in every session. They load guides only when the work calls for them.
+The guides differ by stack. Merging them into `AGENTS.md` would require a separate contract
+master for each stack.
+
 ### Who owns each copy
 
 - The project owns the starters, including `.gitignore`, after the first copy into a new repository.
@@ -58,6 +65,18 @@ In this repository, `build.sh` and the guides in `govna/` match their masters by
 The root [Project Rules](AGENTS.md#project-rules) list the master locations, say when to use a
 Plain session without a project contract and specify what to copy to adopters.
 The local rules stay in `gavel`.
+
+### Checking released copies
+
+After a release changes `canon/`, the agent runs `./drift.sh . ../parle` from the `gavel` root
+and reports differences and incomplete checks. The script reads the highest local release tag
+in `gavel` and compares its masters with each Go adopter's working files.
+
+It checks the bytes above the first matching boundary in the agreement and the build and
+development guides. It checks the entire change plan template and Go build script, including
+whether the script is executable. Missing copies count as drift. A missing project folder
+makes the check incomplete. The script skips children and starters. It cannot detect lost local
+practices below a boundary. Review the adopter's diff after copying.
 
 ## From request to release
 
