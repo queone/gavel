@@ -25,6 +25,7 @@ There is no binary yet; copy the files by hand.
    `canon/stacks/<stack>/govna/` replaces the one of the same name.
 3. Copy `canon/stacks/go/build.sh` to the root and never edit it there.
 4. Copy the starters from `canon/starters/` and the stack's `.gitignore` once, in a new repository.
+5. Install `parle` v0.25.0 or later: its guide carries the review round limits that the contract leaves out.
 
 Only Go has a `build.sh` master so far, and only Go is proved, in `parle`. The Rust, Swift, and DOC files
 stay unproven until a second repository adopts `gavel`.

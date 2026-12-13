@@ -186,6 +186,24 @@ Regrouped by the Director on 2026-12-12. Old numbers stay, so older notes still 
 - This session sits in the `gavel` folder, so it loads `gavel`'s `AGENTS.md` as its own rules. It is not
   Plain. Fixed for later sessions on 2026-12-11: the master copy moved to `canon/AGENTS.md`.
 
+## For `gavel`'s `arch.md`: the AC phases and their consults (the Director, 2026-12-12)
+
+Put this table in `arch.md`, updated to the contract as it then stands.
+
+| # | Phase | State at the end | Consult |
+|---|---|---|---|
+| 1 | Request | The Director asks; the request approves writing the AC | - |
+| 2 | Draft | Agent searches `history.md` and `plan.md`, writes the AC | - |
+| 3 | Plan review | Agent fixes the clear problems and turns the others into questions | Automatic, 1 to 2 rounds |
+| 4 | Plan stop | `Awaiting Implement.` | - |
+| 5 | Implement | Code, tests, docs, full build | - |
+| 6 | Change review | Agent fixes defects in scope, rebuilds | Automatic, 1 to 3 rounds |
+| 7 | Change stop | Report; the Director reviews | - |
+| 8 | `Package` or `rel` | Prep, then release; or the whole release at once | - |
+
+- `parle guide` sets the round limits and the stop at the last round; `consult` adds one exchange at any point.
+- A direct change has no consult. One AC costs 2 exchanges and 2 to 5 asks.
+
 ## The end (agreed 2026-12-11)
 
 - The slim files must still do six things: the full build, the Markdown check, prep, the release, the two
@@ -437,6 +455,40 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
 - The last shrink theme: `build.sh` 2,893; the sync files are cut from `parle`. `parle` v0.24.15.
 - The proof runs on `gavel` v0.1.0. First proof release: an AC for IE27 (the review round limit in `parle`),
   the Director's pick (2026-12-12). If it cuts the two round-limit lines, copy that cut into `canon/AGENTS.md`.
+- Consults during the proof (the Director, 2026-12-12): both reviews stay automatic with today's caps. For
+  each proof AC, record whether a plan-review finding changed scope, a decision, or a test that the
+  Director would have missed; decide on the plan review after the three ACs.
+- AC28 plan review: Claude found 0 High, 3 Medium, 4 Low in 2m13s. The findings seem to have added
+  edge-case scope (conflicting verdicts, failed answer delivery, old state records), not a missed choice.
+  The plan came out at 103 lines with 15 tests, to cut two contract lines.
+- The Director (2026-12-12): narrow AC28 to moving the two round rules into the `parle guide` text, with no
+  new enforcement; copy the two-line cut into `canon/AGENTS.md` once AC28 ships. After the proof: limit the
+  `ac-template.md` data-change line to data that outlives one run (AC28's plan tested an upgrade of a
+  record that lives under 30 minutes).
+- AC28 change stop: 4 lines (the two rules moved into `parle guide`, with a test). Claude found 0 High,
+  1 Medium, 4 Low in 1m19s. The report did not give one line for each Low, as `parle guide` asks. The
+  plan review's added edge cases all fell away with the narrowing; none was a choice the Director missed.
+- The Director (2026-12-12), for the end of the proof: `gavel` gets a canon-format `plan.md` (IE items), a
+  byte copy of the Go `build.sh` at its root, and its own `AGENTS.md`: it adopts its contract, as Govna
+  does. Plain sessions are only for judging new contract rules. Open: how a self-adopted `gavel` keeps that
+  practice (lesson 5).
+- The Director (2026-12-12): AC28 released with `rel`. AC28 changed the slim files, so the proof counts from
+  the next AC. `gavel` v0.1.1 makes the two-line round cut in both contracts and the template's data-change
+  fix now, ahead of that AC. When `gavel` adopts its contract, `upkeep.md` gains: "Judge a new or changed
+  canon rule in a Plain session, one that has loaded no project contract; make the edit under the contract."
+- Codex check of the proof plan (2026-12-12), 0 High, 4 Medium, 2 Low, all applied:
+  - Adopters need `parle` v0.25.0 or later, now that the round limits live only in its guide (`README.md`).
+  - Before the first counted AC, `parle`'s canon files match `gavel` v0.1.1 (checked: the template copied;
+    the contract, guides, and `build.sh` already matched).
+  - A proof release counts only when each stop and review followed the contract and `parle guide`. Log each
+    skipped step, manual correction, and framework fix on its own line.
+  - Plan-review record for each proof AC: the change each finding caused, whether it survived to release,
+    and the review's time; the Director's judgment as a separate field.
+  - Three ordinary ACs prove ordinary work only. DOC, the stop at the last round, and parity with Govna need
+    their own checks before the comparison (the Director's choice, pending).
+- After AC28 ships, add this idea to `parle`'s `plan.md` (the Director, 2026-12-12): in the Codex sandbox, a
+  focused `go test` still asks the Director for access to the Go build cache, though the full build runs
+  there without a prompt since AC27. Find a way for focused tests to run without that prompt.
 - Cutting the Govna sync files from `parle` replaces stop 7's "`parle` keeps its copies until the end
   decision on Govna compatibility"; Git history keeps them.
 - Open: step 6 (`gavel`'s `arch.md`); step 8 (Govna's functional view).
