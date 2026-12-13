@@ -4,17 +4,19 @@
 a few guides, starter files, and a `build.sh` that builds, checks, prepares, and releases a repository.
 
 `gavel` is a separate product from Govna for now. Govna stays the framework for every other repository.
-`gavel` is proved in `parle` first and then compared with Govna.
+The trial started in `parle` and continues here before the comparison with Govna.
 
 ## Layout
 
 - `canon/`: the files that go into a repository. `upkeep.md` says which folder holds which master.
 - `buildtest/`: the Go tests for `canon/stacks/go/build.sh`. Run `go test ./buildtest/`.
 - `upkeep.md`: the rules for changing the canon. It is not copied into a repository.
-- `next-steps.md` and `trial/`: the plan and the records of the trial.
+- [Plan](plan.md) lists open work and holds proof records until the decision on automatic plan review ships.
+- [History](history.md) records settled decisions by release.
+- [Trial notes](next-steps.md) and [supporting files](trial/) preserve the original evidence.
 
 `gavel` follows its own contract: the root `AGENTS.md`, `build.sh`, and the guides under `govna/` are copies
-of the canon. `plan.md` holds the open work. A new canon rule is judged in a Plain session, as `upkeep.md` says.
+of the canon. A new canon rule is judged in a Plain session, as `upkeep.md` says.
 
 ## Adopting
 

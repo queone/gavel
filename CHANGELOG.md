@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.4.0 | Separate open work from trial decisions and archive the evidence (AC2) |
 | 0.3.0 | Document gavel architecture (AC1) and record trial results |
 | 0.2.0 | Adopt gavel's own contract, guides, build script, and plan |
 | 0.1.1 | Review round limits move into `parle guide`; the AC template's data-change rule covers only data that outlives one run |

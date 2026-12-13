@@ -8,7 +8,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 
 | Path | Purpose |
 |---|---|
-| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root holds its plans, history, upkeep rules and the trial record `next-steps.md`. |
+| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root also holds the upkeep rules, plan, history and [archived trial notes](next-steps.md). |
 | `govna/` | The guides this project uses and its active written change plans (ACs). |
 | `buildtest/` | Go tests for the master Go build script. |
 | `canon/` | The shared agreement for code repositories and the masters below. |
@@ -22,9 +22,12 @@ Keeping them separate lets a project set local rules and keep its own records.
 | `canon/doc/starters/` | Initial DOC files, including `.gitignore`. |
 | `canon/child/` | An agreement that sends work on a child repository to the parent that manages it. |
 | `canon/orphan/` | A notice for a former child whose parent no longer manages it. |
-| `trial/` | Plans, comparisons and findings from testing `gavel`. These records stay here. |
+| [trial/](trial/) | Archived plans, comparisons and findings from testing `gavel`. |
 | `trial/answers/` | Reviewers' answers on individual plans and changes. |
 | `trial/reviews/` | Reviews of groups of tasks the framework handles. |
+
+Use [the plan](plan.md) for open work and [history](history.md) for settled decisions.
+The plan holds proof records under automatic plan review until its release moves the outcome to history.
 
 ## Choosing files for a repository
 

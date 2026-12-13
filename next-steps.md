@@ -1,3 +1,8 @@
+> **Archive through v0.3.0.** The directions, tasks and progress reports below and in
+> [trial/](trial/) describe the trial at the time. They no longer direct current work.
+> See [the plan](plan.md) for open work and proof records under automatic plan review until that decision ships.
+> See [history](history.md) for the decisions that still apply.
+
 # Next steps: the slim framework
 
 The Director set this direction on 2026-12-11, after the trial, and asked to stay focused on the plan.
@@ -551,6 +556,8 @@ Stop 8, parents, children, and DOC editing (G16a, G16b, G12), 2026-12-12, all as
   84 lines; Markdown build passes; the agent ran AT1 to AT6 itself. All 12 plan-review changes survived.
   Spot check: the folder map matches `git ls-files`, and the starter and stack files match `canon/`.
   The report asked whether this file joins the batch, as the release rules require, before naming `rel`.
+- `gavel` v0.3.0 released at `93269c6` with `rel` (2026-12-12): AC1 plus this file as a direct change.
+  The first full build failed on two identifiers in `history.md`; the agent fixed them and the build passed.
 - After AC28 ships, add this idea to `parle`'s `plan.md` (the Director, 2026-12-12): in the Codex sandbox, a
   focused `go test` still asks the Director for access to the Go build cache, though the full build runs
   there without a prompt since AC27. Find a way for focused tests to run without that prompt.

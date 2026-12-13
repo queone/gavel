@@ -2,6 +2,64 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.4.0
+
+Changed:
+- [The plan](plan.md) holds open work and the evidence for deciding whether plan review stays automatic.
+- [The trial notes](next-steps.md) and [source files](trial/) remain available as an archive.
+
+Decisions:
+- On 2026-12-12 the Director chose to split the records during the proof, superseding the
+  [proposal to wait](next-steps.md#next).
+- Keep proof records in [the plan](plan.md) until the release that decides automatic plan review
+  records the outcome here.
+- After [nine releases in `parle`](trial/conclusion.md), the Director chose on 2026-12-11 to
+  shorten the whole framework before deciding whether to replace Govna.
+- Keep the name `govna` if the shorter framework replaces it.
+- Keep trial rules out of Govna's full contract for now.
+- Use [the findings](trial/findings-by-kind.md) to address weak spots without ranking the writers.
+- Keep personal preferences in each agent's settings.
+- Group rules by task, as the [trial lessons](next-steps.md) recommend.
+- Prefer a tool or check over a rule when it can prevent the same mistake.
+- Review [64 jobs](trial/function-inventory-codex.md) in [23 groups](trial/grouping-review-codex.md)
+  across [six batches](trial/reviews/) of supported projects.
+- Keep Rust in scope on the evidence of generated files, as agreed in the
+  [scope review on 2026-12-11](next-steps.md#step-3-deep-reviews-done-2026-12-11).
+- Leave utility version rules out of Swift.
+- Give documentation-only repositories their own agreement.
+- Exclude the retired Terraform support from the [review scope](next-steps.md#step-3-scope-the-director-2026-12-11).
+- Use the [eight stops on 2026-12-12](next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director)
+  to assign each job to the [contract, a guide or a tool](trial/step3-result.md).
+- Accept approval only from the Director in the session or from a rule in the agreement.
+- Require the Director's permission for a sub-agent.
+- Require the Director's `Implement` command before carrying out a written plan.
+- Keep tests and migration details in the plan template.
+- Record checks due after release under Risks before preparation removes the plan.
+- Keep tests and documentation with the change.
+- Limit the exception after a passing full build to edits to the active plan alone.
+- Install starter files once.
+- Preserve local sections when [copying shared rules](upkeep.md).
+- Give each child the same build script as its parent.
+- Remove shipped ideas by hand because automatic removal by reference could delete unrelated text.
+- Check every changed path against the batch because preparation can include unrelated files.
+- Stop on failed preparation or release and report recovery options.
+- Maintain one [tested Go build script](trial/step4-test-plan.md) for parents and children.
+- Fix inherited build defects in `gavel`.
+- Restrict releases to the release branch.
+- Release only the exact tree that preparation produced.
+- Cut duplicate work using the [build map](trial/build-map.md). The [2026-12-12 measurements](trial/log.md)
+  and [release notes](next-steps.md#next) show 3,594 lines initially, 3,024 after cuts, 3,093 after
+  fixes and 2,893 after the final pass.
+- Copy files by hand during the proof.
+- Omit Govna's sync files from `gavel` and remove the copies from `parle`.
+- Release children before their parent.
+- Keep the former child notice until the compatibility decision.
+- Retain link and cross-reference checks in the documentation editing guide.
+- Require [three clean releases](next-steps.md#next) of planned changes with no framework fault
+  needing a fix.
+- Count a release only when both reviews and both stops follow the agreement and `parle guide`.
+- Test gaps in coverage separately before comparing the frameworks.
+
 ## v0.3.0
 
 Added:
