@@ -2,6 +2,24 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.18.0
+
+Added:
+- `arch.md` has a table that shows which file or tool carries each of Govna's 64 jobs in the
+  [job map](trial/job-map.md). Jobs 12, 37 and 39 have no carrier, by decision.
+
+Changed:
+- `arch.md` no longer repeats the adoption, update and drift steps. `README.md` holds them.
+- `README.md` says how `gavel` relates to Govna.
+- A root Project Rule asks the agent to read how Govna handles a job before it adds or changes a
+  canon rule, and to keep the shortest form that still does the job.
+
+Decisions:
+- Each repository that uses Govna will move to `gavel`, and then Govna is frozen (the Director,
+  2026-12-14). This replaces the v0.17.0 deferral.
+- `gavel` is the lighter, faster form of Govna. Govna stays usable, and it is the reference for
+  judging whether `gavel` should grow.
+
 ## v0.17.0
 
 Changed:

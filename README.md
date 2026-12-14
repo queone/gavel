@@ -2,7 +2,9 @@
 
 `gavel` gives coding agents a project agreement (`AGENTS.md`), guides, starters and a
 `build.sh` that checks, prepares and releases a repository. It no longer shares a file layout
-or command settings with Govna. Whether it replaces Govna remains open.
+or command settings with Govna. `gavel` is the lighter, faster form of Govna.
+Each repository that uses Govna will move to `gavel`, and then Govna is frozen.
+Govna stays usable, and it is the reference for judging whether `gavel` should grow.
 See [Moving from Govna](#moving-from-govna) for the manual move.
 
 ## Layout

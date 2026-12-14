@@ -8,7 +8,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 
 | Path | Purpose |
 |---|---|
-| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the plan, history and [archived trial notes](trial/next-steps.md). |
+| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the [plan](plan.md), [history](history.md) and [archived trial notes](trial/next-steps.md). The v0.6.0 history entry explains why plan review stays automatic. |
 | `gavel/` | The guides this project uses and its active written change plans (ACs). |
 | `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go and Rust canon. |
 | `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
@@ -27,8 +27,28 @@ Keeping them separate lets a project set local rules and keep its own records.
 | `trial/answers/` | Reviewers' answers on individual plans and changes. |
 | `trial/reviews/` | Reviews of groups of tasks the framework handles. |
 
-Use [the plan](plan.md) for open work and [history](history.md) for settled decisions.
-The v0.6.0 history entry explains why plan review stays automatic.
+## Which file carries each job
+
+The numbers are Govna's 64 jobs in the [job map](trial/job-map.md). A `##` name is a section of
+`AGENTS.md`. Guide and script names are a project's copies. A `canon/` path has no copy here.
+
+| Job group | Jobs | Carried by |
+|---|---|---|
+| Who decides, and which rules govern | 01 03 05 09 10 12 | The opening lines of `AGENTS.md`, `## Roles` and `## Approvals And Git`. 12: [none, by decision](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director), no rule for work in another repository (stop 1, 2026-12-12). |
+| Sub-agents and reviews | 11 13 | `## Approvals And Git` and `## Consultation`; the review tool `parle`. |
+| Writing and keeping the rules | 02 07 08 30 | `## Roles`, `## Changes` and `## Release`; `history.md`; the root [Project Rules](AGENTS.md#project-rules), which ask for a Plain session. |
+| Plain reports | 04 | `## Plan` and `## Review`; each agent's own config holds chat style. |
+| Direct change or AC, approval and scope | 14-23 | `## Plan` and `## Changes`; `gavel/ac-template.md`. |
+| Checks, review and the report | 25-29 49 | `## Changes`, `## Review` and `## Consultation`; `gavel/build-release.md`; `build.sh`; `parle`. |
+| Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep `build.sh` self-contained. |
+| Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
+| Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. 37 and 39: [none, by decision](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director), Govna's general data advice was cut, since no failure was found that it prevents (stop 3, 2026-12-12). |
+| Utility help and versions | 45-47 | `gavel/development-guidelines.md`; the help and version probes in `build.sh`. |
+| DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md`. |
+| Stack builds and installs | 50-52 57 | `build.sh`; `canon/stacks/rust/gavel/build-release.md` for Rust. |
+| Release | 34 36 53-56 58-60 | `## Release`; `gavel/build-release.md`; `build.sh`; `history.md`; `.gitignore`. |
+| Canon copies and their updates | 06 61 62 | `gavel init`, `gavel drift` and `gavel update`; the root Project Rules. For 62, an ordinary AC in the adopter replaces Govna's adoption plans. |
+| Parents and children | 63 64 | `canon/gavel/children.md`; `canon/child/AGENTS.md` and `canon/orphan/AGENTS.md`; `build.sh`. |
 
 ## Choosing files for a repository
 
@@ -71,42 +91,22 @@ The local rules stay in `gavel`.
 
 ### Checking released copies
 
-Go is required. Install with `go install github.com/queone/gavel/cmd/gavel@latest`.
 The binary embeds the canon for its own version. Each project runs its own Bash copy of
-`build.sh`, so different releases can use different build logic. Bare `gavel` prints help.
-Use `gavel version` to identify the release and `gavel init go` or `gavel init rust` in a fresh Git root.
-Move Govna projects by the [hand steps](README.md#moving-from-govna) first. Compatibility ended
-with the folder rename. A [former child](README.md#former-children) can adopt independently.
+`build.sh`, so different releases can use different build logic. The release index holds SHA-256
+hashes by master path and tag. A versioned parent and its children must match that tag. For
+earlier gavel releases, the tag's guide paths determine which names to hash. Update checks the
+project's existing layout against those hashes. It checks Git at each original path before
+moving the whole old folder to `gavel/`. Compatibility with Govna ended with that folder rename.
+Drift checks offline and writes nothing.
 
-For earlier gavel releases, the tag's guide paths determine which names to hash. Update checks
-the project's existing layout against those hashes. It checks Git at each original path before
-moving the whole old folder to `gavel/`. It preserves untracked plans, local sections and child
-paths. It changes the registry header to `gavel-children-v1`. An occupied destination blocks the
-move. Review [local links and environment settings](README.md#updating-an-earlier-gavel-project)
-by hand. Continue the active AC and run prep from the new layout.
-
-`gavel drift` and `gavel update` default to the working directory. Both accept explicit paths.
-Only drift accepts `--all` or `-a` for the root and the [private list](README.md#checking-for-drift).
-A lone root manifest selects Go or Rust. Otherwise a unique released script selects the stack.
-Both include children from `gavel/children.txt`. Drift checks offline and writes nothing.
 After a canon release run `gavel drift --all` from the gavel root. For each drifted adopter,
 write a separate change plan (AC) there to run `gavel update`. Take each AC through its own
 approval stops and release.
 
-Update checks all targets before writing. It rejects downgrades and unknown shared bytes.
-The release index holds SHA-256 hashes by master path and tag. A versioned parent and its
-children must match that tag. Without an identity, each file can match a different release.
-If the shared files match both releases except for an older identity version, drift is clean.
-A shared text change anywhere in that parent or its children advances the identity.
-An execute-bit repair alone leaves it unchanged.
-
-Each pending write requires a clean tracked file in its own Git repository. Staged or unstaged
-work in any destination blocks the whole update. For example, local edits in `AGENTS.md` block
-a script-only text update that must advance the identity. Other edits can stay. Finish a manual
-Govna move before updating files changed by that move.
-Update keeps local bytes from the first exact boundary onward, skips starters and replaces the
-whole executable script. Review the Git diff. Use Git for recovery after a partial write.
-[Before prep](README.md#preparing-the-embedded-canon), refresh the root identity and index.
+`README.md` holds the steps: [Adopting](README.md#adopting), [Former children](README.md#former-children),
+[Updating an earlier gavel project](README.md#updating-an-earlier-gavel-project),
+[Moving from Govna](README.md#moving-from-govna), [Checking for drift](README.md#checking-for-drift)
+and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ## From request to release
 

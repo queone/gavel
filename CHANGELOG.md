@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.18.0 | Map jobs to files in arch.md and record the Govna direction (AC13) |
 | 0.17.0 | Add the Awaiting release line, own the AC template, defer Govna choice (AC12) |
 | 0.16.0 | Move plans and guides from govna/ to gavel/ and migrate old layouts (AC11) |
 | 0.15.0 | Protect uncommitted files and skip version-only project updates (AC10) |
