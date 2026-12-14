@@ -74,7 +74,7 @@ func TestDocCheck(t *testing.T) {
 	}
 	for _, flag := range []string{"-h", "-?", "--help"} {
 		help := docRun(t, dir, true, flag)
-		for _, want := range []string{"build prep [--dry-run|-n] VERSION", "build fit ", "--tree=TREE", "dated vYY.MM.DDa"} {
+		for _, want := range []string{"build prep [--dry-run|-n] VERSION", "--tree=TREE", "dated vYY.MM.DDa"} {
 			if !strings.Contains(help, want) {
 				t.Fatalf("%s lacks %q: %s", flag, want, help)
 			}
@@ -213,25 +213,17 @@ func TestDocVersions(t *testing.T) {
 	}
 }
 
-// TestDocMessages gives fit, prep and release the same message rules.
+// TestDocMessages checks message rules and argument errors in prep and release.
 func TestDocMessages(t *testing.T) {
 	dir := docFixture(t)
 	writeBuildFixture(t, filepath.Join(dir, "notes.md"), []byte("pending\n"), 0o644)
 	before := pathSnapshot(t, dir)
-	for _, message := range []string{"", "a|b", "a\r", "\nb", strings.Repeat("x", 79) + "é"} {
-		docRun(t, dir, false, "fit", message)
-		docRun(t, dir, false, "prep", "-n", "v1.0.0", message)
-		docRun(t, dir, false, "prep", "v1.0.0", message)
-		docRun(t, dir, false, "prep", "v26.12.14a", message)
-		if out := docRun(t, dir, false, "v1.0.0", message, "--tree=wrong", "-y"); !strings.Contains(out, "release: message must") {
-			t.Fatal("wrong release refusal", out)
-		}
-	}
-	for _, args := range [][]string{{"prep", "-x", "v1.0.0", "update"}, {"prep", "v1.0.0"}, {"prep", "-B", "v1.0.0", "update"}, {"prep", "-h", "v1.0.0", "update"}, {"fit"}, {"v1.0.0", "update"}, {"v1.0.0", "update", "--tree=a", "--tree=b"}} {
+	checkInvalidMessages(t, dir, "v1.0.0")
+	checkInvalidMessages(t, dir, "v26.12.14a")
+	for _, args := range [][]string{{"prep", "-x", "v1.0.0", "update"}, {"prep", "v1.0.0"}, {"prep", "-B", "v1.0.0", "update"}, {"prep", "-h", "v1.0.0", "update"}, {"v1.0.0", "update"}, {"v1.0.0", "update", "--tree=a", "--tree=b"}} {
 		docExit(t, dir, 2, args...)
 	}
 	msg := strings.Repeat("x", 78) + "é"
-	docRun(t, dir, true, "fit", msg)
 	docRun(t, dir, true, "prep", "-n", "v1.0.0", msg)
 	if before != pathSnapshot(t, dir) {
 		t.Fatal("a refusal or a dry run changed the repository")
@@ -463,7 +455,8 @@ func TestDocShared(t *testing.T) {
 		"# --- CHANGELOG checks":         "# --- end CHANGELOG checks ---",
 		"# --- AC cleanup":               "# --- end AC cleanup ---",
 		"# --- release core":             "# --- end release core ---",
-		"# --- end release core ---":     "  _validate_release_message fit \"$1\"\n}",
+		"# --- end release core ---":     "_prep_owned_close() {",
+		"_prep_owned_close() {":          "}",
 	} {
 		if part(doc, begin, end) != part(rust, begin, end) {
 			t.Errorf("shared part %q differs from the Rust master", begin)

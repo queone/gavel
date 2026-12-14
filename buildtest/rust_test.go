@@ -177,12 +177,7 @@ func TestRustMarkdown(t *testing.T) {
 func TestRustMessages(t *testing.T) {
 	dir := fakeRust(t, "lib")
 	before := pathSnapshot(t, dir)
-	for _, message := range []string{"", "a|b", "a\r", "\nb", strings.Repeat("x", 79) + "é"} {
-		rustRun(t, dir, false, "fit", message)
-		rustRun(t, dir, false, "prep", "-n", "v1.0.0", message)
-		rustRun(t, dir, false, "prep", "v1.0.0", message)
-		rustRun(t, dir, false, "v1.0.0", message, "--tree=wrong", "-y")
-	}
+	checkInvalidMessages(t, dir, "v1.0.0")
 	for _, tag := range []string{"v01.0.0", "v1.2.3\n", "1.2.3", "v1.0.0-beta"} {
 		rustRun(t, dir, false, "prep", tag, "update")
 		out, err := run(t, dir, "", "-c", `source ./build.sh; rel_main "$1" update --tree=wrong -y`, "fixture", tag)
@@ -191,7 +186,6 @@ func TestRustMessages(t *testing.T) {
 		}
 	}
 	msg := strings.Repeat("x", 78) + "é"
-	rustRun(t, dir, true, "fit", msg)
 	rustRun(t, dir, true, "prep", "-n", "v1.0.0", msg)
 	if before != pathSnapshot(t, dir) || cargoTrace(t) != "" {
 		t.Fatal("refusal or dry run changed the repository or ran Cargo")

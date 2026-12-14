@@ -297,13 +297,7 @@ CODEX_SANDBOX=seatbelt main`)
 func TestSwiftMessages(t *testing.T) {
 	dir := fakeSwift(t, "bin")
 	before := pathSnapshot(t, dir)
-	for _, message := range []string{"", "a|b", "a\r", "\nb", strings.Repeat("x", 79) + "é"} {
-		swiftRun(t, dir, false, "fit", message)
-		swiftRun(t, dir, false, "prep", "-n", "v1.0.0", message)
-		swiftRun(t, dir, false, "prep", "v1.0.0", message)
-		swiftRun(t, dir, false, "prep", "-B", "v1.0.0", message)
-		swiftRun(t, dir, false, "v1.0.0", message, "--tree=wrong", "-y")
-	}
+	checkInvalidMessages(t, dir, "v1.0.0", "-B")
 	for _, tag := range []string{"v1.02.3", "v01.0.0", "v1.2.3\n", "1.2.3", "v1.0.0-beta"} {
 		for _, flag := range []string{"-n", "-B"} {
 			if out := swiftRun(t, dir, false, "prep", flag, tag, "update"); !strings.Contains(out, "strict vMAJOR.MINOR.PATCH") {
@@ -321,7 +315,6 @@ func TestSwiftMessages(t *testing.T) {
 		}
 	}
 	msg := strings.Repeat("x", 78) + "é"
-	swiftRun(t, dir, true, "fit", msg)
 	swiftRun(t, dir, true, "prep", "-n", "v1.0.0", msg)
 	if before != pathSnapshot(t, dir) || swiftTrace(t) != "" {
 		t.Fatal("refusal or dry run changed the repository or ran swift", swiftTrace(t))

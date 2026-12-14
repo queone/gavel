@@ -2,6 +2,16 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.22.0
+
+Removed:
+- Rust, Swift and DOC no longer offer `./build.sh fit`. Prep and release already check
+  every message rule before writing, as they do in Go.
+
+Risks:
+- Swift now treats `fit` as a product name. An old command can build and install products
+  if all its arguments name executable products in the package.
+
 ## v0.21.0
 
 Changed:

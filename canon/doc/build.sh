@@ -130,7 +130,6 @@ build_usage() {
   printf '%s\n' "$(bold "$(whi5 'Usage:')")"
   printf '  %s\n' 'build'
   printf '  %s\n' 'build prep [--dry-run|-n] VERSION "release message"'
-  printf '  %s\n' 'build fit "release message"'
   printf '  %s\n' 'build VERSION "release message" --tree=TREE [--yes|-y]'
   _emit_usage_line '-h, -?, --help' 'show this help'
   printf '\n%s\n' 'With no arguments, check Markdown for bare AC, AT, and IE identifiers, check
@@ -146,7 +145,7 @@ build_main() {
     case "$1" in -h | -\? | --help) build_usage; return 0 ;; esac
   fi
   if [ "$#" -gt 0 ]; then
-    _failure "build: unsupported argument $(_quote "$1"); run ./build.sh alone, or with prep, fit, a release version, or --help"
+    _failure "build: unsupported argument $(_quote "$1"); run ./build.sh alone, or with prep, a release version, or --help"
     return 2
   fi
   _bare_id_check || return 1
@@ -1480,26 +1479,6 @@ _prep_owned_close() {
   trap - EXIT HUP INT TERM
 }
 
-fit_usage() {
-  printf '%s\n' 'Usage: fit "release message"'
-  printf '  %-16s %s\n' '-h, -?, --help' 'show this help'
-  printf '\n%s\n' 'Check a provisional release message against every release-message rule
-and write nothing: non-empty, 80 bytes or fewer, one line, and no |.'
-}
-
-# fit_main checks one provisional release message against every message rule
-# that release enforces. It reads and writes no file.
-fit_main() { # $1=message
-  if [ "$#" -eq 1 ]; then
-    case "$1" in -h | -\? | --help) fit_usage; return 0 ;; esac
-  fi
-  if [ "$#" -ne 1 ]; then
-    printf 'usage: fit "release message"\n' >&2
-    return 2
-  fi
-  _validate_release_message fit "$1"
-}
-
 # main routes a release by the loose shape of its first argument, so that
 # release, not the check, refuses a malformed version of either form.
 main() {
@@ -1508,11 +1487,6 @@ main() {
   if [ "${1:-}" = prep ]; then
     shift
     prep_main "$@"
-    return $?
-  fi
-  if [ "${1:-}" = fit ]; then
-    shift
-    fit_main "$@"
     return $?
   fi
   if [[ ${1:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$ ]]; then

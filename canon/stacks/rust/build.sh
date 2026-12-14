@@ -2641,37 +2641,12 @@ _prep_owned_close() {
   trap - EXIT HUP INT TERM
 }
 
-fit_usage() {
-  printf '%s\n' 'Usage: fit "release message"'
-  printf '  %-16s %s\n' '-h, -?, --help' 'show this help'
-  printf '\n%s\n' 'Check a provisional release message against every release-message rule
-and write nothing: non-empty, 80 bytes or fewer, one line, and no |.'
-}
-
-# fit_main checks one provisional release message against every message rule
-# that release enforces. It reads and writes no file.
-fit_main() { # $1=message
-  if [ "$#" -eq 1 ]; then
-    case "$1" in -h | -\? | --help) fit_usage; return 0 ;; esac
-  fi
-  if [ "$#" -ne 1 ]; then
-    printf 'usage: fit "release message"\n' >&2
-    return 2
-  fi
-  _validate_release_message fit "$1"
-}
-
 main() {
   _color_init
 
   if [ "${1:-}" = prep ]; then
     shift
     prep_main "$@"
-    return $?
-  fi
-  if [ "${1:-}" = fit ]; then
-    shift
-    fit_main "$@"
     return $?
   fi
   if [[ ${1:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

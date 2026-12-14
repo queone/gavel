@@ -96,9 +96,9 @@ Edit local sections below those headings here.
 - Stop when the batch holds work you have not reported, or when the Director asked for a change you have not made.
 - Stop when a required check fails, a before-release test has not passed, or a Director decision is open.
 - Report each after-release test before prep runs.
-- Write a release message of at most 80 bytes, on one line, that names the user-visible result and each AC
-  in the batch, and no other AC; name each direct change inside that result.
-- Before prep, match the message's AC references to the batch; then run `./build.sh fit "<message>"`.
+- Write a one-line release message of at most 80 bytes. Name the user-visible result and each
+  direct change inside that result.
+- Before prep, check that the release message names every AC in the batch and no other.
 - Run `./build.sh prep vX.Y.Z "<message>"`, and report the lines it prints, with `<reason>` filled in.
 - Remove an idea from `plan.md` in the release that ships it.
 - Treat the release request as approval for prep to remove those AC files.

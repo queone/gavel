@@ -9,7 +9,6 @@
   Markdown checks, refuses any other changed file, and never counts as release evidence.
 - Run `./build.sh <product>` to build and install only the named products; it skips the child repositories
   and never counts as release evidence.
-- Run `./build.sh fit "release message"` to check a release message; it writes nothing.
 
 ## Pre-Release Checklist
 
@@ -19,7 +18,8 @@
    - Name each direct change inside that result, without an AC reference.
    - Meet the version-target rule in `## Project Practices`, if any.
    - Run `./build.sh prep vX.Y.Z "message"`; add `--dry-run` (`-n`) to look without writes or `swift` calls.
-   - `--no-build` (`-B`) skips both builds and the install; the checks before the writes still run.   - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
+   - `--no-build` (`-B`) skips both builds and the install; the checks before the writes still run.
+   - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
    - Prep builds before its edits, then builds again after them and installs each executable product.
      A library-only package has nothing to install. The Git tag holds the version; prep writes none

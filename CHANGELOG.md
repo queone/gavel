@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.22.0 | Remove ./build.sh fit from Rust, Swift and DOC (AC19) |
 | 0.21.0 | Stop on failed Markdown listings and preserve release messages (AC18) |
 | 0.20.0 | Add DOC support and fix prep and release checks on all stacks (AC16, AC17) |
 | 0.19.0 | Add the Swift build master and init swift; say Govna is frozen (AC15) |

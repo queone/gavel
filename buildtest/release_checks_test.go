@@ -247,6 +247,32 @@ func prepProject(t *testing.T, stack string) string {
 	}
 }
 
+// checkInvalidMessages requires a message error before any later check, such
+// as matching the tree from prep, can reject the command for another reason.
+func checkInvalidMessages(t *testing.T, dir, tag string, extraPrepFlags ...string) {
+	t.Helper()
+	for _, tc := range []struct{ message, reason string }{
+		{"", "be non-empty"},
+		{"a|b", "fit one Markdown table cell and cannot contain |"},
+		{"a\r", "be one line"},
+		{"\nb", "be one line"},
+		{strings.Repeat("x", 79) + "é", "be 80 bytes or fewer (got 81)"},
+	} {
+		check := func(stage string, args ...string) {
+			t.Helper()
+			out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
+			if err == nil || !strings.Contains(out, stage+": message must "+tc.reason) {
+				t.Fatalf("expected message error for %q: %v\n%s", args, err, out)
+			}
+		}
+		check("prep", "prep", tag, tc.message)
+		for _, flag := range append([]string{"-n"}, extraPrepFlags...) {
+			check("prep", "prep", flag, tag, tc.message)
+		}
+		check("release", tag, tc.message, "--tree=wrong", "-y")
+	}
+}
+
 // TestReleaseMessageBytes follows the command printed by prep through the
 // actual commit, tag and push. Only the toolchains and remotes are local fakes.
 func TestReleaseMessageBytes(t *testing.T) {
