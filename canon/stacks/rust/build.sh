@@ -1126,6 +1126,169 @@ _prep_apply() {
   fi
 }
 
+# --- clean-tag prep (one fragment in every build script) ---
+# Keep Git diagnostics out of the data. A warning may mean Git omitted a ref
+# or a path even though the command succeeded.
+_prep_tag_read() { # output variable, operation, git arguments...
+  local -n result=$1
+  local operation="$2"
+  shift 2
+  if ! result=$(git "$@" 2>"$tag_errors") || [[ -s $tag_errors ]]; then
+    cat "$tag_errors" >&2
+    _failure "prep: cannot read $operation; check the references and repository access"
+    return 1
+  fi
+}
+
+# mapfile can report success after a short read. Require the final marker.
+_prep_tag_rows() {
+  if ! mapfile -t rows <<<"$1"$'\n.' || (( ${#rows[@]} < 2 )) || [[ ${rows[-1]} != . ]]; then
+    _failure "prep: cannot read $2; check temporary storage"
+    return 1
+  fi
+  unset 'rows[-1]'
+}
+
+# Some Git versions silently skip inaccessible loose refs. Check the common
+# tag directory as well as the Git listing. Older Git echoes unknown options.
+_prep_check_tag_store() {
+  local format root path other
+  _prep_tag_read format 'reference format' rev-parse --show-ref-format || return 1
+  case "$format" in
+    reftable)
+      # The ordinary iterator omits dangling symbolic tags. Git's connectivity
+      # check sees them even though reftable has no loose files to inspect.
+      local diagnostics
+      if ! git fsck --connectivity-only --no-reflogs --no-dangling --no-progress >"$tag_errors" 2>&1 ||
+        ! diagnostics=$(<"$tag_errors"); then
+        cat "$tag_errors" >&2
+        _failure 'prep: cannot read tag references; check the references and repository access'
+        return 1
+      fi
+      # Another worktree may be unborn even when the current one has commits.
+      if [[ -n $diagnostics ]]; then
+        _prep_tag_rows "$diagnostics" 'tag references' || return 1
+        for other in "${rows[@]}"; do
+          case "$other" in
+            'notice: worktrees/'?*'/HEAD points to an unborn branch ('*')'|\
+            'notice: main-worktree/HEAD points to an unborn branch ('*')') continue ;;
+            'notice: HEAD points to an unborn branch '*|'notice: No default references')
+              [[ -z $head ]] && continue ;;
+          esac
+          _failure "prep: cannot read tag references: $other; check the references and repository access"
+          return 1
+        done
+      fi
+      return 0 ;;
+    files|--show-ref-format) ;;
+    *) _failure "prep: cannot read reference format: $format"; return 1 ;;
+  esac
+  _prep_tag_read root 'tag directory' rev-parse --git-path refs/tags || return 1
+  [[ -n $root ]] || { _failure 'prep: cannot read tag directory'; return 1; }
+  if [[ ! -e $root && ! -L $root && -x ${root%/*} ]]; then return 0; fi
+  shopt -s nullglob globstar
+  for path in "$root" "$root"/**/*; do
+    if [[ -d $path ]]; then
+      [[ -r $path && -x $path ]] && continue
+    elif [[ $path != "$root" && -f $path && -r $path ]]; then
+      [[ $path == *.lock || -n ${listed_tags[${path#"$root"/}]+yes} ]] && continue
+      # macOS can expose a different Unicode spelling of the same tag.
+      for other in "${tags[@]}"; do
+        [[ $path -ef "$root/$other" ]] && continue 2
+      done
+    fi
+    _failure "prep: cannot read tag path $path; check the reference and access permissions"
+    return 1
+  done
+}
+
+# Compare only with the already verified HEAD. Resolve all tag targets in one
+# batch. ^{} peels nested annotations without requiring a commit target.
+_prep_refuse_nothing() {
+  (
+    local head="$1" temp tag_errors name refs oid ref targets='' objects type status
+    local -a tags=() rows=() ids=()
+    local -A listed_tags=()
+    local -x LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1
+    for name in "${!GIT_TRACE@}"; do unset "$name"; done
+    # Override Trace2 targets configured outside the repository as well.
+    export GIT_TRACE2=0 GIT_TRACE2_EVENT=0 GIT_TRACE2_PERF=0
+    temp=$(_release_temp_root prep) || return 1
+    tag_errors=$(mktemp "$temp/gavel-tag-check.XXXXXX") || {
+      _failure 'prep: cannot create temporary file for Git diagnostics'
+      return 1
+    }
+    trap 'rm -f -- "$tag_errors"' EXIT
+
+    _prep_tag_read refs 'tags' for-each-ref --sort=refname --format='%(objectname) %(refname)' refs/tags/ || return 1
+    if [[ -n $refs ]]; then
+      _prep_tag_rows "$refs" 'tag listing' || return 1
+      local row
+      for row in "${rows[@]}"; do
+        oid=${row%% *}
+        ref=${row#* }
+        if [[ ! $oid =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ || $ref != refs/tags/?* ]]; then
+          _failure "prep: cannot read tag listing: $ref; check the references"
+          return 1
+        fi
+        name=${ref#refs/tags/}
+        tags+=("$name")
+        ids+=("$oid")
+        listed_tags["$name"]=1
+        targets+="$oid^{}"$'\n'
+      done
+    fi
+    if (( ! ${#tags[@]} )); then
+      _prep_check_tag_store
+      return $?
+    fi
+
+    local i=0 match=''
+    if ! _prep_tag_read objects 'tag targets' cat-file --batch-check='%(objectname) %(objecttype)' <<<"${targets%$'\n'}"; then
+      # A broken annotation can make Git report only an object ID.
+      for i in "${!ids[@]}"; do
+        if ! git cat-file -t "${ids[i]}^{}" >/dev/null 2>&1; then
+          _failure "prep: cannot read tag target refs/tags/${tags[i]}; check the reference and its object"
+          break
+        fi
+      done
+      return 1
+    fi
+    _prep_tag_rows "$objects" 'tag targets' || return 1
+    if (( ${#rows[@]} != ${#tags[@]} )); then
+      _failure 'prep: cannot read tag targets; check the references and temporary storage'
+      return 1
+    fi
+    for row in "${rows[@]}"; do
+      oid=${row%% *}
+      type=${row#* }
+      if [[ ! $oid =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ || ! $type =~ ^(commit|tree|blob)$ ]]; then
+        _failure "prep: cannot read tag target refs/tags/${tags[i]}; check the reference and its object"
+        return 1
+      fi
+      if [[ $type == commit && $oid == "$head" && -z $match ]]; then match=${tags[i]}; fi
+      (( i += 1 ))
+    done
+    _prep_check_tag_store || return 1
+    [[ -n $match ]] || return 0
+    _prep_tag_read status 'working tree status' status --porcelain --untracked-files=normal || return 1
+    if [[ -n $status ]]; then
+      local record='^(\?\?|[MTADRCU][ MTADRCU]| [MTADRCU]) .+'
+      _prep_tag_rows "$status" 'working tree status' || return 1
+      for row in "${rows[@]}"; do
+        if [[ ! $row =~ $record ]]; then
+          _failure 'prep: cannot read working tree status; check Git porcelain output'
+          return 1
+        fi
+      done
+      return 0
+    fi
+    _failure "prep: nothing to release: HEAD is at $match and working tree is clean"
+    return 1
+  )
+}
+# --- end clean-tag prep ---
+
 prep_run() {
   _prep_check_changelog_link CHANGELOG.md || { _failure "prep: $_prep_cl_err"; return 1; }
   local dry="$1" verbose="$2" version="$3" message="$4" cli_token_set="$5" cli_token="$6"
@@ -1134,6 +1297,7 @@ prep_run() {
   _validate_git_state prep "$version" || return 1
   local prep_branch _prep_base
   _checked_head prep prep_branch _prep_base || return 1
+  _prep_refuse_nothing "$_prep_base" || return 1
   _plan_check || return 1
   _children_check_overrides prep || return 1
   _bare_id_check || return 1

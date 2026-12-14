@@ -36,7 +36,7 @@ func TestSharedMasterSections(t *testing.T) {
 		return part
 	}
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		for _, name := range []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core"} {
+		for _, name := range []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core", "clean-tag prep"} {
 			if !bytes.Equal(section(t, base, name), section(t, master, name)) {
 				t.Errorf("%s differs from Rust", name)
 			}
@@ -271,6 +271,479 @@ func checkInvalidMessages(t *testing.T, dir, tag string, extraPrepFlags ...strin
 		}
 		check("release", tag, tc.message, "--tree=wrong", "-y")
 	}
+}
+
+func checkTagPrep(t *testing.T, dir, version, refusal string, flags ...string) {
+	t.Helper()
+	checkTagAccess(t, dir, version, refusal, "", flags...)
+}
+
+// Run the preview before the real prep on the same fixture. Every refusal and
+// every preview must leave even the Git index, refs and tool traces untouched.
+func checkTagAccess(t *testing.T, dir, version, refusal, blocked string, flags ...string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+		trace := filepath.Join(t.TempDir(), "go-trace")
+		writeBuildFixture(t, trace, nil, 0o600)
+		t.Setenv("FAKE_TRACE", trace)
+		t.Setenv("TRACE", trace)
+		t.Setenv("PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+os.Getenv("PATH"))
+	}
+	snapshot := func() string {
+		state := pathSnapshot(t, dir)
+		if info, err := os.Stat(filepath.Join(dir, ".git")); err == nil && !info.IsDir() {
+			// The common directory includes the linked worktree's own index and HEAD.
+			common := strings.TrimSpace(string(gitFixtureOutput(t, dir, "rev-parse", "--git-common-dir")))
+			if !filepath.IsAbs(common) {
+				common = filepath.Join(dir, common)
+			}
+			state += pathSnapshot(t, common)
+		}
+		return state
+	}
+	for _, dry := range []bool{true, false} {
+		args := []string{"prep"}
+		if dry {
+			args = append(args, "-n")
+		}
+		args = append(args, flags...)
+		args = append(args, version, "update")
+		before := snapshot()
+		trace := func() string {
+			if path := os.Getenv("TRACE"); path != "" {
+				return string(mustRead(t, path))
+			}
+			return ""
+		}
+		tools := trace()
+		var mode os.FileMode
+		if blocked != "" {
+			info, err := os.Stat(blocked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mode = info.Mode().Perm()
+			if err := os.Chmod(blocked, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := run(t, dir, "", append([]string{"-c", tagPrepProbe, "_"}, args...)...)
+		if blocked != "" {
+			if e := os.Chmod(blocked, mode); e != nil {
+				t.Fatal(e)
+			}
+			rel, err := filepath.Rel(filepath.Join(dir, ".git"), blocked)
+			if err != nil || !strings.Contains(out, rel) || !strings.Contains(out, "check the reference") {
+				t.Fatal("missing tag path or remedy", out)
+			}
+		}
+		if refusal != "" || dry {
+			if before != snapshot() || tools != trace() || strings.Contains(out, "--tree=") {
+				t.Fatalf("%v wrote files, invoked tools or printed a release command: %s", args, out)
+			}
+		}
+		switch {
+		case refusal != "":
+			if err == nil || !strings.Contains(out, refusal) {
+				t.Fatalf("%v expected %q, got %v: %s", args, refusal, err, out)
+			}
+			if strings.Contains(refusal, "cannot read") && strings.Contains(out, "nothing to release") {
+				t.Fatal("read failure reported as clean", out)
+			}
+			if strings.Contains(refusal, "nothing to release") && !strings.Contains("\n"+out, "\n"+refusal+"\n") {
+				t.Fatal("wrong clean-tag diagnostic", out)
+			}
+			if refusal == "cannot read tag" && blocked == "" && os.Getenv("FAULT_OP") == "" &&
+				(!strings.Contains(out, "refs/tags/nested/other") || !strings.Contains(out, "check the reference")) {
+				t.Fatal("missing broken reference or remedy", out)
+			}
+		case err != nil:
+			t.Fatal(args, err, out)
+		case dry:
+			if !strings.Contains(out, "CHANGELOG.md") {
+				t.Fatal("missing preview", out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil && !strings.Contains(out, "./build.sh prep ") {
+				t.Fatal("missing Go prep command", out)
+			}
+		case !strings.Contains(out, "--tree="+preparedTree(t, dir)):
+			t.Fatal("wrong prepared tree", out)
+		}
+	}
+}
+
+// Keep the real Git commands for every read except the one under test.
+const tagPrepProbe = `source ./build.sh
+if [[ ${FAULT_OP:-} == capture ]]; then
+  mapfile() {
+    [[ $FAULT_MODE == short ]] || return 1
+    builtin mapfile -n 1 "$@"
+  }
+fi
+git() {
+  local op=
+  case "$*" in
+    *" HEAD^{commit}") op=head ;;
+    "rev-parse --show-ref-format") op=format ;;
+    fsck*) op=fsck ;;
+    "for-each-ref "*" refs/tags/"|"describe --tags --abbrev=0") op=list ;;
+    "cat-file --batch-check="*) op=peel ;;
+    "status --porcelain"*) op=status ;;
+  esac
+  if [[ $op == fsck && -n ${TEST_FSCK_NOTICE:-} ]]; then
+    printf '%s\n' "$TEST_FSCK_NOTICE" >&2
+  fi
+  if [[ -n $op && $op == ${FAULT_OP:-} ]]; then
+    case "$FAULT_MODE" in
+      empty) return 128 ;;
+      partial) command git "$@"; return 128 ;;
+      warning) echo "warning: read error" >&2; command git "$@"; return ;;
+      malformed) echo invalid; return 0 ;;
+      older) echo --show-ref-format; return 0 ;;
+      reftable) echo reftable; return 0 ;;
+    esac
+  fi
+  command git "$@"
+}
+main "$@"`
+
+const cleanTagVersion = "v1.2.3"
+
+func cleanTagMessage(tag string) string {
+	return "prep: nothing to release: HEAD is at " + tag + " and working tree is clean"
+}
+
+func TestCleanTagPrep(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
+		for _, kind := range []string{"lightweight", "annotated", "packed", "multiple", "ignored", "linked", "trace", "global", "older", "non-release"} {
+			t.Run(kind, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				tag := "v1.0.1"
+				if kind == "non-release" {
+					tag = "snapshot/one"
+				}
+				if kind == "annotated" || kind == "packed" {
+					gitFixture(t, dir, "tag", "-a", tag, "-m", "annotated")
+				} else {
+					gitFixture(t, dir, "tag", tag)
+				}
+				switch kind {
+				case "packed":
+					gitFixture(t, dir, "pack-refs", "--all")
+					if err := os.Remove(filepath.Join(dir, ".git/refs/tags")); err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				case "multiple":
+					tag = "checkpoint"
+					gitFixture(t, dir, "tag", tag)
+					gitFixture(t, dir, "branch", tag)
+				case "ignored":
+					appendFixtureLine(t, filepath.Join(dir, ".git/info/exclude"), "ignored.txt")
+					writeBuildFixture(t, filepath.Join(dir, "ignored.txt"), []byte("ignored"), 0o644)
+				case "linked":
+					work := filepath.Join(t.TempDir(), "linked worktree")
+					gitFixture(t, dir, "checkout", "--detach", "-q")
+					gitFixture(t, dir, "worktree", "add", "-q", work, "main")
+					dir = work
+				case "trace":
+					t.Setenv("GIT_TRACE", "1")
+				case "global":
+					cfg := filepath.Join(t.TempDir(), "global")
+					writeBuildFixture(t, cfg, []byte("[trace2]\n normalTarget = 1\n perfTarget = 1\n eventTarget = 1\n"), 0o600)
+					t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+				case "older":
+					t.Setenv("FAULT_OP", "format")
+					t.Setenv("FAULT_MODE", "older")
+				}
+				checkTagPrep(t, dir, cleanTagVersion, cleanTagMessage(tag))
+			})
+		}
+		for _, kind := range []string{"new", "orphan", "first", "later", "empty", "other", "staged", "unstaged", "untracked", "trace", "unicode"} {
+			t.Run("allow/"+kind, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				path := filepath.Join(dir, "notes.txt")
+				if kind != "new" && kind != "first" && kind != "trace" {
+					gitFixture(t, dir, "tag", "v1.0.1")
+				}
+				switch kind {
+				case "unicode":
+					gitFixture(t, dir, "-c", "core.precomposeUnicode=false", "tag", "cafe\u0301")
+					gitFixture(t, dir, "config", "core.precomposeUnicode", "true")
+					gitFixture(t, dir, "commit", "--allow-empty", "-qm", "later")
+				case "new":
+					if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(t.TempDir(), "old")); err != nil {
+						t.Fatal(err)
+					}
+					gitFixture(t, dir, "init", "-q")
+				case "orphan":
+					gitFixture(t, dir, "checkout", "--orphan", "first", "-q")
+					gitFixture(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/first")
+				case "later", "empty":
+					if kind == "later" {
+						writeBuildFixture(t, path, []byte("later"), 0o644)
+						gitFixture(t, dir, "add", "notes.txt")
+					}
+					gitFixture(t, dir, "commit", "--allow-empty", "-qm", "later")
+				case "other":
+					gitFixture(t, dir, "checkout", "--orphan", "other", "-q")
+					gitFixture(t, dir, "commit", "-qm", "unrelated")
+					gitFixture(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/other")
+				case "staged":
+					writeBuildFixture(t, path, []byte("pending"), 0o644)
+					gitFixture(t, dir, "add", "notes.txt")
+				case "unstaged":
+					path = filepath.Join(dir, "build.sh")
+					appendFixtureLine(t, path, "# pending")
+				case "untracked":
+					gitFixture(t, dir, "config", "status.showUntrackedFiles", "no")
+					writeBuildFixture(t, path, []byte("pending"), 0o644)
+				case "trace":
+					t.Setenv("GIT_TRACE", "1")
+				}
+				if kind == "staged" || kind == "unstaged" || kind == "untracked" {
+					before := mustRead(t, path)
+					index := gitFixtureOutput(t, dir, "ls-files", "--stage", "--", path)
+					checkTagPrep(t, dir, cleanTagVersion, "")
+					if !bytes.Equal(before, mustRead(t, path)) || !bytes.Equal(index, gitFixtureOutput(t, dir, "ls-files", "--stage", "--", path)) {
+						t.Fatal("prep changed unrelated file or staging")
+					}
+				} else {
+					checkTagPrep(t, dir, cleanTagVersion, "")
+				}
+			})
+		}
+		t.Run("duplicate", func(t *testing.T) {
+			dir := prepProject(t, stack)
+			gitFixture(t, dir, "tag", cleanTagVersion)
+			for range 2 {
+				checkTagPrep(t, dir, cleanTagVersion, "prep: tag "+cleanTagVersion+" already exists")
+				appendFixtureLine(t, filepath.Join(dir, "plan.md"), "pending")
+			}
+		})
+	})
+}
+
+func TestNonCommitTags(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
+		for _, target := range []string{"HEAD^{tree}", "HEAD:plan.md"} {
+			t.Run(target, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				gitFixture(t, dir, "tag", "light", target)
+				gitFixture(t, dir, "tag", "-a", "annotation", "-m", "object", target)
+				gitFixture(t, dir, "tag", "v1.0.1")
+				checkTagPrep(t, dir, cleanTagVersion, cleanTagMessage("v1.0.1"))
+				gitFixture(t, dir, "tag", "-d", "v1.0.1")
+				checkTagPrep(t, dir, cleanTagVersion, "")
+			})
+		}
+	})
+}
+
+func TestCleanTagReadErrors(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
+		t.Run("capture", func(t *testing.T) {
+			dir := prepProject(t, stack)
+			gitFixture(t, dir, "tag", "earlier")
+			gitFixture(t, dir, "commit", "--allow-empty", "-qm", "later")
+			gitFixture(t, dir, "tag", "release")
+			gitFixture(t, dir, "pack-refs", "--all")
+			t.Setenv("FAULT_OP", "capture")
+			t.Setenv("FAULT_MODE", "failure")
+			checkTagPrep(t, dir, cleanTagVersion, "cannot read tag listing")
+			t.Setenv("FAULT_MODE", "short")
+			checkTagPrep(t, dir, cleanTagVersion, "cannot read tag listing")
+		})
+		for _, tc := range []struct{ op, want string }{
+			{"head", "cannot read HEAD"},
+			{"format", "cannot read reference format"},
+			{"list", "cannot read tag"},
+			{"peel", "cannot read tag target"},
+			{"status", "cannot read working tree status"},
+		} {
+			t.Run(tc.op, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				t.Setenv("FAULT_OP", tc.op)
+				for _, tagged := range []bool{false, true} {
+					if tagged {
+						gitFixture(t, dir, "tag", "-a", "v1.0.1", "-m", "release")
+						if tc.op == "status" {
+							appendFixtureLine(t, filepath.Join(dir, "build.sh"), "# dirty")
+						}
+					} else if tc.op == "peel" || tc.op == "status" {
+						continue
+					}
+					for _, fault := range []string{"empty", "partial", "malformed", "warning", "trace"} {
+						if tc.op == "head" && fault != "empty" && fault != "partial" {
+							continue
+						}
+						t.Run(strconv.FormatBool(tagged)+"/"+fault, func(t *testing.T) {
+							t.Setenv("FAULT_MODE", fault)
+							if fault == "trace" {
+								t.Setenv("FAULT_MODE", "warning")
+								t.Setenv("GIT_TRACE", "1")
+							}
+							checkTagPrep(t, dir, cleanTagVersion, tc.want)
+						})
+					}
+				}
+			})
+		}
+	})
+}
+
+func TestCleanTagStorage(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
+		for _, kind := range []string{"directory", "nested", "file", "missing object", "annotation", "broken"} {
+			t.Run(kind, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				gitFixture(t, dir, "tag", "nested/other")
+				gitFixture(t, dir, "commit", "--allow-empty", "-qm", "later")
+				root := filepath.Join(dir, ".git/refs/tags")
+				ref := filepath.Join(root, "nested/other")
+				switch kind {
+				case "annotation":
+					oid := strings.TrimSpace(string(gitFixtureOutput(t, dir, "hash-object", "-w", "--stdin")))
+					gitFixture(t, dir, "tag", "-f", "-a", "nested/other", "-m", "object", oid)
+					if err := os.Remove(filepath.Join(dir, ".git/objects", oid[:2], oid[2:])); err != nil {
+						t.Fatal(err)
+					}
+				case "broken":
+					writeBuildFixture(t, ref, []byte("broken\n"), 0o644)
+				case "missing object":
+					oid := strings.TrimSpace(string(mustRead(t, ref)))
+					writeBuildFixture(t, ref, []byte(strings.Repeat("a", len(oid))+"\n"), 0o644)
+				default:
+					if os.Geteuid() == 0 {
+						t.Skip("root can read files regardless of permissions")
+					}
+					blocked := map[string]string{"directory": root, "nested": filepath.Dir(ref), "file": ref}
+					checkTagAccess(t, dir, cleanTagVersion, "cannot read tag", blocked[kind])
+					return
+				}
+				checkTagPrep(t, dir, cleanTagVersion, "cannot read tag")
+			})
+		}
+		for _, state := range []string{"unborn", "tagged", "untagged", "sibling", "main-unborn"} {
+			t.Run("reftable/"+state, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				older := strings.TrimSpace(string(gitFixtureOutput(t, dir, "rev-parse", "--show-ref-format"))) == "--show-ref-format"
+				if older {
+					t.Setenv("FAULT_OP", "format")
+					t.Setenv("FAULT_MODE", "reftable")
+					if state == "unborn" {
+						gitFixture(t, dir, "checkout", "--orphan", "first", "-q")
+						gitFixture(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/first")
+					}
+				} else {
+					if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(t.TempDir(), "old")); err != nil {
+						t.Fatal(err)
+					}
+					gitFixture(t, dir, "init", "-q", "--ref-format=reftable")
+					if state != "unborn" {
+						gitFixture(t, dir, "add", ".")
+						gitFixture(t, dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "baseline")
+					}
+				}
+				if !older && state == "untagged" {
+					t.Run("warning", func(t *testing.T) {
+						t.Setenv("FAULT_OP", "fsck")
+						t.Setenv("FAULT_MODE", "warning")
+						checkTagPrep(t, dir, cleanTagVersion, "cannot read tag references")
+					})
+					gitFixture(t, dir, "symbolic-ref", "refs/tags/nested/other", "refs/heads/missing")
+					checkTagPrep(t, dir, cleanTagVersion, "cannot read tag")
+					gitFixture(t, dir, "symbolic-ref", "--delete", "refs/tags/nested/other")
+				}
+				// Git versions differ in which notices they print. Exercise each
+				// form without suppressing the real connectivity check.
+				const unborn = "notice: HEAD points to an unborn branch (main)"
+				const noRefs = "notice: No default references"
+				want := ""
+				switch state {
+				case "unborn":
+					t.Setenv("TEST_FSCK_NOTICE", unborn+"\n"+noRefs)
+				case "untagged":
+					for _, notice := range []string{unborn, noRefs} {
+						t.Run(notice, func(t *testing.T) {
+							t.Setenv("TEST_FSCK_NOTICE", notice)
+							checkTagPrep(t, dir, cleanTagVersion, "cannot read tag references")
+						})
+					}
+				case "sibling":
+					other := filepath.Join(t.TempDir(), "other")
+					gitFixture(t, dir, "worktree", "add", "-q", "--detach", other, "HEAD")
+					gitFixture(t, other, "checkout", "--orphan", "new", "-q")
+					t.Setenv("TEST_FSCK_NOTICE", "notice: worktrees/other/HEAD points to an unborn branch (new)")
+				case "main-unborn":
+					linked := filepath.Join(t.TempDir(), "linked")
+					gitFixture(t, dir, "checkout", "--orphan", "new", "-q")
+					gitFixture(t, dir, "worktree", "add", "-q", linked, "main")
+					dir = linked
+					t.Setenv("TEST_FSCK_NOTICE", "notice: main-worktree/HEAD points to an unborn branch (new)")
+				case "tagged":
+					gitFixture(t, dir, "tag", "release")
+					want = cleanTagMessage("release")
+				}
+				checkTagPrep(t, dir, cleanTagVersion, want)
+			})
+		}
+	})
+}
+
+func TestCleanTagExceptions(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
+		for _, kind := range []string{"plain", "tagged", "dirty", "failed"} {
+			t.Run("detached/"+kind, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				gitFixture(t, dir, "checkout", "-q", "--detach")
+				if kind != "plain" {
+					gitFixture(t, dir, "tag", "v1.0.1")
+				}
+				if kind == "dirty" {
+					appendFixtureLine(t, filepath.Join(dir, "build.sh"), "# dirty")
+				}
+				want := "HEAD is detached"
+				if stack == "go" {
+					switch kind {
+					case "tagged":
+						want = cleanTagMessage("v1.0.1")
+					case "failed":
+						t.Setenv("FAULT_OP", "list")
+						t.Setenv("FAULT_MODE", "partial")
+						want = "cannot read tags"
+					default:
+						want = ""
+					}
+				}
+				checkTagPrep(t, dir, cleanTagVersion, want)
+			})
+		}
+		dir := prepProject(t, stack)
+		var flags []string
+		switch stack {
+		case "swift":
+			flags = []string{"--no-build"}
+		case "rust":
+			token, err := run(t, dir, "", "-c", "source ./build.sh; _validation_token")
+			if err != nil {
+				t.Fatal(err, token)
+			}
+			flags = []string{"-t", strings.TrimSpace(token)}
+		case "doc":
+			gitFixture(t, dir, "tag", "-a", "v26.12.14a", "-m", "dated")
+			checkTagPrep(t, dir, "v26.12.14b", cleanTagMessage("v26.12.14a"))
+			appendFixtureLine(t, filepath.Join(dir, "build.sh"), "# pending")
+			checkTagPrep(t, dir, "v26.12.14b", "")
+			return
+		default:
+			return
+		}
+		gitFixture(t, dir, "tag", "v1.0.1")
+		checkTagPrep(t, dir, cleanTagVersion, cleanTagMessage("v1.0.1"), flags...)
+		t.Setenv("FAULT_OP", "status")
+		t.Setenv("FAULT_MODE", "partial")
+		checkTagPrep(t, dir, cleanTagVersion, "cannot read working tree status", flags...)
+	})
 }
 
 // TestReleaseMessageBytes follows the command printed by prep through the

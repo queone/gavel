@@ -153,9 +153,10 @@ DOC by matching the installed script to a released DOC script. The script checks
 
 ### Shared prep and release checks
 
-The four scripts share identical sections for the identifier scan, plan check, changelog checks,
-AC cleanup and release code. The identifier scan waits for `git ls-files` or, outside Git,
-`find` to finish. A failed listing stops the build or prep even if it returned some paths.
+The four scripts share six identical sections for the identifier scan, plan check, changelog
+checks, AC cleanup, clean-tag check and release code. The identifier scan waits for
+`git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
+even if it returned some paths.
 The scan reports listing failures separately from errors reading a listed file.
 
 Prep refuses a symbolic link at `CHANGELOG.md` before it writes
@@ -170,6 +171,12 @@ that the named reference is absent. Diagnostic output stays separate from the co
 Release records the full branch name and the commit at `HEAD`, or the absence of a first commit.
 After approval, it checks both again before staging or retrying a release. The branch must
 still be the default recorded for `origin`, or `main` if Git records none.
+
+Normal and dry prep, including detached Go prep, stop when a local tag points to the
+current commit and the tree is clean. The check follows annotated tags to their final
+objects. Valid tree and blob tags cannot match a commit. An unreadable tag or failed
+status check stops prep because Git may have omitted a tag or a change. Staged, unstaged
+and nonignored untracked files count even when Git normally hides untracked files.
 
 Release previews and runs `git commit --cleanup=verbatim` so Git keeps the approved message,
 including trailing spaces and tabs. Release checks the stored message before tagging and

@@ -2,6 +2,21 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.24.0
+
+Changed:
+- All four scripts now refuse normal and dry prep on a clean tagged commit. Rust and
+  Swift previously allowed it. Go and DOC could miss it after a failed Git read.
+- Prep checks all local tags and stops on unreadable or broken references. Valid tree
+  and blob tags do not count. For multiple matches, the message names the first tag
+  in byte order.
+- Prep counts nonignored untracked files even when Git settings hide them.
+
+Risks:
+- Git's reftable listing can omit a symbolic tag whose target is missing. Prep also
+  checks connectivity in these repositories. This can add time and expose other
+  broken references that prevent verification.
+
 ## v0.23.0
 
 Changed:

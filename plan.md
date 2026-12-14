@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 15
+Highest IE number used: 16
 
 ### Deferred
 
@@ -23,9 +23,8 @@ Highest IE number used: 15
 
 ### Open
 
-- IE15: Resolve the six trial audit findings and both [earlier risks](history.md#v0210).
+- IE15: Resolve the five remaining trial audit findings and both [earlier risks](history.md#v0210).
   - **Confirmed defects**
-    - Rust and Swift prep accept a clean tree at the latest tag. Preserve first releases.
     - Swift still builds selected products and skips children despite the agreed cut.
     - Go promises a second version check after installation that it no longer runs.
     - The DOC tag preview omits the actual command's `--cleanup=verbatim` flag.
@@ -36,7 +35,24 @@ Highest IE number used: 15
     - Should migration remove old plan links or rewrite them as the README instructs?
     - Does DOC still need its printed-command rule and plan example alongside the checks?
 
-- IE7: Decide how four masters keep one source for shared script parts.
+- IE16: Stop publication if the embedded fingerprint index lacks the shipping version.
+  Without that entry, `gavel init` and `gavel update` fail (see [v0.18.1](history.md#v0181)).
+  In a separate AC independent of IE7, evaluate checking for the entry when the release runs
+  `gavel --version`. This could stop installation, tagging and pushing without changing the shared
+  `build.sh`. Preserve development builds and test recovery after the local release commit.
+
+- IE7: Decide how the four `build.sh` masters can share one source. Compare generating self-contained
+  scripts with moving work into the `gavel` binary. Compare build and prep times, maintenance effort,
+  script size and how much contract text each option can safely remove. Revisit the
+  [version decision](history.md#v0140). How would each repository keep its own build behavior offline,
+  on a fresh checkout or with a different `gavel` version installed? Assess each group in turn.
+  - All four stacks share release and Git safety checks, `CHANGELOG.md` checks, AC cleanup, prep checks
+    and reports, and Markdown checks for identifiers and `plan.md`. Message validation varies slightly.
+  - Go, Rust and Swift share child repository handling. DOC has no children.
+  - Each stack has its own script structure, argument handling and help. Identify what can be shared.
+  - Each code stack builds, tests, checks and installs its own utilities. DOC skips those steps.
+    Keep track of stack differences in Markdown checks, test naming and prep work such as version bumps.
+    The fence scan was removed.
 
 - IE13: Explore git branches for `gavel` work. Try one branch per direct batch, and test whether a pull
   request or issue can carry an AC's scope, decisions and test results in place of the AC file. Check
