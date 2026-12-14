@@ -37,6 +37,135 @@ func bareIDFindings(output string) []string {
 	return findings
 }
 
+// Fail only the Markdown listing. Other Git calls, including the check for
+// Markdown-only changes, must reach the real Git executable.
+const markdownListGit = `#!/usr/bin/env bash
+if [[ $1 == ls-files && ${!#} == '*.md' ]]; then
+  echo listed >>"$LIST_TRACE"
+  case "$LIST_MODE" in
+    empty) exit 0 ;;
+    partial) printf 'README.md\0' ;;
+  esac
+  exit 73
+fi
+exec "$REAL_GIT" "$@"
+`
+
+const listFailure = "bare identifier scan: listing Markdown files failed"
+
+func TestMarkdownListing(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		check := []string{"--markdown"}
+		if stack == "doc" {
+			check = nil
+		}
+		cases := map[string][]string{
+			"build": nil,
+			"prep":  {"prep", "v1.2.3", "update AC3"},
+			"dry":   {"prep", "-n", "v1.2.3", "update AC3"},
+		}
+		if stack != "doc" {
+			cases["markdown"] = check
+		}
+		for _, mode := range []string{"failed", "partial", "empty"} {
+			for name, args := range cases {
+				t.Run(mode+"/"+name, func(t *testing.T) {
+					dir := prepProject(t, stack)
+					writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte("# Clean\n"), 0o644)
+					writeBuildFixture(t, filepath.Join(dir, "gavel/ac3-guide.md"), []byte("plan\n"), 0o644)
+					if mode != "empty" {
+						appendFixtureLine(t, filepath.Join(dir, "gavel/omitted.md"), "Missed AC7")
+					}
+					gitPath, err := exec.LookPath("git")
+					if err != nil {
+						t.Fatal(err)
+					}
+					trace := filepath.Join(t.TempDir(), "trace")
+					t.Setenv("LIST_TRACE", trace)
+					t.Setenv("LIST_MODE", mode)
+					t.Setenv("REAL_GIT", gitPath)
+					tools := map[string]string{"git": markdownListGit}
+					if stack == "go" {
+						t.Setenv("FAKE_GOPATH", t.TempDir())
+						t.Setenv("FAKE_TRACE", filepath.Join(t.TempDir(), "go.trace"))
+						tools["go"] = fakeGoScript
+						if name == "build" {
+							// The build toolchain fixture reports widget v1.2.3.
+							main := filepath.Join(dir, "cmd/widget/main.go")
+							writeBuildFixture(t, main, []byte(strings.Replace(string(mustRead(t, main)), "1.0.0", "1.2.3", 1)), 0o644)
+						}
+					}
+					t.Setenv("PATH", fakeBinDir(t, tools)+":"+os.Getenv("PATH"))
+					before := pathSnapshot(t, dir, ".git")
+					out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
+					if len(mustRead(t, trace)) == 0 {
+						t.Fatal("did not list Markdown", out)
+					}
+					if mode == "empty" {
+						if err != nil || !strings.Contains(out, bareIDCleanLine) {
+							t.Fatal(err, out)
+						}
+						return
+					}
+					if err == nil || !strings.Contains(out, listFailure) || strings.Contains(out, bareIDCleanLine) ||
+						strings.Contains(out, "reading Markdown failed") || strings.Contains(out, "| 1.2.3 | update AC3 |") ||
+						strings.Contains(out, "Run below to release") || before != pathSnapshot(t, dir, ".git") {
+						t.Fatalf("incomplete listing did not stop %s cleanly: %v\n%s", name, err, out)
+					}
+				})
+			}
+		}
+		const scan = "source ./build.sh; _color_init; _bare_id_check"
+		t.Run("outside Git", func(t *testing.T) {
+			dir := t.TempDir()
+			writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0o755)
+			writeBuildFixture(t, filepath.Join(dir, "gavel/a guide.md"), []byte("See AC7\n"), 0o644)
+			if out, err := run(t, dir, "", "-c", scan); err == nil || !strings.Contains(out, bareIDFinding("gavel/a guide.md", 1, "AC7")) {
+				t.Fatal(err, out)
+			}
+		})
+		t.Run("unreadable directory outside Git", func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root can list a locked directory")
+			}
+			dir := prepProject(t, stack)
+			// Hide the fixture repository so the scan uses find.
+			t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "absent"))
+			locked := filepath.Join(dir, "locked")
+			if err := os.Mkdir(locked, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(locked, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
+			args := []string{"./build.sh"}
+			if stack == "swift" {
+				// Swift requires a worktree for source discovery before the scan.
+				args = []string{"-c", scan}
+			}
+			out, err := run(t, dir, "", args...)
+			if err == nil || !strings.Contains(out, "locked") || !strings.Contains(out, listFailure) || strings.Contains(out, bareIDCleanLine) {
+				t.Fatal(err, out)
+			}
+		})
+		t.Run("selection", func(t *testing.T) {
+			dir := prepProject(t, stack)
+			appendFixtureLine(t, filepath.Join(dir, "plan.md"), "See AC7")
+			for _, name := range []string{"a guide.md", "ignored.md"} {
+				writeBuildFixture(t, filepath.Join(dir, "gavel", name), []byte("See AT2\n"), 0o644)
+			}
+			appendFixtureLine(t, filepath.Join(dir, ".git/info/exclude"), "gavel/ignored.md")
+			out := docRun(t, dir, false, check...)
+			if !strings.Contains(out, "plan.md:") || !strings.Contains(out, "bare identifier AC7") ||
+				!strings.Contains(out, bareIDFinding("gavel/a guide.md", 1, "AT2")) || strings.Contains(out, "ignored.md") {
+				t.Fatal(out)
+			}
+		})
+	})
+}
+
 func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{

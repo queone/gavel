@@ -78,7 +78,11 @@ DOC by matching the installed script to a released DOC script. The script checks
 ### Shared prep and release checks
 
 The four scripts share identical sections for the identifier scan, plan check, changelog checks,
-AC cleanup and release code. Prep refuses a symbolic link at `CHANGELOG.md` before it writes
+AC cleanup and release code. The identifier scan waits for `git ls-files` or, outside Git,
+`find` to finish. A failed listing stops the build or prep even if it returned some paths.
+The scan reports listing failures separately from errors reading a listed file.
+
+Prep refuses a symbolic link at `CHANGELOG.md` before it writes
 anything and checks again before inserting the row. It compares the planned paths to Git's
 list of changed paths. A zero byte separates names, and a rename counts as a deletion and an
 addition. Only Rust allows an extra change to `Cargo.lock`.
@@ -89,6 +93,10 @@ that the named reference is absent. Diagnostic output stays separate from the co
 Release records the full branch name and the commit at `HEAD`, or the absence of a first commit.
 After approval, it checks both again before staging or retrying a release. The branch must
 still be the default recorded for `origin`, or `main` if Git records none.
+
+Release previews and runs `git commit --cleanup=verbatim` so Git keeps the approved message,
+including trailing spaces and tabs. Release checks the stored message before tagging and
+checks it again when retrying an existing commit.
 
 ### Why the guides stay separate
 

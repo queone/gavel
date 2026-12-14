@@ -87,6 +87,18 @@ func revParse(t *testing.T, dir, ref string) string {
 	return strings.TrimSpace(string(gitFixtureOutput(t, dir, "rev-parse", ref)))
 }
 
+// objectMessage returns the stored bytes after the commit or tag headers.
+// Preserve the final newline, if any, and all preceding whitespace.
+func objectMessage(t *testing.T, dir, kind, ref string) string {
+	t.Helper()
+	raw := gitFixtureOutput(t, dir, "cat-file", kind, ref)
+	_, body, ok := bytes.Cut(raw, []byte("\n\n"))
+	if !ok {
+		t.Fatalf("missing %s body for %s", kind, ref)
+	}
+	return string(body)
+}
+
 // headMessage returns the trimmed message of HEAD in dir.
 func headMessage(t *testing.T, dir string) string {
 	t.Helper()

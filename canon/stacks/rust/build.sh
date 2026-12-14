@@ -1606,7 +1606,7 @@ _list_files() { # $1=glob
 }
 
 # _bare_id_scan prints one "<path>:<line>: bare identifier <ID>; ..." line per
-# finding in the current repository and fails only when a file cannot be read.
+# finding in the current repository and fails if listing or reading files fails.
 _bare_id_scan() {
   local child=0 rel ac_doc='^gavel/ac[0-9]+-[^/]+\.md$' files=()
   if _bare_id_is_child; then child=1; fi
@@ -1624,6 +1624,11 @@ _bare_id_scan() {
     fi
     files+=("./$rel")
   done < <(_list_files '*.md')
+  # The loop sees EOF even on a partial list. Wait for the process substitution.
+  wait "$!" || {
+    printf 'bare identifier scan: listing Markdown files failed; check access and retry\n' >&2
+    return 1
+  }
   [ "${#files[@]}" -gt 0 ] || return 0
   LC_ALL=C awk -v child="$child" '
     function strip_historical(s,   out, i, rest, j) {
@@ -1665,17 +1670,17 @@ _bare_id_scan() {
         if (plan && id ~ /^IE/) continue
         printf "%s:%d: bare identifier %s; use plain words or a placeholder such as AC<N>\n", path, FNR, id
       }
-    }' "${files[@]}"
+    }' "${files[@]}" || {
+    printf 'bare identifier scan: reading Markdown failed; make every listed Markdown file readable and retry\n' >&2
+    return 1
+  }
 }
 
 # _bare_id_check runs the scan as one build or prep step and fails on a finding.
 _bare_id_check() {
   local findings count places='identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in plan.md'
   printf '%s\n' "$(yel7 '==> Check markdown for bare AC, AT, and IE identifiers')"
-  findings=$(_bare_id_scan) || {
-    printf 'bare identifier scan: reading Markdown failed; make every listed Markdown file readable and retry\n' >&2
-    return 1
-  }
+  findings=$(_bare_id_scan) || return 1
   if [ -n "$findings" ]; then
     printf '%s\n' "$findings" | sed 's/^/    /'
     count=$(printf '%s\n' "$findings" | LC_ALL=C wc -l | tr -d ' ')
@@ -2322,7 +2327,7 @@ _release_core_run() { # $1=tag $2=message; needs _release_core_dir
     printf '%s\n' '- reuse the displayed clean HEAD commit'
   else
     printf '%s\n' '- git add -A and verify the staged tree'
-    printf -- '- git commit -m %s and verify the committed tree\n' "$(_go_quote "$message")"
+    printf -- '- git commit --cleanup=verbatim -m %s and verify the committed tree\n' "$(_go_quote "$message")"
   fi
   _release_stack_sequence
   if [ "$_rel_tag_annotate" -eq 1 ]; then
@@ -2387,7 +2392,7 @@ _release_core_run() { # $1=tag $2=message; needs _release_core_dir
       _failure 'release: staged tree differs from the approved candidate; inspect the index before retrying'
       return 1
     }
-    _rel_step 'git commit' "$completed" commit -m "$message" || return 1
+    _rel_step 'git commit' "$completed" commit --cleanup=verbatim -m "$message" || return 1
     completed='git add, git commit'
     _verify_release_commit "$candidate_tree" "$message" || {
       local undo='git update-ref -d HEAD'

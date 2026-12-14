@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -244,6 +245,93 @@ func prepProject(t *testing.T, stack string) string {
 	default:
 		return docFixture(t)
 	}
+}
+
+// TestReleaseMessageBytes follows the command printed by prep through the
+// actual commit, tag and push. Only the toolchains and remotes are local fakes.
+func TestReleaseMessageBytes(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
+		for _, tc := range []struct{ name, message string }{
+			{"spaces", "Publish the guide  "},
+			{"strip", "#123 Publish the guide\t"},
+			{"limit", strings.Repeat("x", 76) + "'é "},
+			{"retry", "Retry the guide  "},
+			{"short commit", "Retry the guide  "},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				dir := prepProject(t, stack)
+				remote := docOrigin(t, dir)
+				msg, tag := tc.message, "v1.2.3"
+				if tc.name == "strip" {
+					gitFixture(t, dir, "config", "commit.cleanup", "strip")
+					if stack == "doc" {
+						tag = "v26.12.14a"
+					}
+				}
+				if tc.name == "limit" && len(msg) != 80 {
+					t.Fatalf("fixture is %d bytes", len(msg))
+				}
+				out := docRun(t, dir, true, "prep", tag, msg)
+				cmd := releaseCommand(t, out)
+				row := "| Unreleased | |\n| " + tag[1:] + " | " + msg + " |\n"
+				if len(cmd) != 3 || cmd[0] != tag || cmd[1] != msg || cmd[2] != "--tree="+preparedTree(t, dir) ||
+					!strings.Contains(string(mustRead(t, filepath.Join(dir, "CHANGELOG.md"))), row) {
+					t.Fatalf("prep changed the message: %q\n%s", cmd, out)
+				}
+				if stack == "go" {
+					t.Setenv("PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+os.Getenv("PATH"))
+					t.Setenv("FAKE_GOPATH", t.TempDir())
+					t.Setenv("FAKE_VERSION", tag[1:])
+				}
+				base := revParse(t, dir, "HEAD")
+				cmd = append(cmd, "--yes")
+				if tc.name == "short commit" {
+					// Keep the prepared row intact so the retry reaches the HEAD check.
+					gitFixture(t, dir, "add", "-A")
+					gitFixture(t, dir, "commit", "--cleanup=verbatim", "-m", strings.TrimSuffix(msg, " "))
+					head := revParse(t, dir, "HEAD")
+					out := docRun(t, dir, false, cmd...)
+					if !strings.Contains(out, "full HEAD commit message differs") || revParse(t, dir, "HEAD") != head ||
+						len(gitFixtureOutput(t, dir, "tag", "--list")) != 0 || remoteRefs(t, remote) != "" {
+						t.Fatal("did not refuse the short HEAD message cleanly", out)
+					}
+					return
+				}
+				retry := ""
+				if tc.name == "retry" {
+					const stop = `source ./build.sh
+_release_stack_tag() { echo 'stop before tag' >&2; return 73; }
+main "$@"`
+					out, err := run(t, dir, "", append([]string{"-c", stop, "_"}, cmd...)...)
+					retry = revParse(t, dir, "HEAD")
+					if err == nil || !strings.Contains(out, "stop before tag") || retry == base {
+						t.Fatalf("did not reach tag step: %v\n%s", err, out)
+					}
+					docRun(t, dir, false, tag, strings.TrimSuffix(msg, " "), cmd[2], "--yes")
+					if revParse(t, dir, "HEAD") != retry || len(gitFixtureOutput(t, dir, "tag", "--list")) != 0 || remoteRefs(t, remote) != "" {
+						t.Fatal("wrong message changed the commit, tagged or pushed")
+					}
+				}
+				out = docRun(t, dir, true, cmd...)
+				if retry == "" && !strings.Contains(approvalView(t, out), "git commit --cleanup=verbatim -m "+strconv.Quote(msg)) {
+					t.Fatal("wrong commit preview", out)
+				}
+				head := revParse(t, dir, "HEAD")
+				if head == base || (retry != "" && head != retry) || revParse(t, remote, "refs/heads/main") != head ||
+					revParse(t, remote, tag+"^{commit}") != head || "--tree="+revParse(t, remote, head+"^{tree}") != cmd[2] {
+					t.Fatal("wrong commit, tree, tag or branch", out)
+				}
+				if got := objectMessage(t, remote, "commit", head); got != msg+"\n" {
+					t.Fatalf("commit body %q, want %q", got, msg+"\n")
+				}
+				if stack == "doc" {
+					if got := objectMessage(t, remote, "tag", tag); got != msg {
+						t.Fatalf("tag body %q, want %q", got, msg)
+					}
+				}
+			})
+		}
+	})
 }
 
 func TestHeadDetection(t *testing.T) {

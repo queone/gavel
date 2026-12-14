@@ -2,6 +2,19 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.21.0
+
+Changed:
+- Go, Rust, Swift and DOC stop the Markdown scan when `git ls-files` or `find` fails,
+  even after returning some paths. The scan reports listing and reading errors separately.
+- All four scripts preview and run `git commit --cleanup=verbatim` to preserve the approved
+  release message, including trailing spaces and tabs.
+
+Risks:
+- Git can warn about an unreadable directory, omit untracked Markdown files and exit successfully.
+  The scan accepts that exit status. Rejecting all diagnostic output would also reject Git tracing.
+- The DOC tag preview omits `--cleanup=verbatim`. The actual tag command uses it.
+
 ## v0.20.0
 
 Added:
