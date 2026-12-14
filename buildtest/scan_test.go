@@ -37,21 +37,50 @@ func bareIDFindings(output string) []string {
 	return findings
 }
 
-// Fail only the Markdown listing. Other Git calls, including the check for
-// Markdown-only changes, must reach the real Git executable.
+// Distinguish the governed paths from the whole-tree change lists. Other
+// calls, including Go test discovery, must reach the real Git executable.
 const markdownListGit = `#!/usr/bin/env bash
-if [[ $1 == ls-files && ${!#} == '*.md' ]]; then
-  echo listed >>"$LIST_TRACE"
-  case "$LIST_MODE" in
-    empty) exit 0 ;;
-    partial) printf 'README.md\0' ;;
-  esac
-  exit 73
+if [[ -n ${AUDIT_SCAN:-} && $1 != rev-parse ]]; then
+  echo "$1" >>"$AUDIT_SCAN"
 fi
-exec "$REAL_GIT" "$@"
+case " $* " in
+  *" ls-files -z "*"*.md "*) kind=scan ;;
+  *" diff --name-only --no-renames HEAD "*) kind=diff ;;
+  *" ls-files -o --exclude-standard "*) kind=others ;;
+  *" ls-files -co --exclude-standard "*) kind=initial ;;
+  *) exec "$REAL_GIT" "$@" ;;
+esac
+[[ $kind == ${LIST_TARGET:-scan} ]] || exec "$REAL_GIT" "$@"
+echo "$kind" >>"$LIST_TRACE"
+case "$LIST_MODE" in
+  empty) exit 0 ;;
+  failed) exit 73 ;;
+  partial) printf 'README.md\0'; exit 73 ;;
+  truncated) printf 'README.md\0gavel/missing.md'; exit 0 ;;
+  real) exec "$REAL_GIT" "$@" ;;
+  warn) "$REAL_GIT" "$@" >/dev/null || exit $?; printf 'README.md\0' ;;
+  warning|error|fatal) echo "$LIST_MODE: incomplete listing" >&2; exit 0 ;;
+esac
+echo "warning: incomplete listing" >&2
 `
 
 const listFailure = "bare identifier scan: listing Markdown files failed"
+
+func stubMarkdownList(t *testing.T, target, mode string, tools map[string]string) string {
+	t.Helper()
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("LIST_TRACE", trace)
+	t.Setenv("LIST_MODE", mode)
+	t.Setenv("LIST_TARGET", target)
+	t.Setenv("REAL_GIT", gitPath)
+	tools["git"] = markdownListGit
+	t.Setenv("PATH", fakeBinDir(t, tools)+":"+os.Getenv("PATH"))
+	return trace
+}
 
 func TestMarkdownListing(t *testing.T) {
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
@@ -67,7 +96,7 @@ func TestMarkdownListing(t *testing.T) {
 		if stack != "doc" {
 			cases["markdown"] = check
 		}
-		for _, mode := range []string{"failed", "partial", "empty"} {
+		for _, mode := range []string{"failed", "partial", "warn", "empty"} {
 			for name, args := range cases {
 				t.Run(mode+"/"+name, func(t *testing.T) {
 					dir := prepProject(t, stack)
@@ -76,15 +105,7 @@ func TestMarkdownListing(t *testing.T) {
 					if mode != "empty" {
 						appendFixtureLine(t, filepath.Join(dir, "gavel/omitted.md"), "Missed AC7")
 					}
-					gitPath, err := exec.LookPath("git")
-					if err != nil {
-						t.Fatal(err)
-					}
-					trace := filepath.Join(t.TempDir(), "trace")
-					t.Setenv("LIST_TRACE", trace)
-					t.Setenv("LIST_MODE", mode)
-					t.Setenv("REAL_GIT", gitPath)
-					tools := map[string]string{"git": markdownListGit}
+					tools := map[string]string{}
 					if stack == "go" {
 						t.Setenv("FAKE_GOPATH", t.TempDir())
 						t.Setenv("FAKE_TRACE", filepath.Join(t.TempDir(), "go.trace"))
@@ -95,9 +116,10 @@ func TestMarkdownListing(t *testing.T) {
 							writeBuildFixture(t, main, []byte(strings.Replace(string(mustRead(t, main)), "1.0.0", "1.2.3", 1)), 0o644)
 						}
 					}
-					t.Setenv("PATH", fakeBinDir(t, tools)+":"+os.Getenv("PATH"))
+					trace := stubMarkdownList(t, "scan", mode, tools)
 					before := pathSnapshot(t, dir, ".git")
 					out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
+					// Successful prep can run additional scans during its builds.
 					if len(mustRead(t, trace)) == 0 {
 						t.Fatal("did not list Markdown", out)
 					}
@@ -164,6 +186,312 @@ func TestMarkdownListing(t *testing.T) {
 			}
 		})
 	})
+}
+
+const scanMarkdown = "source ./build.sh; _color_init; _bare_id_check"
+
+func scanFixture(t *testing.T, master []byte) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0o755)
+	writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte("# Clean\n"), 0o644)
+	gitCommitAll(t, dir)
+	return dir
+}
+
+// denyListing verifies that the running user cannot bypass the mode bits.
+func denyListing(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("directory remains readable, rerun unprivileged for the release gate")
+	} else if !os.IsPermission(err) {
+		t.Fatal(err)
+	}
+}
+
+func TestMarkdownPermissions(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		for _, kind := range []string{"untracked", "ignored", "tracked under ignored parent"} {
+			t.Run(kind, func(t *testing.T) {
+				dir := scanFixture(t, master)
+				const path = "gavel/sub/a.md"
+				locked := filepath.Join(dir, "gavel/sub")
+				writeBuildFixture(t, filepath.Join(dir, path), []byte("See AC7\n"), 0o644)
+				tracked := kind == "tracked under ignored parent"
+				if tracked {
+					gitCommitAll(t, dir)
+				}
+				if kind != "untracked" {
+					appendFixtureLine(t, filepath.Join(dir, ".git/info/exclude"), "/gavel/sub/")
+				}
+				denyListing(t, locked)
+				list := gitFixtureOutput(t, dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md")
+				if strings.Contains(string(list), path+"\x00") != tracked {
+					t.Fatalf("unexpected Git listing %q", list)
+				}
+				out, err := run(t, dir, "", "-c", scanMarkdown)
+				if kind == "ignored" {
+					if err != nil || !strings.Contains(out, bareIDCleanLine) {
+						t.Fatal(err, out)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(out, listFailure) || !strings.Contains(out, "gavel/sub") || strings.Contains(out, bareIDCleanLine) {
+					t.Fatal(err, out)
+				}
+				if err := os.Chmod(locked, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if out, err := run(t, dir, "", "-c", scanMarkdown); err == nil || !strings.Contains(out, bareIDFinding(path, 1, "AC7")) {
+					t.Fatal(err, out)
+				}
+			})
+		}
+		t.Run("unrelated and excluded", func(t *testing.T) {
+			dir := scanFixture(t, master)
+			for _, name := range []string{"other", "gavel/testdata", "gavel/sub/testdata"} {
+				locked := filepath.Join(dir, name)
+				writeBuildFixture(t, filepath.Join(locked, "file.md"), []byte("AC7\n"), 0o644)
+				denyListing(t, locked)
+			}
+			link := filepath.Join(dir, "gavel/link.md")
+			if err := os.Symlink("../other/file.md", link); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := run(t, dir, "", "-c", scanMarkdown); err != nil || !strings.Contains(out, bareIDCleanLine) {
+				t.Fatal(err, out)
+			}
+		})
+		t.Run("reading", func(t *testing.T) {
+			dir := scanFixture(t, master)
+			file := filepath.Join(dir, "README.md")
+			if err := os.Chmod(file, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.ReadFile(file); err == nil {
+				t.Skip("file remains readable, rerun unprivileged for the release gate")
+			}
+			if out, err := run(t, dir, "", "-c", scanMarkdown); err == nil || !strings.Contains(out, "reading Markdown failed") || strings.Contains(out, listFailure) {
+				t.Fatal(err, out)
+			}
+		})
+	})
+}
+
+func TestMarkdownGitDiagnostics(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		dir := scanFixture(t, master)
+		const name = "gavel/sub/a guide\nmore.md"
+		writeBuildFixture(t, filepath.Join(dir, name), []byte("AC7\n"), 0o644)
+		if err := os.Symlink("absent", filepath.Join(dir, "gavel/dangling.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("sub/a guide\nmore.md", filepath.Join(dir, "gavel/link.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(dir, "README.md")); err != nil {
+			t.Fatal(err)
+		}
+		before := pathSnapshot(t, dir)
+		for _, mode := range []string{"warning", "error", "fatal", "truncated", "real"} {
+			t.Run(mode, func(t *testing.T) {
+				audit := filepath.Join(t.TempDir(), "commands")
+				t.Setenv("AUDIT_SCAN", audit)
+				trace := stubMarkdownList(t, "scan", mode, map[string]string{"find": "#!/bin/sh\necho find >>\"$AUDIT_SCAN\"\nexit 1\n"})
+				out, err := run(t, dir, "", "-c", scanMarkdown)
+				if commands := string(mustRead(t, audit)); commands != "ls-files\n" {
+					t.Fatalf("expected only one Git listing, got %q", commands)
+				}
+				if err == nil || strings.Contains(out, bareIDCleanLine) || string(mustRead(t, trace)) != "scan\n" || before != pathSnapshot(t, dir) {
+					t.Fatal(err, out)
+				}
+				if mode == "real" {
+					if !strings.Contains(out, bareIDFinding(strings.ReplaceAll(name, "\n", "\n    "), 1, "AC7")) || !strings.Contains(out, bareIDFinding("gavel/link.md", 1, "AC7")) {
+						t.Fatal(out)
+					}
+				} else if !strings.Contains(out, listFailure) || mode != "truncated" && !strings.Contains(out, mode+": incomplete listing") {
+					t.Fatal(out)
+				}
+			})
+		}
+		// Only a directory named exactly "testdata" is exempt.
+		const mixed = "gavel/Testdata/a.md"
+		writeBuildFixture(t, filepath.Join(dir, mixed), []byte("AC7\n"), 0o644)
+		for _, key := range []string{"GIT_LITERAL_PATHSPECS", "GIT_ICASE_PATHSPECS"} {
+			t.Run(key, func(t *testing.T) {
+				t.Setenv(key, "1")
+				if out, err := run(t, dir, "", "-c", scanMarkdown); err == nil || !strings.Contains(out, bareIDFinding(mixed, 1, "AC7")) {
+					t.Fatal(err, out)
+				}
+			})
+		}
+	})
+}
+
+func TestMarkdownGitTrace(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		dir := scanFixture(t, master)
+		before := pathSnapshot(t, dir)
+		for _, key := range []string{"GIT_TRACE", "GIT_TRACE2"} {
+			for _, dest := range []string{"1", "3", "file"} {
+				t.Run(key+"/"+dest, func(t *testing.T) {
+					path := filepath.Join(t.TempDir(), "git.trace")
+					target := dest
+					if dest == "file" {
+						target = path
+					}
+					t.Setenv(key, target)
+					t.Setenv("GIT_TRACE2_BRIEF", "1")
+					trace := stubMarkdownList(t, "scan", "real", map[string]string{})
+					for _, mode := range []string{"real", "warning", "warn"} {
+						t.Setenv("LIST_MODE", mode)
+						writeBuildFixture(t, path, nil, 0o600)
+						out, err := run(t, dir, "", "-c", `exec 3>>"$1"; `+scanMarkdown, "scan", path)
+						pass := mode == "real"
+						if (err == nil) != pass || strings.Contains(out, bareIDCleanLine) != pass || before != pathSnapshot(t, dir) {
+							t.Fatal(mode, err, out)
+						}
+						if !pass && (!strings.Contains(out, listFailure) || !strings.Contains(out, "warning: incomplete listing")) {
+							t.Fatal(out)
+						}
+						log := string(mustRead(t, path))
+						if mode != "warning" && (strings.Contains(log, "ls-files -z") != (dest != "1") || strings.Contains(out, "ls-files -z") != (dest == "1")) {
+							t.Fatal("wrong trace destination", mode, log, out)
+						}
+					}
+					if calls := string(mustRead(t, trace)); calls != "scan\nscan\nscan\n" {
+						t.Fatal(calls)
+					}
+				})
+			}
+		}
+	})
+}
+
+func TestMarkdownChangeLists(t *testing.T) {
+	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		if stack == "doc" {
+			return
+		}
+		for _, target := range []string{"diff", "others", "initial"} {
+			t.Run(target, func(t *testing.T) {
+				dir := scanFixture(t, master)
+				if target == "initial" {
+					gitFixture(t, dir, "checkout", "--orphan", "fresh")
+					gitFixture(t, dir, "rm", "--cached", "build.sh")
+					appendFixtureLine(t, filepath.Join(dir, ".git/info/exclude"), "build.sh")
+				}
+				appendFixtureLine(t, filepath.Join(dir, "README.md"), "Changed")
+				trace := stubMarkdownList(t, target, "warning", map[string]string{})
+				before := pathSnapshot(t, dir)
+				out, err := run(t, dir, "", "./build.sh", "-m")
+				if err == nil || !strings.Contains(out, "warning: incomplete listing") || !strings.Contains(out, "could not list the changed files") ||
+					strings.Contains(out, bareIDCleanLine) || string(mustRead(t, trace)) != target+"\n" || before != pathSnapshot(t, dir) {
+					t.Fatal(err, out)
+				}
+			})
+		}
+		t.Run("unreadable excludes", func(t *testing.T) {
+			dir := scanFixture(t, master)
+			locked := t.TempDir()
+			excludes := filepath.Join(locked, "excludes")
+			writeBuildFixture(t, excludes, []byte("*.tmp\n"), 0o644)
+			gitFixture(t, dir, "config", "core.excludesFile", excludes)
+			denyListing(t, locked)
+			out, err := run(t, dir, "", "./build.sh", "--markdown")
+			if err == nil || !strings.Contains(out, "excludes") || !strings.Contains(out, "check Git diagnostics") || strings.Contains(out, "run ./build.sh") {
+				t.Fatal(err, out)
+			}
+			if out, err := run(t, dir, "", "./build.sh"); err == nil || !strings.Contains(out, listFailure) {
+				t.Fatal(err, out)
+			}
+		})
+		for _, tracked := range []bool{true, false} {
+			t.Run(fmt.Sprintf("locked tracked=%v", tracked), func(t *testing.T) {
+				dir := scanFixture(t, master)
+				locked := filepath.Join(dir, "pkg")
+				file := filepath.Join(locked, "source.go")
+				writeBuildFixture(t, file, []byte("package pkg\n"), 0o644)
+				want := "could not list the changed files"
+				if tracked {
+					gitCommitAll(t, dir)
+					appendFixtureLine(t, filepath.Join(dir, ".git/info/exclude"), "/pkg/")
+					if out, err := run(t, dir, "", "./build.sh", "-m"); err != nil {
+						t.Fatal(err, out)
+					}
+					appendFixtureLine(t, file, "// changed")
+					want = "pkg/source.go changed"
+				}
+				denyListing(t, locked)
+				out, err := run(t, dir, "", "./build.sh", "--markdown")
+				if err == nil || !strings.Contains(out, want) || strings.Contains(out, bareIDCleanLine) {
+					t.Fatal(err, out)
+				}
+				if tracked {
+					// Force an incomplete diff so the filename rule cannot mask a dropped warning.
+					stubMarkdownList(t, "diff", "warning", map[string]string{})
+					if out, err := run(t, dir, "", "./build.sh", "-m"); err == nil || !strings.Contains(out, "could not list the changed files") {
+						t.Fatal(err, out)
+					}
+				}
+			})
+		}
+		for _, eol := range []string{"lf", "crlf"} {
+			t.Run(eol, func(t *testing.T) {
+				dir := scanFixture(t, master)
+				gitFixture(t, dir, "config", "core.safecrlf", "warn")
+				appendFixtureLine(t, filepath.Join(dir, ".git/info/attributes"), "*.md text eol="+eol)
+				data := "Changed\n"
+				if eol == "lf" {
+					data = "Changed\r\n"
+				}
+				writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte(data), 0o644)
+				t.Setenv("LC_ALL", "C")
+				plain := gitFixtureOutput(t, dir, "diff", "--name-only", "--no-renames", "HEAD", "--")
+				if !strings.Contains(string(plain), "warning:") || !strings.Contains(string(plain), "CRLF") {
+					t.Fatalf("missing Git line-ending warning: %s", plain)
+				}
+				before := pathSnapshot(t, dir)
+				out, err := run(t, dir, "", "./build.sh", "--markdown")
+				if err != nil || strings.Contains(out, "warning:") || !strings.Contains(out, bareIDCleanLine) || before != pathSnapshot(t, dir) {
+					t.Fatal(err, out)
+				}
+				t.Run("other warning", func(t *testing.T) {
+					stubMarkdownList(t, "diff", "warning", map[string]string{})
+					if out, err := run(t, dir, "", "./build.sh", "-m"); err == nil || !strings.Contains(out, "could not list the changed files") {
+						t.Fatal(err, out)
+					}
+				})
+				appendFixtureLine(t, filepath.Join(dir, "build.sh"), "# changed")
+				if out, err := run(t, dir, "", "./build.sh", "-m"); err == nil || !strings.Contains(out, "covers Markdown-only changes") {
+					t.Fatal(err, out)
+				}
+			})
+		}
+	})
+}
+
+func TestMarkdownGoDiscovery(t *testing.T) {
+	dir := scanFixture(t, masterScript(t))
+	badName := []byte("func Test_" + "AC7() {}\n")
+	writeBuildFixture(t, filepath.Join(dir, "pkg/first_test.go"), badName, 0o644)
+	gitCommitAll(t, dir)
+	appendFixtureLine(t, filepath.Join(dir, ".git/info/exclude"), "pkg/ignored_test.go")
+	for _, name := range []string{"second", "ignored"} {
+		writeBuildFixture(t, filepath.Join(dir, "pkg/"+name+"_test.go"), badName, 0o644)
+	}
+	out, err := run(t, dir, "", "-c", "source ./build.sh; _color_init; _markdown_checks")
+	if err == nil || !strings.Contains(out, "first_test.go") || !strings.Contains(out, "second_test.go") || strings.Contains(out, "ignored_test.go") {
+		t.Fatal(err, out)
+	}
 }
 
 func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {

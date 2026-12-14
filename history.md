@@ -2,6 +2,19 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.26.0
+
+Changed:
+- All four scripts stop when Git warns that it could not list Markdown or a locked
+  directory hides a listed file. This fixes the omission recorded in v0.21.0.
+- Go, Rust and Swift also check the whole change list in `--markdown` mode.
+  The read-only diff prevents line-ending warnings without changing Git settings.
+
+Risks:
+- Other Git warnings can stop a complete listing. A single listing cannot detect
+  a silent omission with no other evidence or guarantee a stable tree during edits.
+  The scan still skips unresolved links, including links to inaccessible targets.
+
 ## v0.25.0
 
 Removed:

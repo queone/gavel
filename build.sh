@@ -1973,12 +1973,37 @@ _bare_id_is_child() {
   [ -f AGENTS.md ] && head -n 3 AGENTS.md | LC_ALL=C grep '^This repository is a gavel child repository\.' >/dev/null
 }
 
+# _markdown_git streams paths untouched. Git can warn about an incomplete
+# listing and still exit zero. Keep traces visible on their original channel.
+_markdown_git() {
+  (
+    local paths line failed=0
+    # Let Bash allocate a descriptor above the ones Git accepts for tracing.
+    exec {paths}>&1 || return 1
+    LC_ALL=C GIT_OPTIONAL_LOCKS=0 git "$@" 2>&1 >&"$paths" | {
+      while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "$line" >&2
+        case "$line" in warning:* | error:* | fatal:*) failed=1 ;; esac
+      done
+      [ "$failed" -eq 0 ]
+    }
+  )
+}
+
 # _list_files prints each tracked or unignored path that matches the glob,
 # NUL-delimited. Outside a Git work tree it lists every match under the current
 # directory except in .git, node_modules, and vendor.
 _list_files() { # $1=glob
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git ls-files -z --cached --others --exclude-standard -- "$1"
+    if [ "$1" = '*.md' ]; then
+      # Do not ask Git to open unrelated trees, including fixture directories.
+      GIT_LITERAL_PATHSPECS=0 GIT_ICASE_PATHSPECS=0 _markdown_git \
+        ls-files -z --cached --others --exclude-standard -- \
+        AGENTS.md README.md arch.md plan.md history.md CHANGELOG.md ':(glob)gavel/**/*.md' \
+        ':(exclude,glob)*.md/**' ':(exclude,glob)gavel/**/testdata' ':(exclude,glob)gavel/**/testdata/**'
+    else
+      git ls-files -z --cached --others --exclude-standard -- "$1"
+    fi
   else
     find . \( -name .git -o -name node_modules -o -name vendor \) -prune -o \
       -name "$1" -type f -print0
@@ -1989,10 +2014,10 @@ _list_files() { # $1=glob
 # finding in the current repository and fails if listing or reading files fails.
 _bare_id_scan() {
   local child=0 rel ac_doc='^gavel/ac[0-9]+-[^/]+\.md$' files=()
+  local parent failed=0
   if _bare_id_is_child; then child=1; fi
   while IFS= read -r -d '' rel; do
     rel="${rel#./}"
-    [ -f "$rel" ] || continue
     case "$rel" in tests/fixtures/* | testdata/* | */testdata/*) continue ;; esac
     case "$rel" in
       AGENTS.md | README.md | arch.md | plan.md | history.md | CHANGELOG.md | gavel/*) ;;
@@ -2002,13 +2027,28 @@ _bare_id_scan() {
       [ "$rel" != CHANGELOG.md ] || continue
       if [[ "$rel" =~ $ac_doc ]]; then continue; fi
     fi
-    files+=("./$rel")
+    if [ -f "$rel" ]; then
+      files+=("./$rel")
+      continue
+    fi
+    # A deleted file is fine. The index can also name a tracked file below
+    # an ignored directory that Git never tried to open.
+    parent="$rel"
+    while [[ $parent == */* ]]; do
+      parent="${parent%/*}"
+      if [ -d "$parent" ] && [ ! -x "$parent" ]; then
+        printf 'bare identifier scan: cannot access directory %s\n' "$parent" >&2
+        failed=1
+        break
+      fi
+    done
   done < <(_list_files '*.md')
-  # The loop sees EOF even on a partial list. Wait for the process substitution.
-  wait "$!" || {
+  # A failed producer or an unterminated final path also looks like EOF.
+  wait "$!" || failed=1
+  if [ "$failed" -ne 0 ] || [ -n "$rel" ]; then
     printf 'bare identifier scan: listing Markdown files failed; check access and retry\n' >&2
     return 1
-  }
+  fi
   [ "${#files[@]}" -gt 0 ] || return 0
   LC_ALL=C awk -v child="$child" '
     function strip_historical(s,   out, i, rest, j) {
@@ -2994,10 +3034,11 @@ main() {
 # untracked path, or every listed path when HEAD does not exist yet.
 _markdown_change_set() {
   if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
-    git -c core.quotePath=false diff --name-only --no-renames HEAD -- || return 1
-    git -c core.quotePath=false ls-files -o --exclude-standard || return 1
+    # This read-only diff never writes converted content.
+    _markdown_git -c core.quotePath=false -c core.safecrlf=false diff --name-only --no-renames HEAD -- || return 1
+    _markdown_git -c core.quotePath=false ls-files -o --exclude-standard || return 1
   else
-    git -c core.quotePath=false ls-files -co --exclude-standard || return 1
+    _markdown_git -c core.quotePath=false ls-files -co --exclude-standard || return 1
   fi
 }
 
@@ -3007,7 +3048,7 @@ _markdown_only_check() {
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
     { printf 'build: --markdown needs a Git work tree; run ./build.sh\n' >&2; return 1; }
   changes=$(_markdown_change_set) ||
-    { printf 'build: --markdown could not list the changed files; run ./build.sh\n' >&2; return 1; }
+    { printf 'build: --markdown could not list the changed files; check Git diagnostics and file access, then retry\n' >&2; return 1; }
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     case "$path" in

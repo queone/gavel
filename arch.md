@@ -156,8 +156,14 @@ DOC by matching the installed script to a released DOC script. The script checks
 The four scripts share six identical sections for the identifier scan, plan check, changelog
 checks, AC cleanup, clean-tag check and release code. The identifier scan waits for
 `git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
-even if it returned some paths.
-The scan reports listing failures separately from errors reading a listed file.
+even if it returned some paths. Git lists only candidate Markdown paths. The scan
+checks for inaccessible parents when a listed file appears to be missing. It reports
+listing failures separately from errors reading a listed file.
+
+The scan and the code stacks' `--markdown` change lists keep Git diagnostics separate
+from paths. Git warnings and errors stop the check even on exit zero. Traces remain
+visible. Only the read-only change diff sets `core.safecrlf=false` to prevent warnings
+about future line-ending conversions.
 
 Prep refuses a symbolic link at `CHANGELOG.md` before it writes
 anything and checks again before inserting the row. It compares the planned paths to Git's

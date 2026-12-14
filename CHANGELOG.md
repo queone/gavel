@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.26.0 | Stop builds and prep on incomplete Markdown listings (AC23) |
 | 0.25.0 | Remove Swift product selection and defer the branch trial (AC22) |
 | 0.24.0 | Fix clean-tag prep and plan script sharing and index checks (AC21) |
 | 0.23.0 | Retire trial/ and keep all 64 jobs in arch.md (AC20) |
