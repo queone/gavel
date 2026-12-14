@@ -39,14 +39,15 @@ let package = Package(
 // records its own run.
 const fakeSwiftTool = `#!/usr/bin/env bash
 set -eu
-scratch='' product='' release=0 show=0 call="$1" previous=''
+scratch='' flags='' release=0 show=0 call="$1" previous=''
 for arg in "$@"; do
   case "$previous" in
   --scratch-path) scratch="$arg" ;;
-  --product) product=" $arg" ;;
+  --product) flags+=" --product $arg" ;;
   -c) [[ $arg != release ]] || release=1 ;;
   esac
   case "$arg" in
+  --verbose) flags+=" --verbose" ;;
   --show-bin-path) show=1 ;;
   dump-package | describe | resolve) call="$arg" ;;
   esac
@@ -59,7 +60,7 @@ build)
   if ((show)); then call=bin-path; elif ((release)); then call=release; fi
   ;;
 esac
-echo "$call$product" >> "$TRACE"
+echo "$call$flags" >> "$TRACE"
 if [[ $call == "$FAIL_PHASE" ]] && (($(grep -cx -- "$call" "$TRACE") > FAIL_SKIP)); then exit 3; fi
 case "$call" in
 --version) echo 'Apple Swift version 6.0.3 (swiftlang-6.0.3.1.10 clang-1600.0.30.1)' ;;
@@ -206,47 +207,119 @@ func TestSwiftBuild(t *testing.T) {
 	}
 }
 
-func TestSwiftProducts(t *testing.T) {
-	dir := fakeSwift(t, "bin")
-	t.Setenv("PRODUCTS", "alpha beta")
-	writeBuildFixture(t, filepath.Join(dir, "gavel/children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
-	if out := swiftRun(t, dir, false); !strings.Contains(out, "child ../child is missing") || swiftTrace(t) != "" {
-		t.Fatal(out, swiftTrace(t))
+func TestSwiftVerbose(t *testing.T) {
+	for _, flag := range []string{"-v", "--verbose"} {
+		t.Run(flag, func(t *testing.T) {
+			dir := fakeSwift(t, "bin")
+			t.Setenv("PRODUCTS", "sample second")
+			swiftRun(t, dir, true, flag)
+			want := "format\nbuild --verbose\ntest --verbose\nrelease --verbose\nbin-path --verbose\n"
+			if swiftPhases(t) != want || !installedSwift(t, "sample") || !installedSwift(t, "second") {
+				t.Fatal(swiftTrace(t))
+			}
+		})
 	}
-	out := swiftRun(t, dir, true, "beta")
-	if swiftPhases(t) != "format\nbuild beta\ntest\nrelease beta\nbin-path\n" || strings.Contains(out, "child") ||
-		!installedSwift(t, "beta") || installedSwift(t, "alpha") {
-		t.Fatal(out, swiftTrace(t))
+}
+
+func checkSwiftBuildRefusal(t *testing.T, dir, want string, args ...string) {
+	t.Helper()
+	bin := filepath.Dir(os.Getenv("SWIFT_BIN_HOME"))
+	before, installed := pathSnapshot(t, dir), pathSnapshot(t, bin)
+	out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
+	if buildExitCode(t, err) != 2 || !strings.Contains(out, want) {
+		t.Errorf("%q: want exit 2 and %q, got %v: %s", args, want, err, out)
 	}
-	for _, args := range [][]string{{"gamma"}, {"alpha", "gamma"}, {"alpha", "alpha"}, {"alpha,beta"}, {"--"}} {
-		_, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
-		if buildExitCode(t, err) != 2 || installedSwift(t, "alpha") {
-			t.Fatal(args, err)
+	_, advice, _ := strings.Cut(out, "; use ")
+	for word := range strings.FieldsSeq(advice) {
+		if strings.Trim(word, ",.") == "--" {
+			t.Errorf("%q: obsolete delimiter in option advice: %s", args, out)
 		}
 	}
-	if strings.Contains(swiftTrace(t), "run-product") {
-		t.Fatal("ran a built product")
+	if strings.Count(out, "\n") != 1 || swiftTrace(t) != "" {
+		t.Errorf("%q: expected only a usage error, got %s %s", args, out, swiftTrace(t))
+	}
+	if before != pathSnapshot(t, dir) || installed != pathSnapshot(t, bin) {
+		t.Errorf("%q: changed the repository or installation", args)
+	}
+}
+
+func TestSwiftRejectProductArguments(t *testing.T) {
+	const full = "run ./build.sh without product names"
+	const markdown = "run ./build.sh --markdown without product names"
+	dir := fakeSwift(t, "bin")
+	t.Setenv("PRODUCTS", "fit update")
+	writeBuildFixture(t, filepath.Join(dir, "gavel/children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
+	child := filepath.Join(filepath.Dir(dir), "child")
+	writeBuildFixture(t, filepath.Join(child, "build.sh"), swiftMaster(t), 0o755)
+	gitCommitAll(t, child)
+	bin := os.Getenv("SWIFT_BIN_HOME")
+	writeBuildFixture(t, filepath.Join(bin, "fit"), []byte("previous"), 0o755)
+	for _, args := range [][]string{
+		{"update"}, {"fit"}, {"fit", "update"}, {"fit", "release message"}, {"update", "fit"},
+		{"-v", "update"}, {"update", "--verbose"},
+		{"unknown"}, {"fit", "unknown"}, {"fit", "fit"}, {""}, {"fit,update"},
+	} {
+		checkSwiftBuildRefusal(t, dir, full, args...)
+	}
+	checkSwiftBuildRefusal(t, dir, markdown, "-m", "fit")
+	checkSwiftBuildRefusal(t, dir, markdown, "--markdown", "update")
+	checkSwiftBuildRefusal(t, dir, markdown, "fit", "-m")
+	checkSwiftBuildRefusal(t, dir, "help flags must be used by themselves", "--help", "fit")
+	for _, args := range [][]string{{"--"}, {"--", "fit"}, {"--", "-name"}, {"--unknown"}} {
+		checkSwiftBuildRefusal(t, dir, "unsupported option", args...)
+	}
+}
+
+func TestSwiftBuildHelp(t *testing.T) {
+	dir := fakeSwift(t, "bin")
+	for _, flag := range []string{"-h", "-?", "--help"} {
+		out := swiftRun(t, dir, true, flag)
+		for _, text := range []string{"-v, --verbose", "-m, --markdown", "-h, -?, --help"} {
+			if !strings.Contains(out, text) {
+				t.Fatalf("%s missing %q: %s", flag, text, out)
+			}
+		}
+		if strings.Contains(out, "[product") || strings.Contains(out, "\n  -- ") || strings.Contains(out, "With products") {
+			t.Error(out)
+		}
+	}
+	guide := string(mustRead(t, canonPath("stacks/swift/gavel/build-release.md")))
+	if strings.Contains(guide, "./build.sh <product>") || strings.Contains(guide, "named products") {
+		t.Error("Swift guide still offers named builds")
+	}
+	master := string(swiftMaster(t))
+	for _, old := range []string{"_available_products", "_normalize_selection", "_swift_selected", "selected_count",
+		"requested_count", "--product", "scoped build", "named products", "selected Swift"} {
+		if strings.Contains(master, old) {
+			t.Errorf("Swift master retains %q", old)
+		}
 	}
 }
 
 func TestSwiftMarkdown(t *testing.T) {
-	dir := fakeSwift(t, "bin")
-	plan := filepath.Join(dir, "plan.md")
-	line := "- IE1: " + strings.Repeat("word ", 20) + "end"
-	writeBuildFixture(t, plan, []byte(planHead(1)+line+"\n"), 0o644)
-	swiftRun(t, dir, true, "--markdown")
-	appendFixtureLine(t, plan, line+"x")
-	if out := swiftRun(t, dir, false, "-m"); !strings.Contains(out, "111 characters") {
-		t.Fatal(out)
-	}
-	writeBuildFixture(t, plan, []byte(planHead(1)), 0o644)
-	swiftRun(t, dir, false, "-m", "sample")
-	appendFixtureLine(t, filepath.Join(dir, "Sources/sample/main.swift"), "// changed")
-	if out := swiftRun(t, dir, false, "-m"); !strings.Contains(out, "covers Markdown-only changes") {
-		t.Fatal(out)
-	}
-	if swiftTrace(t) != "" {
-		t.Fatal("Markdown mode ran swift", swiftTrace(t))
+	for _, flag := range []string{"-m", "--markdown"} {
+		t.Run(flag, func(t *testing.T) {
+			dir := fakeSwift(t, "bin")
+			// A full build would stop at the missing child.
+			writeBuildFixture(t, filepath.Join(dir, "gavel/children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
+			gitCommitAll(t, dir)
+			plan := filepath.Join(dir, "plan.md")
+			line := "- IE1: " + strings.Repeat("word ", 20) + "end"
+			writeBuildFixture(t, plan, []byte(planHead(1)+line+"\n"), 0o644)
+			swiftRun(t, dir, true, flag)
+			appendFixtureLine(t, plan, line+"x")
+			if out := swiftRun(t, dir, false, flag); !strings.Contains(out, "111 characters") {
+				t.Fatal(out)
+			}
+			writeBuildFixture(t, plan, []byte(planHead(1)), 0o644)
+			appendFixtureLine(t, filepath.Join(dir, "Sources/sample/main.swift"), "// changed")
+			if out := swiftRun(t, dir, false, flag); !strings.Contains(out, "covers Markdown-only changes") {
+				t.Fatal(out)
+			}
+			if swiftTrace(t) != "" {
+				t.Fatal("Markdown mode ran swift", swiftTrace(t))
+			}
+		})
 	}
 }
 
@@ -257,9 +330,7 @@ func TestSwiftNoPackage(t *testing.T) {
 	if !strings.Contains(out, "Skip Swift steps") || !strings.Contains(out, "./build.sh prep v0.1.1") {
 		t.Fatal(out)
 	}
-	if _, err := run(t, dir, "", "./build.sh", "sample"); buildExitCode(t, err) != 2 {
-		t.Fatal("named product without a package", err)
-	}
+	checkSwiftBuildRefusal(t, dir, "run ./build.sh without product names", "sample")
 	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(planHead(1)+"- IE1: "+strings.Repeat("word ", 20)+"endx\n"), 0o644)
 	swiftRun(t, dir, false)
 	if swiftTrace(t) != "" {
@@ -496,6 +567,9 @@ func TestSwiftRelease(t *testing.T) {
 	for _, kind := range []string{"lib", "bin"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := fakeSwift(t, kind)
+			if kind == "bin" {
+				t.Setenv("PRODUCTS", "sample second")
+			}
 			remote := filepath.Join(t.TempDir(), "origin.git")
 			gitFixture(t, dir, "init", "--bare", "-q", remote)
 			gitFixture(t, dir, "remote", "add", "origin", remote)
@@ -524,7 +598,8 @@ func TestSwiftRelease(t *testing.T) {
 			if kind == "bin" {
 				want += "bin-path\n"
 			}
-			if swiftPhases(t) != want || installedSwift(t, "sample") != (kind == "bin") || strings.Contains(trace, "run-product") {
+			if swiftPhases(t) != want || installedSwift(t, "sample") != (kind == "bin") ||
+				installedSwift(t, "second") != (kind == "bin") || strings.Contains(trace, "run-product") {
 				t.Fatal(trace)
 			}
 			swiftRun(t, dir, false, command[0], msg, "-y")
@@ -593,7 +668,9 @@ func TestSwiftChildren(t *testing.T) {
 		}
 	}
 	check("child ../child is missing")
-	swiftRun(t, dir, false)
+	if out := swiftRun(t, dir, false); !strings.Contains(out, "child ../child is missing") || swiftTrace(t) != "" {
+		t.Fatal(out, swiftTrace(t))
+	}
 	writeBuildFixture(t, filepath.Join(child, "build.sh"), []byte("wrong"), 0o755)
 	swiftRun(t, dir, false)
 	writeBuildFixture(t, filepath.Join(child, "build.sh"), swiftMaster(t), 0o755)

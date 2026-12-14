@@ -2,6 +2,13 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.25.0
+
+Removed:
+- Swift no longer builds selected products. That mode skipped child repositories.
+  Run `./build.sh` to build children and install all executable products.
+  The former `fit` command can no longer install products by accident.
+
 ## v0.24.0
 
 Changed:

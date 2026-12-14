@@ -15,16 +15,13 @@ _repo_root=''
 _install_root=''
 _install_probe=''
 _install_real=''
-# _sandboxed is 1 in a full or scoped build under the Codex sandbox marker.
 _sandboxed=0
 _swift_bin_path=''
 _swift_products=()
-_swift_selected=()
 _swift_stages=()
 _swift_stage_products=()
 _swift_installed=()
 _swift_product_count=0
-_swift_selected_count=0
 _swift_stage_count=0
 _swift_installed_count=0
 
@@ -490,53 +487,6 @@ _load_products() {
   done <"$output"
 }
 
-_available_products() {
-  local item out=''
-  if [ "$_swift_product_count" -gt 0 ]; then
-    for item in "${_swift_products[@]}"; do out="${out}${out:+ }$(_quote "$item")"; done
-  fi
-  [ -n "$out" ] && printf '%s' "$out" || printf '%s' '(none)'
-}
-
-_normalize_selection() {
-  _swift_selected=()
-  _swift_selected_count=0
-  [ "$#" -gt 0 ] || return 0
-  local requested=("$@") item candidate found seen=''
-  for item in "${requested[@]}"; do
-    case "
-$seen
-" in *"
-$item
-"*) _fail "duplicate product $(_quote "$item"); list each product once" || return 2 ;; esac
-    seen="${seen}${seen:+
-}$item"
-    found=0
-    if [ "$_swift_product_count" -gt 0 ]; then
-      for candidate in "${_swift_products[@]}"; do
-        [ "$candidate" = "$item" ] && { found=1; break; }
-      done
-    fi
-    [ "$found" -eq 1 ] || {
-      if [ "$_swift_product_count" -eq 0 ]; then
-        _fail "unknown product $(_quote "$item"); this library-only package supports only a full build"
-      else
-        _fail "unknown product $(_quote "$item"); available products: $(_available_products)"
-      fi
-      return 2
-    }
-  done
-  for candidate in "${_swift_products[@]}"; do
-    for item in "${requested[@]}"; do
-      if [ "$candidate" = "$item" ]; then
-        _swift_selected+=("$candidate")
-        _swift_selected_count=$((_swift_selected_count + 1))
-        break
-      fi
-    done
-  done
-}
-
 _resolve_bin_path() {
   local verbose="$1" output="$_swift_scratch/bin-path" forced=''
   forced=$(_force_resolved_args)
@@ -703,11 +653,7 @@ _install_products() {
 
 _build_pipeline() {
   local verbose="$1" install="$2"
-  shift 2
-  local forced='' product bin_path
-  local selected_count=$#
-  local selected=()
-  [ "$selected_count" -eq 0 ] || selected=("$@")
+  local forced=''
   forced=$(_force_resolved_args)
   if [ "$_sandboxed" -eq 1 ]; then
     # The sandbox blocks the user's clang module cache, so every later Swift
@@ -716,16 +662,6 @@ _build_pipeline() {
     _require_package || return 1
   fi
   _load_products || return 1
-  if [ "$selected_count" -gt 0 ]; then
-    _normalize_selection "${selected[@]}" || return $?
-  else
-    _normalize_selection || return $?
-  fi
-  if [ "$selected_count" -gt 0 ]; then
-    local display=''
-    for product in "${_swift_selected[@]}"; do display="${display}${display:+ }$(_quote "$product")"; done
-    printf '%s %s\n' "$(yel7 'selected products:')" "$(grn3 "$display")"
-  fi
   _bare_id_check || return 1
   _plan_check || return 1
   printf '\n'
@@ -740,54 +676,20 @@ _build_pipeline() {
   fi
   local verbose_arg=()
   [ "$verbose" -eq 1 ] && verbose_arg=(--verbose)
-  if [ "$_swift_selected_count" -eq 0 ]; then
-    printf '\n%s\n' "$(yel7 '==> Build Swift package')"
-    _run_swift 'debug build' swift build ${verbose_arg[@]+"${verbose_arg[@]}"} "${common[@]}" || return $?
-  else
-    printf '\n%s\n' "$(yel7 '==> Build selected Swift products')"
-    for product in "${_swift_selected[@]}"; do
-      _run_swift "debug build for $(_quote "$product")" \
-        swift build ${verbose_arg[@]+"${verbose_arg[@]}"} --product "$product" "${common[@]}" || return $?
-    done
-  fi
+  printf '\n%s\n' "$(yel7 '==> Build Swift package')"
+  _run_swift 'debug build' swift build ${verbose_arg[@]+"${verbose_arg[@]}"} "${common[@]}" || return $?
   printf '\n%s\n' "$(yel7 '==> Run Swift tests')"
   _run_swift 'tests' swift test ${verbose_arg[@]+"${verbose_arg[@]}"} "${common[@]}" || return $?
-  if [ "$_swift_selected_count" -eq 0 ]; then
-    printf '\n%s\n' "$(yel7 '==> Build Swift release artifacts')"
-    _run_swift 'release build' swift build ${verbose_arg[@]+"${verbose_arg[@]}"} -c release "${common[@]}" \
-      ${release_extra[@]+"${release_extra[@]}"} || return $?
-  else
-    printf '\n%s\n' "$(yel7 '==> Build selected Swift release artifacts')"
-    for product in "${_swift_selected[@]}"; do
-      _run_swift "release build for $(_quote "$product")" \
-        swift build ${verbose_arg[@]+"${verbose_arg[@]}"} -c release --product "$product" "${common[@]}" \
-        ${release_extra[@]+"${release_extra[@]}"} || return $?
-    done
-  fi
-  if [ "$install" -ne 1 ]; then
+  printf '\n%s\n' "$(yel7 '==> Build Swift release artifacts')"
+  _run_swift 'release build' swift build ${verbose_arg[@]+"${verbose_arg[@]}"} -c release "${common[@]}" \
+    ${release_extra[@]+"${release_extra[@]}"} || return $?
+  if [ "$install" -ne 1 ] || [ "$_swift_product_count" -eq 0 ]; then
     _emit_prep_hint
     return 0
   fi
-  local install_products=()
-  local install_count=0
-  if [ "$_swift_selected_count" -gt 0 ]; then
-    install_products=("${_swift_selected[@]}")
-    install_count=$_swift_selected_count
-  else
-    if [ "$_swift_product_count" -gt 0 ]; then
-      install_products=("${_swift_products[@]}")
-      install_count=$_swift_product_count
-    fi
-  fi
-  [ "$install_count" -gt 0 ] || { _emit_prep_hint; return 0; }
   _resolve_bin_path "$verbose" || return 1
-  bin_path="$_swift_bin_path"
-  if [ "$_swift_selected_count" -eq 0 ]; then
-    printf '\n%s\n' "$(yel7 '==> Install Swift executables')"
-  else
-    printf '\n%s\n' "$(yel7 '==> Install selected Swift executables')"
-  fi
-  _install_products "$bin_path" "${install_products[@]}" || return $?
+  printf '\n%s\n' "$(yel7 '==> Install Swift executables')"
+  _install_products "$_swift_bin_path" "${_swift_products[@]}" || return $?
   _sandbox_closing
   _emit_prep_hint
 }
@@ -839,13 +741,11 @@ _run_isolated() {
 }
 
 build_usage() {
-  printf '%s %s\n' "$(bold "$(whi5 'Usage:')")" 'build [product ...] [-v|--verbose] [-m|--markdown]'
+  printf '%s %s\n' "$(bold "$(whi5 'Usage:')")" 'build [-v|--verbose] [-m|--markdown]'
   _emit_usage_line '-v, --verbose' 'show verbose SwiftPM output'
   _emit_usage_line '-m, --markdown' 'run only the Markdown checks for a Markdown-only change'
   _emit_usage_line '-h, -?, --help' 'show this help'
-  _emit_usage_line '--' 'treat every following argument as a product name'
-  printf '\n%s\n' 'With no products, validate the full package and install every executable product.
-With products, keep formatting and tests package-wide, build and install only those products.'
+  printf '\n%s\n' 'Validate the full package and install every executable product.'
 }
 
 # _markdown_change_set lists every path that differs from HEAD, plus every
@@ -880,11 +780,8 @@ $changes
 EOF_CHANGES
 }
 
-# markdown_run TARGETS... runs only the Markdown checks for a Markdown-only
-# change set; it is never Package evidence.
+# markdown_run checks a Markdown-only change. It never counts as release evidence.
 markdown_run() {
-  [ "$#" -eq 0 ] ||
-    { printf 'build: --markdown checks the whole repository; run it without target names\n' >&2; return 2; }
   _markdown_only_check || return 1
   printf '\n%s\n\n' "$(yel7 '==> Markdown checks only; run ./build.sh before Package')"
   _bare_id_check || return 1
@@ -897,49 +794,30 @@ build_main() {
   if [ "$#" -eq 1 ]; then
     case "$1" in -h | -\? | --help) build_usage; return 0 ;; esac
   fi
-  local verbose=0 markdown=0 end_options=0 saw_delimiter=0 arg
-  local requested=()
-  local requested_count=0
-  while [ "$#" -gt 0 ]; do
-    arg="$1"
-    shift
-    if [ "$end_options" -eq 1 ]; then
-      requested+=("$arg")
-      requested_count=$((requested_count + 1))
-      continue
-    fi
+  local verbose=0 markdown=0 has_names=0 arg
+  for arg in "$@"; do
     case "$arg" in
     -v | --verbose) verbose=1 ;;
     -m | --markdown) markdown=1 ;;
     -h | -\? | --help) _fail 'help flags must be used by themselves' || return 2 ;;
-    --) end_options=1; saw_delimiter=1 ;;
-    -*) _fail "unsupported option $(_quote "$arg"); use -v, --verbose, -m, --markdown, --, or --help" || return 2 ;;
-    '') _fail 'malformed empty product; use a declared executable-product name' || return 2 ;;
-    *','*) _fail "malformed product $(_quote "$arg"); use space-separated product names" || return 2 ;;
-    *) requested+=("$arg"); requested_count=$((requested_count + 1)) ;;
+    -*) _fail "unsupported option $(_quote "$arg"); use -v, --verbose, -m, --markdown, or --help" || return 2 ;;
+    *) has_names=1 ;;
     esac
   done
-  if [ "$saw_delimiter" -eq 1 ] && [ "$end_options" -eq 1 ] && [ "$requested_count" -eq 0 ]; then
-    _fail 'end-of-options delimiter requires at least one following product name' || return 2
-  fi
-  local item
-  if [ "$requested_count" -gt 0 ]; then
-    for item in "${requested[@]}"; do
-      [ -n "$item" ] || { _fail 'malformed empty product; use a declared executable-product name' || return 2; }
-      case "$item" in *','*) _fail "malformed product $(_quote "$item"); use space-separated product names" || return 2 ;; esac
-    done
+  if [ "$has_names" -eq 1 ]; then
+    if [ "$markdown" -eq 1 ]; then
+      _failure 'build: run ./build.sh --markdown without product names'
+    else
+      _failure 'build: run ./build.sh without product names'
+    fi
+    return 2
   fi
   if [ "$markdown" -eq 1 ]; then
-    markdown_run ${requested[@]+"${requested[@]}"} || return $?
+    markdown_run || return $?
     return 0
   fi
-  # A build of named products skips the child repositories.
-  if [ "$requested_count" -eq 0 ]; then
-    _build_children build.sh || return 1
-  fi
+  _build_children build.sh || return 1
   if _no_package; then
-    [ "$requested_count" -eq 0 ] ||
-      { _fail 'build: no Swift package exists yet; run build without product names' || return 2; }
     _no_package_notice
     _bare_id_check || return 1
     _plan_check || return 1
@@ -955,12 +833,7 @@ build_main() {
   else
     _require_package || return 1
   fi
-  local install="${GAVEL_SWIFT_INSTALL:-1}"
-  if [ "$requested_count" -gt 0 ]; then
-    _run_isolated _build_pipeline "$verbose" "$install" "${requested[@]}"
-  else
-    _run_isolated _build_pipeline "$verbose" "$install"
-  fi
+  _run_isolated _build_pipeline "$verbose" "${GAVEL_SWIFT_INSTALL:-1}"
 }
 
 _is_strict_stable_semver() { # $1=version -> success when MAJOR.MINOR.PATCH

@@ -7,8 +7,6 @@
 - Require formatting, static checks, automated tests, and behavior-aligned docs to pass.
 - Run `./build.sh --markdown` (`-m`) when only Markdown files changed since the last commit. It runs only the
   Markdown checks, refuses any other changed file, and never counts as release evidence.
-- Run `./build.sh <product>` to build and install only the named products; it skips the child repositories
-  and never counts as release evidence.
 
 ## Pre-Release Checklist
 

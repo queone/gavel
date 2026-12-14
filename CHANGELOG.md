@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.25.0 | Remove Swift product selection and defer the branch trial (AC22) |
 | 0.24.0 | Fix clean-tag prep and plan script sharing and index checks (AC21) |
 | 0.23.0 | Retire trial/ and keep all 64 jobs in arch.md (AC20) |
 | 0.22.0 | Remove ./build.sh fit from Rust, Swift and DOC (AC19) |

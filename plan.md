@@ -21,11 +21,16 @@ Highest IE number used: 16
   change forces with one right answer. Today the contract says to stop and ask first. Judge the rule
   in a Plain session.
 
+- IE13: Explore git branches for `gavel` work. Try one branch per direct batch, and test whether a pull
+  request or issue can carry an AC's scope, decisions and test results in place of the AC file. Check
+  whether that retires release-batch rules or adds branch, merge and cleanup rules plus Director git
+  commands. Run it as a standalone trial on one direct batch, and measure Director turns, rework, and
+  added rules and commands (moved from Govna's plan, the Director, 2026-12-14).
+
 ### Open
 
-- IE15: Resolve the five remaining trial audit findings and both [earlier risks](history.md#v0210).
+- IE15: Resolve the four remaining trial audit findings and both [earlier risks](history.md#v0210).
   - **Confirmed defects**
-    - Swift still builds selected products and skips children despite the agreed cut.
     - Go promises a second version check after installation that it no longer runs.
     - The DOC tag preview omits the actual command's `--cleanup=verbatim` flag.
     - Git can skip untracked Markdown in unreadable directories and still exit successfully.
@@ -53,9 +58,3 @@ Highest IE number used: 16
   - Each code stack builds, tests, checks and installs its own utilities. DOC skips those steps.
     Keep track of stack differences in Markdown checks, test naming and prep work such as version bumps.
     The fence scan was removed.
-
-- IE13: Explore git branches for `gavel` work. Try one branch per direct batch, and test whether a pull
-  request or issue can carry an AC's scope, decisions and test results in place of the AC file. Check
-  whether that retires release-batch rules or adds branch, merge and cleanup rules plus Director git
-  commands. Run it as a standalone trial on one direct batch, and measure Director turns, rework, and
-  added rules and commands (moved from Govna's plan, the Director, 2026-12-14).
