@@ -118,7 +118,7 @@ func TestInstallAndUpgrade(t *testing.T) {
 		put(t, dir, "obsolete.txt", "keep")
 		target := map[string]string{"README.md": "my starter", "obsolete.txt": "keep"}
 		for _, name := range append([]string{script}, shared...) {
-			data, err := render(old, source(stack, name), "v0.12.0")
+			data, err := render(old, layout(formerFolder).path(source(stack, name)), "v0.12.0")
 			must(t, err)
 			extra := ""
 			if name == contract || name == shared[1] || name == shared[2] {
@@ -127,6 +127,7 @@ func TestInstallAndUpgrade(t *testing.T) {
 			target[name] = get(t, dir, name) + extra
 			put(t, dir, name, data+extra)
 		}
+		must(t, os.Rename(filepath.Join(dir, currentFolder), filepath.Join(dir, formerFolder)))
 		must(t, os.Chmod(filepath.Join(dir, script), 0644))
 		baseline(t, dir)
 		invoke(t, 1, "drift", dir)
@@ -144,38 +145,40 @@ func TestInstallAndUpgrade(t *testing.T) {
 }
 
 func TestMixedReleases(t *testing.T) {
-	dir := fresh(t, t.TempDir(), "go")
+	dir := repo(t, t.TempDir())
+	old := layout(formerFolder)
+	put(t, dir, "go.mod", "module example.org/project\n")
 	early, late := tagFiles(t, "v0.1.0"), tagFiles(t, "v0.13.0")
 	for _, name := range append([]string{script}, shared...) {
 		from := late
 		if name == contract {
 			from = early
 		}
-		b, err := fs.ReadFile(from, source("go", name))
+		b, err := fs.ReadFile(from, old.path(source("go", name)))
 		must(t, err)
-		put(t, dir, name, string(b))
+		put(t, dir, old.path(name), string(b))
 	}
 	// Confirm the mix cannot pass a single-release lookup.
 	for tag, files := range releases() {
 		matches := true
 		for _, name := range append([]string{script}, shared...) {
-			prefix, _, err := split(name, get(t, dir, name))
+			prefix, _, err := split(name, get(t, dir, old.path(name)))
 			must(t, err)
-			matches = matches && files[source("go", name)] == hash(prefix)
+			matches = matches && files[old.path(source("go", name))] == hash(prefix)
 		}
 		if matches {
 			t.Fatal("fixture matches", tag)
 		}
 	}
-	saved := get(t, dir, shared[3])
-	put(t, dir, shared[3], saved+"?")
-	if out := invoke(t, 1, "drift", dir); !strings.Contains(out, shared[3]) {
+	saved := get(t, dir, old.path(shared[3]))
+	put(t, dir, old.path(shared[3]), saved+"?")
+	if out := invoke(t, 1, "drift", dir); !strings.Contains(out, old.path(shared[3])) {
 		t.Fatal(out)
 	}
 	before := snapshot(t, dir)
 	invoke(t, 2, "update", dir)
 	unchanged(t, dir, before)
-	put(t, dir, shared[3], saved)
+	put(t, dir, old.path(shared[3]), saved)
 	baseline(t, dir)
 	invoke(t, 0, "update", dir)
 	invoke(t, 0, "drift", dir)
@@ -221,15 +224,18 @@ func TestPreflight(t *testing.T) {
 func TestChildren(t *testing.T) {
 	root := t.TempDir()
 	parent := fresh(t, filepath.Join(root, "parent"), "go")
-	put(t, parent, registry, "govna-children-v1\n../a\n../b\n")
+	prior := layout(formerFolder)
+	must(t, os.Rename(filepath.Join(parent, currentFolder), filepath.Join(parent, formerFolder)))
+	put(t, parent, prior.path(registry), "govna-children-v1\n../a\n../b\n")
 	old := tagFiles(t, "v0.13.0")
 	// Recreate the unmarked parent and child copies from the same tag.
 	for _, name := range append([]string{guide, script}, shared...) {
-		b, err := fs.ReadFile(old, source("go", name))
+		b, err := fs.ReadFile(old, prior.path(source("go", name)))
 		must(t, err)
-		put(t, parent, name, string(b))
+		put(t, parent, prior.path(name), string(b))
 	}
 	put(t, root, "other/AGENTS.md", "unlisted")
+	originalList := get(t, parent, prior.path(registry))
 	for _, name := range []string{"a", "b"} {
 		before := snapshot(t, root)
 		invoke(t, 2, "update", parent)
@@ -241,7 +247,7 @@ func TestChildren(t *testing.T) {
 			put(t, dir, filepath.Base(file), string(b))
 		}
 	}
-	for _, name := range []string{"b/AGENTS.md", "parent/" + guide} {
+	for _, name := range []string{"b/AGENTS.md", "parent/" + prior.path(guide)} {
 		data := get(t, root, name)
 		put(t, root, name, data+"!")
 		before := snapshot(t, root)
@@ -255,12 +261,20 @@ func TestChildren(t *testing.T) {
 	baseline(t, parent, filepath.Join(root, "a"), filepath.Join(root, "b"))
 	invoke(t, 0, "update", parent)
 	invoke(t, 0, "drift", parent)
+	if get(t, parent, registry) != "gavel"+originalList[len(formerFolder):] || get(t, parent, guide) != get(t, "../../canon", guide) {
+		t.Fatal("guide or list changed")
+	}
+	for _, dir := range []string{"a", "b"} {
+		if get(t, root, dir+"/AGENTS.md") != get(t, "../../canon", child) || get(t, root, dir+"/build.sh") != get(t, parent, script) {
+			t.Fatal(dir)
+		}
+	}
 	if get(t, root, "other/AGENTS.md") != "unlisted" {
 		t.Fatal("changed sibling")
 	}
 	for _, entry := range []string{"../b\n../a", "../a\n../a", ".", "x/../a", "/tmp", "..", "a//b", "a\\b", "a/"} {
-		put(t, parent, registry, fmt.Sprintf("govna-children-v1\n%s\n", entry))
-		if _, err := children(parent); err == nil {
+		put(t, parent, registry, fmt.Sprintf("gavel-children-v1\n%s\n", entry))
+		if _, err := (&projectCheck{folder: currentFolder}).children(parent); err == nil {
 			t.Fatal(entry)
 		}
 	}

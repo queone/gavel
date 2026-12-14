@@ -133,37 +133,6 @@ func TestVersions(t *testing.T) {
 	}
 }
 
-func TestGovnaMove(t *testing.T) {
-	for _, stack := range []string{"go", "rust"} {
-		dir := fresh(t, t.TempDir(), stack)
-		for _, name := range append([]string{script}, shared...) {
-			put(t, dir, name, "Govna-only file")
-		}
-		put(t, dir, "govna/canon-baseline.txt", "obsolete")
-		put(t, dir, contract, "Govna-only agreement\n## Project Rules\nkeep local")
-		put(t, dir, "other", "keep")
-		before := snapshot(t, dir)
-		invoke(t, 2, "update", dir)
-		unchanged(t, dir, before)
-		// Follow the manual move from the shipping masters, including local sections.
-		for _, name := range append([]string{script}, shared...) {
-			data := get(t, "../../canon", source(stack, name))
-			if name == contract {
-				data = strings.Replace(data, "vX.Y.Z", current(t), 1) + "\nkeep local"
-			}
-			if name == shared[1] || name == shared[2] {
-				data += "\nkeep practices"
-			}
-			put(t, dir, name, data)
-		}
-		must(t, os.Remove(filepath.Join(dir, "govna/canon-baseline.txt")))
-		before = snapshot(t, dir)
-		invoke(t, 0, "update", dir)
-		invoke(t, 0, "drift", dir)
-		unchanged(t, dir, before)
-	}
-}
-
 func TestInitScope(t *testing.T) {
 	root := t.TempDir()
 	v := current(t)
@@ -179,7 +148,7 @@ func TestInitScope(t *testing.T) {
 	unchanged(t, root, before)
 	parent := repo(t, filepath.Join(root, "project"))
 	sibling := repo(t, filepath.Join(root, "lib"))
-	put(t, parent, registry, "govna-children-v1\n../lib\n")
+	put(t, parent, registry, "gavel-children-v1\n../lib\n")
 	put(t, parent, "src/readme", "local")
 	before = snapshot(t, root)
 	call(filepath.Join(parent, "src"), 2)
@@ -187,7 +156,7 @@ func TestInitScope(t *testing.T) {
 	before = snapshot(t, sibling)
 	call(parent, 0)
 	unchanged(t, sibling, before)
-	if get(t, parent, "src/readme") != "local" || get(t, parent, registry) != "govna-children-v1\n../lib\n" {
+	if get(t, parent, "src/readme") != "local" || get(t, parent, registry) != "gavel-children-v1\n../lib\n" {
 		t.Fatal("changed unrelated file")
 	}
 }
@@ -200,31 +169,31 @@ func TestBadTargets(t *testing.T) {
 	put(t, dir, "Cargo.toml", "")
 	put(t, dir, "go.mod", "")
 	invoke(t, 0, "drift", dir)
-	for _, bad := range []string{"invalid\n", "govna-children-v1\nentry"} {
+	for _, bad := range []string{"invalid\n", "gavel-children-v1\nentry"} {
 		put(t, dir, registry, bad)
-		if _, err := children(dir); err == nil {
+		if _, err := (&projectCheck{folder: currentFolder}).children(dir); err == nil {
 			t.Fatal(bad)
 		}
 	}
-	put(t, dir, registry, "govna-children-v1\nlib\n")
+	put(t, dir, registry, "gavel-children-v1\nlib\n")
 	lib := fresh(t, filepath.Join(dir, "lib"), "go")
 	if out := invoke(t, 2, "drift", dir, lib); !strings.Contains(out, "conflicting roles") {
 		t.Fatal(out)
 	}
 	invalid := t.TempDir()
-	put(t, invalid, "govna", "unexpected")
+	put(t, invalid, "gavel", "unexpected")
 	invoke(t, 2, "drift", invalid)
 	for _, c := range []change{
-		{filepath.Join(invalid, "govna", "file"), "", 0644, false},
-		{filepath.Join(invalid, "govna", "file"), "", 0644, true},
-		{filepath.Join(invalid, "govna"), "replace", 0644, true},
+		{filepath.Join(invalid, "gavel", "file"), "", 0644, false},
+		{filepath.Join(invalid, "gavel", "file"), "", 0644, true},
+		{filepath.Join(invalid, "gavel"), "replace", 0644, true},
 		{lib, "replace", 0644, false},
 	} {
 		if err := c.apply(); err == nil {
 			t.Fatal(c.path)
 		}
 	}
-	if get(t, invalid, "govna") != "unexpected" {
+	if get(t, invalid, "gavel") != "unexpected" {
 		t.Fatal("overwritten")
 	}
 }
@@ -261,7 +230,7 @@ func TestListAndPermissions(t *testing.T) {
 	if os.Geteuid() == 0 {
 		return
 	}
-	for _, path := range []string{list, filepath.Join(dir, contract), filepath.Join(dir, "govna")} {
+	for _, path := range []string{list, filepath.Join(dir, contract), filepath.Join(dir, "gavel")} {
 		info, err := os.Stat(path)
 		must(t, err)
 		must(t, os.Chmod(path, 0))

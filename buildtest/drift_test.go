@@ -49,7 +49,7 @@ func TestGavelInstall(t *testing.T) {
 	}
 	writeBuildFixture(t, filepath.Join(dir, "CHANGELOG.md"), []byte(emptyChangelog+"| 0.0.1 | earlier |\n"), 0644)
 	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(goPrepPlanHead+"- IE3: Keep this idea.\n"), 0644)
-	writeBuildFixture(t, filepath.Join(dir, "govna/ac29-fixture.md"), []byte("fixture\n"), 0644)
+	writeBuildFixture(t, filepath.Join(dir, "gavel/ac29-fixture.md"), []byte("fixture\n"), 0644)
 	gitCommitAll(t, dir)
 	if out, err := run(t, dir, "", "./build.sh", "prep", version, "AC29 install fixture"); err != nil {
 		t.Fatalf("prep: %v: %s", err, out)
@@ -62,7 +62,7 @@ func TestGavelInstall(t *testing.T) {
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	for name := range strings.SplitSeq(string(gitFixtureOutput(t, dir, "ls-files", "-z")), "\x00") {
-		if name == "" || strings.HasPrefix(name, "govna/") {
+		if name == "" || strings.HasPrefix(name, "gavel/") {
 			continue
 		}
 		f, err := z.Create(module + "@" + version + "/" + name)
@@ -109,7 +109,7 @@ func TestGavelInstall(t *testing.T) {
 		t.Fatal("stale help")
 	}
 	gavelCommand(t, dst, exe, 2, "init", "go")
-	altered := filepath.Join(dir, "canon/govna/ac-template.md")
+	altered := filepath.Join(dir, "canon/gavel/ac-template.md")
 	appendFixtureLine(t, altered, "unreleased")
 	changed := filepath.Join(bin, "changed")
 	gavelCommand(t, dir, "go", 0, "build", "-o", changed, "./cmd/gavel")
@@ -123,7 +123,20 @@ func TestGavelInstall(t *testing.T) {
 	gavelCommand(t, dst, exe, 0, "drift")
 	gavelCommand(t, dst, exe, 0, "update")
 	gavelCommand(t, dst, exe, 2, "init", "go")
-	gavelCommand(t, filepath.Join(dst, "govna"), exe, 2, "init", "go")
+	rust := t.TempDir()
+	gitFixture(t, rust, "init", "-q")
+	gavelCommand(t, rust, exe, 0, "init", "rust")
+	gavelCommand(t, rust, exe, 0, "drift")
+	gavelCommand(t, rust, exe, 0, "update")
+	for stack, project := range map[string]string{"go": dst, "rust": rust} {
+		if _, err := os.Lstat(filepath.Join(project, "govna")); !os.IsNotExist(err) {
+			t.Fatal(stack, "legacy folder")
+		}
+		if !bytes.Equal(mustRead(t, filepath.Join(project, ".gitignore")), mustRead(t, canonPath("stacks/"+stack+"/.gitignore"))) {
+			t.Fatal(stack, "starter")
+		}
+	}
+	gavelCommand(t, filepath.Join(dst, "gavel"), exe, 2, "init", "go")
 }
 
 func TestDriftScriptRetired(t *testing.T) {
@@ -131,7 +144,7 @@ func TestDriftScriptRetired(t *testing.T) {
 	if _, err := os.Stat("../" + legacy); !os.IsNotExist(err) {
 		t.Fatal(legacy)
 	}
-	for _, name := range []string{"README.md", "arch.md", "plan.md", "AGENTS.md", "buildtest/harness_test.go", "canon/AGENTS.md", "canon/govna/children.md"} {
+	for _, name := range []string{"README.md", "arch.md", "plan.md", "AGENTS.md", "buildtest/harness_test.go", "canon/AGENTS.md", "canon/gavel/children.md"} {
 		if bytes.Contains(mustRead(t, "../"+name), []byte(legacy)) {
 			t.Fatal(name)
 		}

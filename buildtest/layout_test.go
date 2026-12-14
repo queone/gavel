@@ -1,0 +1,178 @@
+package buildtest
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/queone/gavel/internal/gavel"
+)
+
+func shippingVersion(t *testing.T) string {
+	t.Helper()
+	return string(regexp.MustCompile("v[0-9]+[.][0-9]+[.][0-9]+").Find(mustRead(t, "../AGENTS.md")))
+}
+
+func checkProject(t *testing.T, dir string, cmd string, want int) {
+	t.Helper()
+	var output bytes.Buffer
+	got := gavel.Run(shippingVersion(t), []string{cmd, dir}, &output, &output)
+	if got != want {
+		t.Fatalf("%s: got %d, want %d: %s", cmd, got, want, output.String())
+	}
+}
+
+// Follow the README file map by hand. Do not use init to construct the expected result.
+func installGuides(t *testing.T, dir, stack string) {
+	t.Helper()
+	data := bytes.Replace(mustRead(t, canonPath("AGENTS.md")), []byte("vX.Y.Z"), []byte(shippingVersion(t)), 1)
+	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), append(data, []byte("\nkeep local\n")...), 0644)
+	for _, name := range []string{"ac-template.md", "development-guidelines.md", "build-release.md"} {
+		src := "gavel/" + name
+		if stack == "rust" && name != "ac-template.md" {
+			src = "stacks/rust/" + src
+		}
+		content := mustRead(t, canonPath(src))
+		if name != "ac-template.md" {
+			content = append(content, []byte("\nkeep practices\n")...)
+		}
+		writeBuildFixture(t, filepath.Join(dir, "gavel", name), content, 0644)
+	}
+	writeBuildFixture(t, filepath.Join(dir, "build.sh"), mustRead(t, canonPath("stacks/"+stack+"/build.sh")), 0755)
+}
+
+func TestGovnaMove(t *testing.T) {
+	for _, stack := range []string{"go", "rust"} {
+		t.Run(stack, func(t *testing.T) {
+			var dir string
+			var build func()
+			if stack == "go" {
+				f := newGoBuildFixture(t)
+				dir = f.dir
+				gitCommitAll(t, dir)
+				build = func() {
+					if out, err := f.build(t, nil); err != nil {
+						t.Fatalf("%v: %s", err, out)
+					}
+					f.assertNoArtifacts(t)
+				}
+			} else {
+				dir = fakeRust(t, "lib")
+				build = func() { rustRun(t, dir, true) }
+			}
+			child := filepath.Join(filepath.Dir(dir), "child")
+			write := func(path, text string) { writeBuildFixture(t, filepath.Join(dir, path), []byte(text), 0644) }
+			write("AGENTS.md", "Govna-only agreement\n## Project Rules\nkeep local\n")
+			write("govna/development-guidelines.md", "old\n## Project Practices\nkeep practices\n")
+			write("govna/ac2-plan.md", "# AC2 Keep me\n")
+			write("govna/canon-baseline.txt", "obsolete")
+			write("govna/children.txt", "govna-children-v1\n../child\n")
+			write("README.md", "local starter")
+			write("plan.md", planHead(1)+"- IE1: → govna/ac2-plan.md\n")
+			gitCommitAll(t, dir)
+			before := gitState(t, dir)
+			checkProject(t, dir, "update", 2)
+			if gitState(t, dir) != before {
+				t.Fatal("changed Govna project")
+			}
+			if err := os.Rename(filepath.Join(dir, "govna"), filepath.Join(dir, "gavel")); err != nil {
+				t.Fatal(err)
+			}
+			installGuides(t, dir, stack)
+			if err := os.Remove(filepath.Join(dir, "gavel/canon-baseline.txt")); err != nil {
+				t.Fatal(err)
+			}
+			write("gavel/children.txt", "gavel-children-v1\n../child\n")
+			write("plan.md", planHead(1)+"- IE1: → gavel/ac2-plan.md\n")
+			writeBuildFixture(t, filepath.Join(dir, "gavel/children.md"), mustRead(t, canonPath("gavel/children.md")), 0644)
+			writeBuildFixture(t, filepath.Join(child, "build.sh"), mustRead(t, filepath.Join(dir, "build.sh")), 0755)
+			writeBuildFixture(t, filepath.Join(child, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0644)
+			gitCommitAll(t, child)
+			build()
+			for _, path := range []string{"govna", "gavel/canon-baseline.txt"} {
+				if _, err := os.Lstat(filepath.Join(dir, path)); !os.IsNotExist(err) {
+					t.Fatal(path)
+				}
+			}
+			for path, want := range map[string]string{"AGENTS.md": "keep local", "gavel/development-guidelines.md": "keep practices", "gavel/ac2-plan.md": "Keep me", "README.md": "local starter"} {
+				if !bytes.Contains(mustRead(t, filepath.Join(dir, path)), []byte(want)) {
+					t.Fatal(path)
+				}
+			}
+			before = gitState(t, dir)
+			checkProject(t, dir, "drift", 0)
+			checkProject(t, dir, "update", 0)
+			if gitState(t, dir) != before {
+				t.Fatal("expected no update")
+			}
+		})
+	}
+}
+
+func TestFormerChild(t *testing.T) {
+	root := t.TempDir()
+	parent := filepath.Join(root, "parent")
+	dir := filepath.Join(root, "child")
+	installGuides(t, parent, "go")
+	list := filepath.Join(parent, "gavel/children.txt")
+	guide := filepath.Join(parent, "gavel/children.md")
+	writeBuildFixture(t, list, []byte("gavel-children-v1\n../child\n"), 0644)
+	writeBuildFixture(t, guide, mustRead(t, canonPath("gavel/children.md")), 0644)
+	gitCommitAll(t, parent)
+	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0644)
+	writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0755)
+	writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte("existing starter"), 0644)
+	gitCommitAll(t, dir)
+	checkProject(t, parent, "drift", 0)
+	for _, name := range []string{list, guide} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notice := mustRead(t, canonPath("orphan/AGENTS.md"))
+	if !bytes.Contains(notice, []byte("#former-children")) || !bytes.Contains(mustRead(t, "../README.md"), []byte("## Former children\n")) {
+		t.Fatal("missing adoption instructions")
+	}
+	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), notice, 0644)
+	checkProject(t, parent, "drift", 0)
+	checkProject(t, parent, "update", 0)
+	checkProject(t, dir, "drift", 1)
+	checkProject(t, dir, "update", 2)
+	if !bytes.Equal(mustRead(t, filepath.Join(dir, "AGENTS.md")), notice) {
+		t.Fatal("overwrote former child notice")
+	}
+	installGuides(t, dir, "go")
+	checkProject(t, dir, "drift", 0)
+	checkProject(t, dir, "update", 0)
+	if string(mustRead(t, filepath.Join(dir, "README.md"))) != "existing starter" {
+		t.Fatal("replaced starter")
+	}
+}
+
+func TestScriptNames(t *testing.T) {
+	for _, master := range [][]byte{masterScript(t), rustMaster(t)} {
+		dir := t.TempDir()
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0755)
+		gitCommitAll(t, dir)
+		for _, key := range []string{"GOVNA_FORCE_TTY", "GAVEL_FORCE_TTY"} {
+			cmd := exec.Command(bash5, "./build.sh", "--markdown")
+			cmd.Dir = dir
+			cmd.Env = append(environWithout("NO_COLOR", "TERM", "GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"), "TERM=xterm-256color", key+"=1")
+			out, err := cmd.CombinedOutput()
+			if err != nil || bytes.Contains(out, []byte("\033[")) != (key == "GAVEL_FORCE_TTY") {
+				t.Fatalf("%s %v %q", key, err, out)
+			}
+		}
+	}
+	dir := fakeRust(t, "lib")
+	t.Setenv("GOVNA_PREP_CARGO_TARGET_DIR", "invalid")
+	rustRun(t, dir, true)
+	t.Setenv("GAVEL_PREP_CARGO_TARGET_DIR", "invalid")
+	if out := rustRun(t, dir, false); !strings.Contains(out, "shared Cargo target must be an absolute path") {
+		t.Fatal(out)
+	}
+}

@@ -52,7 +52,7 @@ func TestPrepIsBookkeepingOnly(t *testing.T) {
 	if changelog := string(mustRead(t, filepath.Join(dir, "CHANGELOG.md"))); !strings.Contains(changelog, "| Unreleased | |\n| 1.2.3 | "+message+" |\n") {
 		t.Fatalf("prepared changelog=%s", changelog)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "govna/ac29-fixture.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "gavel/ac29-fixture.md")); !os.IsNotExist(err) {
 		t.Fatalf("released AC remains: %v", err)
 	}
 	if !bytes.Equal(gitFixtureOutput(t, dir, "rev-parse", "HEAD"), head) || len(gitFixtureOutput(t, dir, "tag", "--list")) != 0 {
@@ -104,7 +104,7 @@ func TestPrepReleasesDirectChanges(t *testing.T) {
 	if changelog := string(mustRead(t, filepath.Join(dir, "CHANGELOG.md"))); !strings.Contains(changelog, "| Unreleased | |\n| 1.2.3 | "+message+" |\n") {
 		t.Fatalf("prepared changelog=%s", changelog)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "govna/ac29-fixture.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "gavel/ac29-fixture.md")); err != nil {
 		t.Fatalf("prep touched an unreferenced AC file: %v", err)
 	}
 }
@@ -114,15 +114,15 @@ func TestPrepSelectsCompositeACReferences(t *testing.T) {
 	dir := t.TempDir()
 	writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
 	for _, name := range []string{"ac70-first.md", "ac71-second.md", "ac72-unrelated.md"} {
-		writeBuildFixture(t, filepath.Join(dir, "govna", name), []byte("fixture\n"), 0o644)
+		writeBuildFixture(t, filepath.Join(dir, "gavel", name), []byte("fixture\n"), 0o644)
 	}
 	for _, tc := range []struct{ message, want string }{
-		{"AC71+AC70+AC71 delivered result", "refs:\n70\n71\nfiles:\ngovna/ac70-first.md\ngovna/ac71-second.md\n"},
+		{"AC71+AC70+AC71 delivered result", "refs:\n70\n71\nfiles:\ngavel/ac70-first.md\ngavel/ac71-second.md\n"},
 		{"fix help typo", "refs:\n\nfiles:\n"},
 		// An AC number glued to a letter, digit, or underscore is part of a word.
-		{"Fix MAC12 decoding, AC70", "refs:\n70\nfiles:\ngovna/ac70-first.md\n"},
+		{"Fix MAC12 decoding, AC70", "refs:\n70\nfiles:\ngavel/ac70-first.md\n"},
 		{"Rename AC70x and AC71_old", "refs:\n\nfiles:\n"},
-		{"Fix the café menu →AC70", "refs:\n70\nfiles:\ngovna/ac70-first.md\n"},
+		{"Fix the café menu →AC70", "refs:\n70\nfiles:\ngavel/ac70-first.md\n"},
 	} {
 		// A UTF-8 locale, as in a user's shell, makes byte tools refuse a non-ASCII message.
 		out, err := run(t, dir, "", "-c", `export LC_ALL=en_US.UTF-8
@@ -156,7 +156,7 @@ func TestPrepDeletesACAndReportsClass(t *testing.T) {
 	if err != nil || !strings.HasSuffix(out, "\nPackage complete: v1.1.0, MINOR because <reason>.\n\nRun below to release:\n"+command+" --tree="+preparedTree(t, dir)+"\n") {
 		t.Fatalf("prep: %v:\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "govna", "ac29-fixture.md")); !os.IsNotExist(err) || strings.Count(out, "prep: deleted ") != 1 || !regexp.MustCompile(`(?m)^prep: deleted /\S+/govna/ac29-fixture\.md$`).MatchString(out) {
+	if _, err := os.Stat(filepath.Join(dir, "gavel", "ac29-fixture.md")); !os.IsNotExist(err) || strings.Count(out, "prep: deleted ") != 1 || !regexp.MustCompile(`(?m)^prep: deleted /\S+/gavel/ac29-fixture\.md$`).MatchString(out) {
 		t.Fatalf("prep did not delete and report the AC once: %v\n%s", err, out)
 	}
 	for _, tc := range []struct{ tag, version, class string }{
@@ -265,7 +265,7 @@ func TestPrepRefusals(t *testing.T) {
 		acGone   bool // prep deleted the AC file before it failed
 	}{
 		{name: "named AC without a file", message: "AC31 fix",
-			want: "prep: AC31 must select exactly one govna/ac31-*.md file; found 0", unchanged: true},
+			want: "prep: AC31 must select exactly one gavel/ac31-*.md file; found 0", unchanged: true},
 		{name: "nothing to release", setup: func(t *testing.T, dir string) {
 			gitFixture(t, dir, "tag", "v1.2.2")
 		}, want: "prep: nothing to release: HEAD is at v1.2.2 and working tree is clean", unchanged: true},
@@ -295,18 +295,18 @@ func TestPrepRefusals(t *testing.T) {
 		}, want: "prep: capture candidate files in temporary index failed", unchanged: true},
 		{name: "AC delete fails", setup: func(t *testing.T, dir string) {
 			asUser(t)
-			govna := filepath.Join(dir, "govna")
-			if err := os.Chmod(govna, 0o555); err != nil {
+			gavel := filepath.Join(dir, "gavel")
+			if err := os.Chmod(gavel, 0o555); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { os.Chmod(govna, 0o755) })
-		}, want: "/govna/ac29-fixture.md: failed", restores: true},
+			t.Cleanup(func() { os.Chmod(gavel, 0o755) })
+		}, want: "/gavel/ac29-fixture.md: failed", restores: true},
 		// The AC file is untracked, with content no commit holds, as when it
 		// was written in this batch.
 		{name: "unexpected path after writes", setup: func(t *testing.T, dir string) {
-			gitFixture(t, dir, "rm", "-q", "--cached", "govna/ac29-fixture.md")
+			gitFixture(t, dir, "rm", "-q", "--cached", "gavel/ac29-fixture.md")
 			gitFixture(t, dir, "commit", "-qm", "untrack the AC file")
-			writeBuildFixture(t, filepath.Join(dir, "govna/ac29-fixture.md"), []byte("written in this batch\n"), 0o644)
+			writeBuildFixture(t, filepath.Join(dir, "gavel/ac29-fixture.md"), []byte("written in this batch\n"), 0o644)
 		}, probe: wrap("_prep_apply_changelog_insert", `printf 'unexpected\n' >> notes.txt`),
 			want: "resulting paths differ from the planned transformations", restores: true, acGone: true},
 	} {
@@ -324,7 +324,7 @@ func TestPrepRefusals(t *testing.T) {
 				message = "AC29 Ship it"
 			}
 			main, changelog := mustRead(t, filepath.Join(dir, "cmd/widget/main.go")), mustRead(t, filepath.Join(dir, "CHANGELOG.md"))
-			acFile := mustRead(t, filepath.Join(dir, "govna/ac29-fixture.md"))
+			acFile := mustRead(t, filepath.Join(dir, "gavel/ac29-fixture.md"))
 			tmpRoot := filepath.Join(t.TempDir(), "tmp")
 			if err := os.Mkdir(tmpRoot, 0o755); err != nil {
 				t.Fatal(err)
@@ -342,10 +342,10 @@ func TestPrepRefusals(t *testing.T) {
 				if bytes.Equal(mustRead(t, filepath.Join(dir, "cmd/widget/main.go")), main) {
 					t.Fatal("prep failed before it changed the version, so the restore proves nothing")
 				}
-				if _, err := os.Stat(filepath.Join(dir, "govna/ac29-fixture.md")); tc.acGone != os.IsNotExist(err) {
+				if _, err := os.Stat(filepath.Join(dir, "gavel/ac29-fixture.md")); tc.acGone != os.IsNotExist(err) {
 					t.Fatalf("AC file gone=%v before the restore, want %v", os.IsNotExist(err), tc.acGone)
 				}
-				if err := os.Chmod(filepath.Join(dir, "govna"), 0o755); err != nil {
+				if err := os.Chmod(filepath.Join(dir, "gavel"), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				command, _, _ := strings.Cut(out[restore+3:], "\n")
@@ -358,7 +358,7 @@ func TestPrepRefusals(t *testing.T) {
 				!bytes.Equal(mustRead(t, filepath.Join(dir, "CHANGELOG.md")), changelog)) {
 				t.Fatal("refused prep changed the version or CHANGELOG")
 			}
-			if got, err := os.ReadFile(filepath.Join(dir, "govna/ac29-fixture.md")); tc.unchanged && (err != nil || !bytes.Equal(got, acFile)) {
+			if got, err := os.ReadFile(filepath.Join(dir, "gavel/ac29-fixture.md")); tc.unchanged && (err != nil || !bytes.Equal(got, acFile)) {
 				t.Fatalf("refused prep removed or changed the AC file: %v: %q", err, got)
 			}
 		})

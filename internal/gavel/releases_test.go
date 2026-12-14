@@ -71,9 +71,10 @@ func TestReleaseIndex(t *testing.T) {
 				}
 				dir := repo(t, t.TempDir())
 				for _, name := range append([]string{script}, shared...) {
-					data, err := render(files, source(stack, name), tag)
+					folder := releaseLayout(files)
+					data, err := render(files, folder.path(source(stack, name)), tag)
 					must(t, err)
-					put(t, dir, name, data)
+					put(t, dir, folder.path(name), data)
 				}
 				baseline(t, dir)
 				invoke(t, 0, "update", dir)
@@ -135,7 +136,7 @@ func TestInstalledDowngrade(t *testing.T) {
 		return filepath.Join(bin, "gavel")
 	}
 	older := install(current(t))
-	template := "canon/govna/ac-template.md"
+	template := "canon/gavel/ac-template.md"
 	revised := get(t, fixture, template) + "\nNew release text.\n"
 	put(t, fixture, template, revised)
 	newer := install("v1.0.0")
@@ -153,7 +154,7 @@ func TestInstalledDowngrade(t *testing.T) {
 	baseline(t, dir)
 	runTool(newer, 1, "drift")
 	runTool(newer, 0, "update")
-	if get(t, dir, "govna/ac-template.md") != revised || installedVersion(get(t, dir, contract)) != "v1.0.0" {
+	if get(t, dir, "gavel/ac-template.md") != revised || installedVersion(get(t, dir, contract)) != "v1.0.0" {
 		t.Fatal("upgrade did not install the changed text and identity")
 	}
 	baseline(t, dir)

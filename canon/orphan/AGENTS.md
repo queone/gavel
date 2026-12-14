@@ -1,5 +1,6 @@
 # AGENTS.md
 
-A parent repository used to govern this repository under Govna. No Govna contract applies now.
+This repository is a former gavel child. Its parent no longer manages it.
 
-- Run `govna apply` here to adopt Govna as a standalone repository.
+For standalone adoption, see [Former children](https://github.com/queone/gavel#former-children)
+in the gavel README.

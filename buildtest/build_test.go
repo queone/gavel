@@ -46,7 +46,7 @@ func newGoBuildFixture(t *testing.T) *goBuildFixture {
 	f.env = append(environWithout(sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS", "TMPDIR", "PATH"),
 		"NO_COLOR=1",
 		"TERM=dumb",
-		"GOVNA_FORCE_TTY=0",
+		"GAVEL_FORCE_TTY=0",
 		"FAKE_GOPATH="+f.gopath,
 		"FAKE_TRACE="+f.trace,
 		"TMPDIR="+f.tmpRoot+"/", // macOS exports TMPDIR with a trailing slash
@@ -97,14 +97,14 @@ func (f *goBuildFixture) assertNoArtifacts(t *testing.T) {
 			return err
 		}
 		name := info.Name()
-		if strings.HasPrefix(name, "govna-go-build.") || strings.HasPrefix(name, "build-cover.") || strings.HasPrefix(name, "govna-version.") {
+		if strings.HasPrefix(name, "gavel-go-build.") || strings.HasPrefix(name, "build-cover.") || strings.HasPrefix(name, "gavel-version.") {
 			artifacts = append(artifacts, path)
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	installs, err := filepath.Glob(filepath.Join(f.gopath, "bin", ".govna-install-*"))
+	installs, err := filepath.Glob(filepath.Join(f.gopath, "bin", ".gavel-install-*"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestGoBuildOffline(t *testing.T) {
 		targets = append(targets, row[len(row)-1])
 		output := row[slices.Index(row, "-o")+1]
 		owned := filepath.Dir(output)
-		if strings.Contains(output, "//") || filepath.Dir(owned) != f.tmpRoot || !strings.HasPrefix(filepath.Base(owned), "govna-go-build.") {
+		if strings.Contains(output, "//") || filepath.Dir(owned) != f.tmpRoot || !strings.HasPrefix(filepath.Base(owned), "gavel-go-build.") {
 			t.Fatalf("build output %s is not in one build-owned folder", output)
 		}
 	}
@@ -189,7 +189,7 @@ func TestGoBuildOffline(t *testing.T) {
 	}
 	for _, move := range moves {
 		utility := filepath.Base(move[3])
-		if filepath.Dir(move[2]) != filepath.Join(f.gopath, "bin") || !strings.HasPrefix(filepath.Base(move[2]), ".govna-install-"+utility+".") {
+		if filepath.Dir(move[2]) != filepath.Join(f.gopath, "bin") || !strings.HasPrefix(filepath.Base(move[2]), ".gavel-install-"+utility+".") {
 			t.Fatalf("%s install was not an adjacent atomic move: %v", utility, move)
 		}
 		if at := strings.Index(trace, "version "+utility+"\n"); at < 0 || at > firstMove {

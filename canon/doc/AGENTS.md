@@ -19,7 +19,7 @@
 - Write every AC, report, and doc in simple language, and explain each term from this file the first time.
 - Handle a small, bounded, low-risk change directly once the Director asks for it.
 - Treat the Director's request as the edit boundary of a direct change.
-- Write an AC, the change's written plan, in `govna/ac<N>-<slug>.md` for every other change.
+- Write an AC, the change's written plan, in `gavel/ac<N>-<slug>.md` for every other change.
 - Require an AC for architecture, site-structure, schema, dependency, security, migration, checker, build,
   template, external-integration, destructive, governance, CI, or release decisions.
 - Treat a request for a change that needs an AC as approval to write that AC.
@@ -117,9 +117,9 @@
 - Review the work yourself, and say so in the report, when `parle` is missing or fails.
 - When the Director sends `consult` as a command, start one more review exchange on the work the message concerns.
 
-## Govna Files
+## Gavel Files
 
-- Use `govna/ac-template.md` for the AC's format and its size rules.
-- Use `govna/editing-guidelines.md` for content practices.
+- Use `gavel/ac-template.md` for the AC's format and its size rules.
+- Use `gavel/editing-guidelines.md` for content practices.
 
 ## Project Rules

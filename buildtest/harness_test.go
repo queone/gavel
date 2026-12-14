@@ -203,7 +203,7 @@ func writeGoModuleFixture(t *testing.T, module string, utilities map[string]stri
 const goPrepPlanHead = "# Plan\n\n## Ideas To Explore\n\nHighest IE number used: 3\n\n### Deferred\n\n### Open\n\n"
 
 // writeGoPrepFixtureWithPlan commits a one-utility Go module at 1.0.0 with
-// the given plan.md and one fixture file per named AC file under govna/.
+// the given plan.md and one fixture file per named AC file under gavel/.
 func writeGoPrepFixtureWithPlan(t *testing.T, plan string, acFiles ...string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -212,7 +212,7 @@ func writeGoPrepFixtureWithPlan(t *testing.T, plan string, acFiles ...string) st
 	writeBuildFixture(t, filepath.Join(dir, "cmd/widget/main.go"), []byte("package main\nconst programVersion = \"1.0.0\"\nfunc main() {}\n"), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "CHANGELOG.md"), []byte(emptyChangelog+"| 1.0.0 | earlier |\n"), 0o644)
 	for _, name := range acFiles {
-		writeBuildFixture(t, filepath.Join(dir, "govna", name), []byte("fixture\n"), 0o644)
+		writeBuildFixture(t, filepath.Join(dir, "gavel", name), []byte("fixture\n"), 0o644)
 	}
 	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(plan), 0o644)
 	gitCommitAll(t, dir)

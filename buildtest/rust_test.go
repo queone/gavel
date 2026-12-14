@@ -50,8 +50,8 @@ func rustFixture(t *testing.T, kind string) string {
 	dir := filepath.Join(t.TempDir(), "rust project")
 	t.Setenv("CARGO_HOME", t.TempDir())
 	t.Setenv("CARGO_NET_OFFLINE", "true")
-	t.Setenv("GOVNA_PREP_VALIDATION_TOKEN", "")
-	t.Setenv("GOVNA_PREP_CARGO_TARGET_DIR", "")
+	t.Setenv("GAVEL_PREP_VALIDATION_TOKEN", "")
+	t.Setenv("GAVEL_PREP_CARGO_TARGET_DIR", "")
 	t.Setenv("TRACE", filepath.Join(t.TempDir(), "trace"))
 	t.Setenv("FAIL_PHASE", "")
 	t.Setenv("PROBE_VERSION", "1.2.3")
@@ -201,7 +201,7 @@ func TestRustMessages(t *testing.T) {
 func TestRustPlans(t *testing.T) {
 	dir := fakeRust(t, "lib")
 	for _, file := range []string{"ac1-one.md", "ac2-two.md", "ac3-three.md"} {
-		writeBuildFixture(t, filepath.Join(dir, "govna", file), []byte("plan"), 0o644)
+		writeBuildFixture(t, filepath.Join(dir, "gavel", file), []byte("plan"), 0o644)
 	}
 	before := pathSnapshot(t, dir)
 	rustRun(t, dir, false, "prep", "v1.0.0", "missing AC4")
@@ -216,11 +216,11 @@ func TestRustPlans(t *testing.T) {
 		t.Fatal("plan changed")
 	}
 	for _, name := range []string{"ac1-one.md", "ac2-two.md"} {
-		if _, err := os.Stat(filepath.Join(dir, "govna", name)); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(dir, "gavel", name)); !os.IsNotExist(err) {
 			t.Fatal("selected plan remains")
 		}
 	}
-	mustRead(t, filepath.Join(dir, "govna/ac3-three.md"))
+	mustRead(t, filepath.Join(dir, "gavel/ac3-three.md"))
 }
 
 func TestRustCorruptRelease(t *testing.T) {
@@ -237,7 +237,7 @@ func TestRustCorruptRelease(t *testing.T) {
 func TestRustSandbox(t *testing.T) {
 	dir := fakeRust(t, "bin")
 	out, err := run(t, dir, "", "-c", "CODEX_SANDBOX=seatbelt ./build.sh")
-	if err != nil || !strings.Contains(out, "--offline") || !strings.Contains(out, "govna-sandbox-install") ||
+	if err != nil || !strings.Contains(out, "--offline") || !strings.Contains(out, "gavel-sandbox-install") ||
 		!strings.Contains(out, "installed commands were not updated") {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -279,7 +279,7 @@ func TestRustDetached(t *testing.T) {
 }
 
 func TestRustTokens(t *testing.T) {
-	for _, state := range []string{"current", "stale", "missing", "legacy"} {
+	for _, state := range []string{"current", "stale", "missing", "legacy", "old-variable"} {
 		t.Run(state, func(t *testing.T) {
 			dir := fakeRust(t, "mixed")
 			out := rustRun(t, dir, true)
@@ -290,8 +290,10 @@ func TestRustTokens(t *testing.T) {
 			args := []string{"prep", "v1.0.0", "update"}
 			token := strings.Fields(rest)[0]
 			switch state {
-			case "current":
+			case "old-variable":
 				t.Setenv("GOVNA_PREP_VALIDATION_TOKEN", token)
+			case "current":
+				t.Setenv("GAVEL_PREP_VALIDATION_TOKEN", token)
 			case "stale":
 				appendFixtureLine(t, filepath.Join(dir, "src/lib.rs"), "// edit")
 				args = append(args, "-t", token)
@@ -322,7 +324,7 @@ func TestRustRestore(t *testing.T) {
 					gitCommitAll(t, dir)
 					appendFixtureLine(t, filepath.Join(dir, "Cargo.lock"), "local change")
 				}
-				writeBuildFixture(t, filepath.Join(dir, "govna/ac1-two words.md"), []byte("local plan"), 0o644)
+				writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-two words.md"), []byte("local plan"), 0o644)
 				appendFixtureLine(t, filepath.Join(dir, "Cargo.toml"), "# local manifest edit")
 				writeBuildFixture(t, filepath.Join(dir, "notes"), []byte("unrelated"), 0o644)
 				before := pathSnapshot(t, dir, ".git")
@@ -402,7 +404,7 @@ func TestRustRelease(t *testing.T) {
 func TestRustChildren(t *testing.T) {
 	dir := fakeRust(t, "lib")
 	child := filepath.Join(filepath.Dir(dir), "child")
-	writeBuildFixture(t, filepath.Join(dir, "govna/children.txt"), []byte("govna-children-v1\n../child\n"), 0o644)
+	writeBuildFixture(t, filepath.Join(dir, "gavel/children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
 	check := func(want string) {
 		t.Helper()
 		for _, args := range [][]string{{"prep", "-n", "v1.0.0", "message"}, {"v1.0.0", "message", "--tree=dummy", "-y"}} {

@@ -29,8 +29,8 @@ This report adds manual walkthroughs and a source comparison. It makes no replac
 ## DOC walkthroughs
 
 Expected outcomes come from [cases D1 through D4](reviews/scenarios.md#doc).
-I applied [the DOC agreement](../canon/doc/AGENTS.md), [editing guide](../canon/doc/govna/editing-guidelines.md)
-and [shared template](../canon/govna/ac-template.md). The example project puts a local link check
+I applied [the DOC agreement](../canon/doc/AGENTS.md), [editing guide](../canon/doc/gavel/editing-guidelines.md)
+and [shared template](../canon/gavel/ac-template.md). The example project puts a local link check
 under Project Rules. The DOC master leaves that section empty. Without a local check
 the agreement names no command to run. The sample content already has an index. No new site structure is needed for D1.
 
@@ -147,7 +147,7 @@ No claim about a live run follows from a source match.
 
 The following groups account for each of the 51 Partial or Missing rows once.
 A recorded choice explains the named part only. It does not mean the Director accepted every
-difference in that row. Stop numbers refer to the [decision record](../next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director).
+difference in that row. Stop numbers refer to the [decision record](next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director).
 Group names such as G1 refer to [the recorded assignments](step3-result.md#where-each-job-lives).
 
 - **Five missing jobs have a recorded reason.** Hand copies defer 06 (G15a, stop 7).
@@ -198,7 +198,7 @@ locates other entries. Read paths from the root of the project in that column.
   in `buildtest/`. P means the installed `parle guide`. The absent Rust, Swift and DOC scripts
   affect every row that calls for their execution. No scripts from Govna were counted as local.
 - H1, H2 and H3 point to [history](../history.md). H1 is the v0.4.0 decision to keep personal
-  style with the agent. H2 covers the eight [decision stops](../next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director)
+  style with the agent. H2 covers the eight [decision stops](next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director)
   on 12 December, including the procedure cuts, profile choices and manual copying.
   The [recorded assignments](step3-result.md#where-each-job-lives) explain replacement of the
   separate Ratify acceptance phase (G4), the approval gate (G6b) and manual adoption (G15b).

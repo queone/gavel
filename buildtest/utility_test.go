@@ -91,7 +91,7 @@ func TestHelpProbeRejectsEachDefect(t *testing.T) {
 			if tc.want != "" && (err == nil || !strings.Contains(out, tc.want)) {
 				t.Fatalf("expected rejection %q: err=%v output=%s", tc.want, err, out)
 			}
-			if matches, _ := filepath.Glob(filepath.Join(tmpRoot, "govna-help.*")); len(matches) != 0 {
+			if matches, _ := filepath.Glob(filepath.Join(tmpRoot, "gavel-help.*")); len(matches) != 0 {
 				t.Fatalf("help probe workspace remains: %v", matches)
 			}
 		})
@@ -142,7 +142,7 @@ func TestUtilityDeclarationAndAtomicInstall(t *testing.T) {
 		if string(mustRead(t, destination)) != installed {
 			t.Fatalf("%s replaced the installed utility", tc.name)
 		}
-		if matches, _ := filepath.Glob(filepath.Join(dir, "bin", ".govna-install-*")); len(matches) != 0 {
+		if matches, _ := filepath.Glob(filepath.Join(dir, "bin", ".gavel-install-*")); len(matches) != 0 {
 			t.Fatalf("%s left staging files: %v", tc.name, matches)
 		}
 	}
@@ -166,7 +166,7 @@ func TestPrepDryRunChecksEveryUtility(t *testing.T) {
 	writeBuildFixture(t, filepath.Join(dir, "cmd/alpha/main.go"), []byte("package main\nconst programVersion = \"1.2.3\"\n"), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "cmd/beta/main.go"), []byte("package main\nconst (\n\tprogramVersion string = \"2.3.4\"\n)\n"), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "CHANGELOG.md"), []byte(emptyChangelog), 0o644)
-	writeBuildFixture(t, filepath.Join(dir, "govna/ac14-fixture.md"), []byte("fixture\n"), 0o644)
+	writeBuildFixture(t, filepath.Join(dir, "gavel/ac14-fixture.md"), []byte("fixture\n"), 0o644)
 	gitCommitAll(t, dir)
 	before := gitState(t, dir)
 	out, err := run(t, dir, "", "./build.sh", "prep", "v3.0.0", "AC14 fixture", "--dry-run")

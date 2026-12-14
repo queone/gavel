@@ -5,5 +5,5 @@ import "embed"
 
 // Files contains the project masters, including hidden starters.
 //
-//go:embed AGENTS.md child/AGENTS.md govna/*.md all:starters stacks/go/build.sh stacks/go/.gitignore stacks/rust/build.sh stacks/rust/.gitignore stacks/rust/govna/*.md
+//go:embed AGENTS.md child/AGENTS.md gavel/*.md all:starters stacks/go/build.sh stacks/go/.gitignore stacks/rust/build.sh stacks/rust/.gitignore stacks/rust/gavel/*.md
 var Files embed.FS

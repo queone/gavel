@@ -37,7 +37,7 @@ func previous(t *testing.T, root, stack string, changes ...string) (string, stri
 	t.Helper()
 	dir := fresh(t, filepath.Join(root, "parent"), stack)
 	lib := repo(t, filepath.Join(root, "lib"))
-	put(t, dir, registry, "govna-children-v1\n../lib\n")
+	put(t, dir, registry, "gavel-children-v1\n../lib\n")
 	put(t, dir, guide, get(t, "../../canon", guide))
 	put(t, lib, contract, get(t, "../../canon", child))
 	put(t, lib, script, get(t, dir, script))

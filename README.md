@@ -1,10 +1,9 @@
 # gavel
 
-`gavel` is a short form of the Govna agent framework. It holds a contract for coding agents (`AGENTS.md`),
-a few guides, starter files, and a `build.sh` that builds, checks, prepares, and releases a repository.
-
-`gavel` is a separate product from Govna for now. Three clean releases in the trial repo and `gavel`
-completed the proof. The comparison with Govna remains open.
+`gavel` gives coding agents a project agreement (`AGENTS.md`), guides, starters and a
+`build.sh` that checks, prepares and releases a repository. It no longer shares a file layout
+or command settings with Govna. Whether it replaces Govna remains open.
+See [Moving from Govna](#moving-from-govna) for the manual move.
 
 ## Layout
 
@@ -15,7 +14,7 @@ completed the proof. The comparison with Govna remains open.
   and copy them. These rules stay in `gavel`.
 - [Plan](plan.md) lists open work.
 - [History](history.md) records settled decisions by release, including why plan review stays automatic.
-- [Trial notes](next-steps.md) and [supporting files](trial/) preserve the original evidence.
+- [Trial notes](trial/next-steps.md) and [supporting files](trial/) preserve the original evidence.
 
 `gavel` copies its shared contract, Go build script and guides from the canon.
 The root `AGENTS.md` adds [Project Rules](AGENTS.md#project-rules) that say when to use a Plain
@@ -29,8 +28,7 @@ Install `parle` v0.25.0 or later for reviews. Run `gavel` for help or `gavel ver
 
 Run `gavel init go` or `gavel init rust` at a new Git repository's root. It installs the agreement,
 guides, executable Bash build script and starters, including `.gitignore`. It leaves child repositories alone.
-It refuses if any destination
-exists. Add local rules under `## Project Rules` and local guide text under `## Project Practices`.
+It refuses if any destination exists. Add local rules under `## Project Rules` and local guide text under `## Project Practices`.
 Swift and DOC still need build scripts.
 
 For an existing adoption run `gavel drift`, then `gavel update` under an approved change plan.
@@ -54,6 +52,38 @@ new identity, so uncommitted local rules in `AGENTS.md` block that update. The e
 file. Finish that work first. Edits outside the planned writes can stay. Use Git for recovery
 if a write fails partway.
 
+## Updating an earlier gavel project
+
+This route is for projects already using a gavel release with a `govna/` folder.
+For a Govna project use the [hand steps](#moving-from-govna) instead.
+
+1. Check `git status --short --untracked-files=all` and `gavel drift`. Old paths count as drift.
+   The new `gavel/` destination must be free. If both names exist, stop and ask the owner to
+   choose a safe relocation. Do not merge folders or delete local work.
+2. After plan approval run `gavel update` from the project root. It validates old shared files
+   and checks Git before moving anything. It checks files whose bytes or mode will change.
+   Files that only move keep their local edits. A child list must be tracked and clean because its
+   header changes to `gavel-children-v1`. The paths below the header stay the same.
+3. Continue the active AC at the same filename under `gavel/`. The whole directory moves,
+   including untracked plans and hidden files. Review the diff and check untracked files too.
+   Keep local sections intact. Resolve any refusal with the owner before retrying.
+4. Before building, search local docs and settings for old paths, including `plan.md` links
+   such as `→ govna/ac<N>-<slug>.md`. Change those links to `→ gavel/ac<N>-<slug>.md` by hand.
+   Check ignore rules for the new directory and scratch names. Replace `GOVNA_FORCE_TTY`,
+   `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR` with `GAVEL_FORCE_TTY`,
+   `GAVEL_PREP_VALIDATION_TOKEN` and `GAVEL_PREP_CARGO_TARGET_DIR` wherever configured.
+5. Run `gavel drift` and `./build.sh`. Review the change and release it in this project.
+   Prep selects the approved AC from `gavel/`.
+
+## Former children
+
+A former child has an agreement and build script already. Use the tag printed by `gavel version`
+and the [file map](arch.md#folder-map) to adopt it as a standalone Go or Rust project by hand.
+Save local work. Replace the former child notice with the tagged `canon/AGENTS.md`, fill in its
+version and restore any project rules held by the parent. Copy the stack's executable script,
+template and guides into place. Keep existing starters, adding only those missing. Check
+`gavel drift` and run the full build. Reserve `gavel init` for new projects.
+
 ## Moving from Govna
 
 These steps cover Go and Rust. Skip the final Govna sync. Use the tag printed by `gavel version`.
@@ -61,31 +91,38 @@ Complete these hand steps first. The binary has no Govna fingerprints.
 Read each original with `git show <tag>:<path>` from the framework root. For example,
 `git show <tag>:canon/AGENTS.md` prints the released agreement.
 
-1. Save the local sections before replacing files. Copy `canon/AGENTS.md` to the project root
+1. Save local sections, ACs and child paths. If `gavel/` is occupied, stop and resolve the
+   collision with the owner. Move the existing `govna/` directory to `gavel/` by hand.
+   Keep plans and local files. Copy `canon/AGENTS.md` to the project root
    and replace the identity placeholder `vX.Y.Z` with that tag.
    Restore the project's rules under `## Project Rules`. Update rules that refer to Govna's
    layout. For example, point the Product Direction rule to `arch.md` instead of `plan.md`.
    If `CLAUDE.md` is a symlink to `AGENTS.md`, delete the symlink.
-2. Copy `canon/govna/ac-template.md` to `govna/`. Copy `build-release.md` and
-   `development-guidelines.md` into that folder from `canon/govna/` for Go or
-   `canon/stacks/rust/govna/` for Rust. Restore each guide's local text under
+2. Copy `canon/gavel/ac-template.md` to `gavel/`. Copy `build-release.md` and
+   `development-guidelines.md` into that folder from `canon/gavel/` for Go or
+   `canon/stacks/rust/gavel/` for Rust. Restore each guide's local text under
    `## Project Practices`. The template has no local section.
+   If there are children, install the complete `canon/gavel/children.md` guide. Change only
+   the header of `gavel/children.txt` to `gavel-children-v1`. Put `canon/child/AGENTS.md` and
+   the executable parent script in each child after preserving any local rules in the parent.
 3. Copy `canon/stacks/go/build.sh` or `canon/stacks/rust/build.sh` to the project root as
    `build.sh`. Run `chmod +x build.sh` there. Delete the project's tests of Govna's old `build.sh`.
-4. Remove the following files if present, plus any other Govna-only files left in `govna/`
+4. Remove the following files if present, plus any other Govna-only files left in `gavel/`
    by older versions. Check the old release or project history to identify them. Stop and ask
    before removing a file if it holds local text or its ownership is unclear. Keep all other
    local files, including the root `README.md`.
 
-   - `govna/audit.md`
-   - `govna/canon-baseline.txt`
-   - `govna/development-cycle.md`
-   - `govna/metadata.txt`
-   - `govna/preserve.txt`
-   - `govna/README.md`
-   - `govna/roles.md`
+   - `gavel/audit.md`
+   - `gavel/canon-baseline.txt`
+   - `gavel/development-cycle.md`
+   - `gavel/metadata.txt`
+   - `gavel/preserve.txt`
+   - `gavel/README.md`
+   - `gavel/roles.md`
 
-5. Fix references to removed files in the root `arch.md` and `README.md`. The build rejects bare
+5. Review local paths, plan links, environment variables and ignore rules as in
+   [Updating an earlier gavel project](#updating-an-earlier-gavel-project).
+   Fix references to removed files in the root `arch.md` and `README.md`. The build rejects bare
    change plan (AC) numbers in these docs. Replace old AC references with the release numbers
    that shipped the work.
 6. Move Product Direction from `plan.md` to `arch.md`. Follow `canon/starters/plan.md` for
@@ -123,8 +160,8 @@ root and valid entries. Explicit paths bypass the list and resolve from the call
 
 Drift prints the version it checks. Exit 0 means clean. Exit 1 means a missing or different shared
 file or lost execute permission. Exit 2 means bad input or an incomplete check, even with drift.
-Parents with children include the whole `govna/children.md` guide and each child named in
-`govna/children.txt`. The child gets the whole child agreement and its parent's script.
+Parents with children include the whole `gavel/children.md` guide and each child named in
+`gavel/children.txt`. The child gets the whole child agreement and its parent's script.
 
 ## Preparing the embedded canon
 

@@ -15,7 +15,7 @@ func TestPrepRefusesChildOverride(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{
 		"present": "prep: go.mod replace ../child builds against declared child ../child; remove the override",
-		"missing": "prep: child ../child is missing; clone the child repository at ../child, or remove its line from govna/children.txt",
+		"missing": "prep: child ../child is missing; clone the child repository at ../child, or remove its line from gavel/children.txt",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -23,7 +23,7 @@ func TestPrepRefusesChildOverride(t *testing.T) {
 			if name == "present" {
 				writeBuildFixture(t, filepath.Join(filepath.Dir(dir), "child", "go.mod"), []byte("module example.com/child\n"), 0o644)
 			}
-			writeBuildFixture(t, filepath.Join(dir, "govna", "children.txt"), []byte("govna-children-v1\n../child\n"), 0o644)
+			writeBuildFixture(t, filepath.Join(dir, "gavel", "children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
 			appendFixtureLine(t, filepath.Join(dir, "go.mod"), "replace example.com/child => ../child")
 			if out, err := run(t, dir, "", "./build.sh", "prep", "--dry-run", "v1.0.1", "AC29 Ship it"); err == nil || !strings.Contains(out, want) {
 				t.Fatalf("prep took the override: %v:\n%s", err, out)
@@ -33,7 +33,7 @@ func TestPrepRefusesChildOverride(t *testing.T) {
 }
 
 // TestParentBuildRunsChildFirst runs a parent's full build with one child in
-// govna/children.txt: the child builds before the parent's own steps, and a
+// gavel/children.txt: the child builds before the parent's own steps, and a
 // child whose build.sh differs from the parent's stops the parent's build
 // before any child or parent step.
 func TestParentBuildRunsChildFirst(t *testing.T) {
@@ -53,7 +53,7 @@ func TestParentBuildRunsChildFirst(t *testing.T) {
 			if mismatch {
 				appendFixtureLine(t, filepath.Join(child, "build.sh"), "# local edit")
 			}
-			writeBuildFixture(t, filepath.Join(parent, "govna", "children.txt"), []byte("govna-children-v1\n../child\n"), 0o644)
+			writeBuildFixture(t, filepath.Join(parent, "gavel", "children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
 			gopath, tmpRoot, trace := filepath.Join(base, "gopath"), filepath.Join(base, "tmp"), filepath.Join(base, "go.trace")
 			for _, dir := range []string{filepath.Join(gopath, "bin"), tmpRoot} {
 				if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -62,7 +62,7 @@ func TestParentBuildRunsChildFirst(t *testing.T) {
 			}
 			cmd := exec.Command(bash5, "./build.sh")
 			cmd.Dir = parent
-			cmd.Env = append(environWithout(sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS"), "NO_COLOR=1", "TERM=dumb", "GOVNA_FORCE_TTY=0",
+			cmd.Env = append(environWithout(sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS"), "NO_COLOR=1", "TERM=dumb", "GAVEL_FORCE_TTY=0",
 				"FAKE_GOPATH="+gopath, "FAKE_TRACE="+trace, "TMPDIR="+tmpRoot+"/",
 				"PATH="+fakeBinDir(t, map[string]string{"go": fakeGoScript})+":"+os.Getenv("PATH"))
 			raw, err := cmd.CombinedOutput()

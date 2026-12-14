@@ -16,7 +16,7 @@ Highest IE number used: 11
 
 - IE5: Finish the comparison of `gavel` with Govna. The [proof checks](trial/proof-checks.md),
   the Director's [walk of the twenty open jobs](trial/job-walk.md) and the [binary decision](history.md#v0100)
-  are done. Decide Govna compatibility, then whether `gavel` replaces Govna.
+  are done. Decide whether `gavel` replaces Govna.
   Revisit `suspend` if the Director wants trials inside working repositories.
 
 - IE11: Replace the change-stop line "End the report of a finished change by naming the release
@@ -32,7 +32,7 @@ Highest IE number used: 11
 - IE4: Update Govna's `arch.md` so the functional view of its files is clear, from the job map in
   `trial/job-map.md` (the Director's ask, 2026-12-11).
 
-- IE8: Report outstanding [script issues](next-steps.md#step-3-scope-the-director-2026-12-11) to Govna.
+- IE8: Report outstanding [script issues](trial/next-steps.md#step-3-scope-the-director-2026-12-11) to Govna.
   Follow the root Project Rules for each adopter that `gavel drift` flags.
   Report confirmed faults in reading plan numbers inside words (High), clearing unrelated lines
   and conflicting DOC release test timing. Flag Govna's claim that prep rejects a partial batch.

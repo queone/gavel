@@ -8,18 +8,18 @@ Keeping them separate lets a project set local rules and keep its own records.
 
 | Path | Purpose |
 |---|---|
-| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. The root also holds the plan, history and [archived trial notes](next-steps.md). |
-| `govna/` | The guides this project uses and its active written change plans (ACs). |
+| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the plan, history and [archived trial notes](trial/next-steps.md). |
+| `gavel/` | The guides this project uses and its active written change plans (ACs). |
 | `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go and Rust canon. |
 | `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
 | `canon/` | The shared agreement, the masters below and `embed.go` to package them. |
-| `canon/govna/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
+| `canon/gavel/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
 | `canon/starters/` | Initial documents for a new code repository. |
 | `canon/stacks/` | Groups files by programming language. |
 | `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore`. Go and Rust have a `build.sh`. |
-| `canon/stacks/<stack>/govna/` | Rust and Swift replacements for selected shared guides. |
+| `canon/stacks/<stack>/gavel/` | Rust and Swift replacements for selected shared guides. |
 | `canon/doc/` | The agreement for a documentation-only repository (DOC). |
-| `canon/doc/govna/` | The DOC editing guide. |
+| `canon/doc/gavel/` | The DOC editing guide. |
 | `canon/doc/starters/` | Initial DOC files, including `.gitignore`. |
 | `canon/child/` | An agreement that sends work on a child repository to the parent that manages it. |
 | `canon/orphan/` | A notice for a former child whose parent no longer manages it. |
@@ -38,14 +38,14 @@ For a new Go project, the paths on the right start at the project's root.
 | Source in `gavel` | Destination |
 |---|---|
 | `canon/AGENTS.md` | `AGENTS.md` |
-| `canon/govna/` | Same filenames under `govna/`. Copy `children.md` only when adding the first child. |
+| `canon/gavel/` | Same filenames under `gavel/`. Copy `children.md` only when adding the first child. |
 | `canon/stacks/go/build.sh` | `build.sh` |
 | `canon/starters/` | `README.md`, `arch.md`, `plan.md` and `CHANGELOG.md` |
 | `canon/stacks/go/.gitignore` | `.gitignore` |
 
-A guide in a stack's `govna/` replaces the shared guide of the same name. Rust supplies its own
+A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust supplies its own
 build and release guide and development guidelines. Swift replaces only the development guidelines.
-DOC uses its own agreement, editing guide and starters, plus the shared `canon/govna/ac-template.md`.
+DOC uses its own agreement, editing guide and starters, plus the shared `canon/gavel/ac-template.md`.
 For Rust, substitute `canon/stacks/rust/build.sh` and `canon/stacks/rust/.gitignore` in the table.
 Go and Rust have self-contained scripts. The Rust script checks libraries and utilities with
 Cargo. A full build installs utilities, including the build after prep edits. Release verifies
@@ -64,7 +64,7 @@ master for each stack.
   guides that have that heading. The text above each heading comes from the master.
 - `gavel` owns the whole build script and shared files without a local section, such as the AC template.
 
-In this repository, `build.sh` and the guides in `govna/` match their masters byte for byte.
+In this repository, `build.sh` and the guides in `gavel/` match their masters byte for byte.
 The root [Project Rules](AGENTS.md#project-rules) list the master locations, say when to use a
 Plain session without a project contract and specify what to copy to adopters.
 The local rules stay in `gavel`.
@@ -75,12 +75,20 @@ Go is required. Install with `go install github.com/queone/gavel/cmd/gavel@lates
 The binary embeds the canon for its own version. Each project runs its own Bash copy of
 `build.sh`, so different releases can use different build logic. Bare `gavel` prints help.
 Use `gavel version` to identify the release and `gavel init go` or `gavel init rust` in a fresh Git root.
-Move Govna projects by the [hand steps](README.md#moving-from-govna) first.
+Move Govna projects by the [hand steps](README.md#moving-from-govna) first. Compatibility ended
+with the folder rename. A [former child](README.md#former-children) can adopt independently.
+
+For earlier gavel releases, the tag's guide paths determine which names to hash. Update checks
+the project's existing layout against those hashes. It checks Git at each original path before
+moving the whole old folder to `gavel/`. It preserves untracked plans, local sections and child
+paths. It changes the registry header to `gavel-children-v1`. An occupied destination blocks the
+move. Review [local links and environment settings](README.md#updating-an-earlier-gavel-project)
+by hand. Continue the active AC and run prep from the new layout.
 
 `gavel drift` and `gavel update` default to the working directory. Both accept explicit paths.
 Only drift accepts `--all` or `-a` for the root and the [private list](README.md#checking-for-drift).
 A lone root manifest selects Go or Rust. Otherwise a unique released script selects the stack.
-Both include children from `govna/children.txt`. Drift checks offline and writes nothing.
+Both include children from `gavel/children.txt`. Drift checks offline and writes nothing.
 After a canon release run `gavel drift --all` from the gavel root. For each drifted adopter,
 write a separate change plan (AC) there to run `gavel update`. Take each AC through its own
 approval stops and release.
@@ -108,7 +116,7 @@ change and makes the decisions. A review exchange with another reviewer runs thr
 | # | Phase | State at the end | Review exchange |
 |---|---|---|---|
 | 1 | Request | The Director's request authorizes the agent to write the AC. | - |
-| 2 | Draft | The agent has searched `history.md` and `plan.md` and written the AC under `govna/`. | - |
+| 2 | Draft | The agent has searched `history.md` and `plan.md` and written the AC under `gavel/`. | - |
 | 3 | Plan review | The agent has fixed clear errors and paired open choices with recommendations and tests. | Automatic, on the AC |
 | 4 | Plan stop | The Director has the plan, review report and any numbered questions with recommendations. The agent stops at `Awaiting Implement.` | - |
 | 5 | Implement | `Implement` approves the plan and recommendations. The agent records decisions, makes the change, adds tests, updates docs and checks the work. | - |

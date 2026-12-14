@@ -1,17 +1,17 @@
 # Children
 
 A child is a separate Git repository that this parent imports at a pinned version and that has no roadmap of
-its own. `govna/children.txt` names each child. Give a repository with its own roadmap, or a second
+its own. `gavel/children.txt` names each child. Give a repository with its own roadmap, or a second
 developing consumer, its own full adoption instead.
 
 ## Add Or Drop A Child
 
-- Add a child under an AC: add its path to `govna/children.txt`, below the `govna-children-v1` line; copy
+- Add a child under an AC: add its path to `gavel/children.txt`, below the `gavel-children-v1` line; copy
   `gavel`'s `canon/child/AGENTS.md` and this parent's `build.sh` into it, and a `.gitignore` and a
-  `CHANGELOG.md` starter only where it has none. For a first child, also copy this file into `govna/`.
-- Drop a child under an AC: remove its line from `govna/children.txt`, and copy `gavel`'s
-  `canon/orphan/AGENTS.md` over its `AGENTS.md`. After the last child, delete `govna/children.txt` and
-  `govna/children.md`.
+  `CHANGELOG.md` starter only where it has none. For a first child, also copy this file into `gavel/`.
+- Drop a child under an AC: remove its line from `gavel/children.txt`, and copy `gavel`'s
+  `canon/orphan/AGENTS.md` over its `AGENTS.md`. After the last child, delete `gavel/children.txt` and
+  `gavel/children.md`.
 
 Use the parent's `gavel update` and `gavel drift` to update and check all listed children.
 Keep the whole child guide, child agreement and parent-stack build script in sync.

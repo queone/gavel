@@ -52,6 +52,7 @@ type destination struct {
 
 // Each parent and its children share one identity, even in a multi-path update.
 type projectCheck struct {
+	folder layout
 	*run
 	identity    *destination
 	textChanged bool
@@ -63,6 +64,7 @@ type run struct {
 	out, errOut      io.Writer
 	status           int
 	pending          []destination
+	moves            []string
 	seen             map[string]string
 }
 
@@ -73,7 +75,7 @@ func (r *run) fail(err error) {
 
 func (r *projectCheck) check(dir, stack, name, version string) string {
 	key := source(stack, name)
-	path := filepath.Join(dir, strings.TrimPrefix(strings.TrimPrefix(name, "starters/"), "child/"))
+	path := filepath.Join(dir, strings.TrimPrefix(strings.TrimPrefix(r.folder.path(name), "starters/"), "child/"))
 	data, err := render(masters, key, r.version)
 	if err != nil {
 		r.fail(err)
@@ -108,7 +110,7 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 	if name == contract {
 		version = installedVersion(prefix)
 	}
-	known := r.index.known(version, r.version, key, prefix)
+	known := r.index.known(version, r.version, r.folder.path(key), prefix)
 	older := version != "" && versionBefore(version, r.version)
 	// Compare the complete released prefix before discounting its version token.
 	identityOnly := name == contract && older && known &&
@@ -174,15 +176,23 @@ func (r *run) project(dir, stack string) {
 	if !r.enter(dir, "parent") {
 		return
 	}
-	guides := filepath.Join(dir, "govna")
-	if info, err := os.Lstat(guides); err == nil {
-		if !info.IsDir() {
-			r.fail(fmt.Errorf("%s: expected directory", guides))
-			return
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	folder, err := projectLayout(dir)
+	if err != nil {
 		r.fail(err)
 		return
+	}
+	if folder == formerFolder {
+		old := filepath.Join(dir, formerFolder)
+		switch r.command {
+		case "init":
+			r.fail(fmt.Errorf("%s: existing layout, migrate before installing", old))
+			return
+		case "drift":
+			fmt.Fprintln(r.out, "drift", old)
+			r.status = max(r.status, 1)
+		case "update":
+			r.moves = append(r.moves, dir)
+		}
 	}
 	if stack == "" {
 		var err error
@@ -192,7 +202,7 @@ func (r *run) project(dir, stack string) {
 			return
 		}
 	}
-	p := projectCheck{run: r}
+	p := projectCheck{run: r, folder: folder}
 	version := p.check(dir, stack, contract, "")
 	for _, name := range shared[1:] {
 		p.check(dir, stack, name, version)
@@ -204,7 +214,7 @@ func (r *run) project(dir, stack string) {
 		}
 		p.check(dir, stack, ".gitignore", "")
 	}
-	dirs, err := children(dir)
+	dirs, err := p.children(dir)
 	if err != nil {
 		r.fail(err)
 		return
@@ -278,12 +288,23 @@ func (r *run) execute(args []string) {
 		return
 	}
 	if r.command == "update" {
+		for _, root := range r.moves {
+			if err := r.checkMove(root); err != nil {
+				r.fail(err)
+			}
+		}
 		for _, c := range r.pending {
 			if err := c.checkGit(); err != nil {
 				r.fail(err)
 			}
 		}
 		if r.status != 0 {
+			return
+		}
+	}
+	for _, root := range r.moves {
+		if err := r.move(root); err != nil {
+			r.fail(err)
 			return
 		}
 	}

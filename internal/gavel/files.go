@@ -20,12 +20,32 @@ type hashes map[string]string
 type catalog map[string]hashes
 
 const contract = "AGENTS.md"
-const registry = "govna/children.txt"
-const guide = "govna/children.md"
+const registry = "gavel/children.txt"
+const currentFolder = "gavel"
+const formerFolder = "govna"
+
+// layout maps current guide names to their paths in a project or release.
+type layout string
+
+func (l layout) path(name string) string {
+	if l == formerFolder {
+		return strings.Replace(name, currentFolder+"/", formerFolder+"/", 1)
+	}
+	return name
+}
+
+func releaseLayout(files fs.FS) layout {
+	if _, err := fs.Stat(files, formerFolder+"/ac-template.md"); err == nil {
+		return formerFolder
+	}
+	return currentFolder
+}
+
+const guide = "gavel/children.md"
 const script = "build.sh"
 const child = "child/AGENTS.md"
 
-var shared = []string{contract, "govna/build-release.md", "govna/development-guidelines.md", "govna/ac-template.md"}
+var shared = []string{contract, "gavel/build-release.md", "gavel/development-guidelines.md", "gavel/ac-template.md"}
 var starters = []string{"starters/README.md", "starters/plan.md", "starters/CHANGELOG.md", "starters/arch.md"}
 var versionLine = regexp.MustCompile("(?m)^`gavel` (v[0-9]+[.][0-9]+[.][0-9]+) owns ")
 
@@ -73,6 +93,7 @@ func hash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) 
 
 func fingerprints(files fs.FS, version string) (hashes, error) {
 	result := hashes{}
+	folder := releaseLayout(files)
 	for _, stack := range []string{"go", "rust"} {
 		if _, err := fs.Stat(files, source(stack, script)); stack == "rust" && err != nil && versionBefore(version, "v0.12.0") {
 			continue
@@ -80,12 +101,13 @@ func fingerprints(files fs.FS, version string) (hashes, error) {
 		names := append([]string{script, guide, child, ".gitignore"}, shared...)
 		names = append(names, starters...)
 		for _, name := range names {
-			key := source(stack, name)
+			currentKey := source(stack, name)
+			key := folder.path(currentKey)
 			s, err := render(files, key, version)
 			if err != nil {
 				return nil, err
 			}
-			prefix, _, err := split(key, s)
+			prefix, _, err := split(currentKey, s)
 			if err != nil {
 				return nil, err
 			}

@@ -1,6 +1,6 @@
 > **Archive through v0.3.0.** The directions, tasks and progress reports below and in
-> [trial/](trial/) describe the trial at the time. They no longer direct current work.
-> See [the plan](plan.md) for open work and [history](history.md) for the proof outcome and settled decisions.
+> [trial/](./) describe the trial at the time. They no longer direct current work.
+> See [the plan](../plan.md) for open work and [history](../history.md) for the proof outcome and settled decisions.
 
 # Next steps: the slim framework
 

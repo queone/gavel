@@ -138,7 +138,7 @@ func TestNoPackagePrepAndRelease(t *testing.T) {
 		t.Run(fmt.Sprintf("go.mod=%v", goMod), func(t *testing.T) {
 			t.Parallel()
 			dir := writeNoPackageFixture(t, goMod)
-			acFile := filepath.Join(dir, "govna", "ac1-adopt.md")
+			acFile := filepath.Join(dir, "gavel", "ac1-adopt.md")
 			writeBuildFixture(t, acFile, []byte("# AC1 Adopt\n\n## Status\n\n`PENDING` - awaiting Package.\n"), 0o644)
 			gitFixture(t, dir, "add", ".")
 			gitFixture(t, dir, "commit", "-qm", "draft adoption")

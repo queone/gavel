@@ -16,7 +16,7 @@ const (
 	planCheckPassLine   = "plan.md lines fit and its IE items sit under ### Deferred or ### Open."
 	planCheckOneFinding = "plan.md check found 1 issue(s)"
 	// The places the scan allows, named on its count line.
-	bareIDPlaces      = "; identifiers belong only in CHANGELOG.md and govna/ac<N>-<slug>.md, AC and AT also in govna/ac-template.md, IE also in plan.md\n"
+	bareIDPlaces      = "; identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in plan.md\n"
 	bareIDChildPlaces = "; a child repository allows them nowhere\n"
 )
 
@@ -42,13 +42,13 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 	files := map[string]string{
 		"README.md":                "# Widget\n\nUse `Package AC70+AC71` to release.\nUse `Package AC<N>+AC<M>` instead.\nACs, FAT32, " + "_" + "AT1, and AC1x hold none.\nThe player decodes AC3 audio.\n",
 		"history.md":               "# History\n\nShipped in AT3.\n<!-- Historical: AC12 shipped this -->\n",
-		"govna/notes.md":           "See AC4.\n",
+		"gavel/notes.md":           "See AC4.\n",
 		"arch.md":                  "See AT6.\n",
 		"docs/guide.md":            "# Guide\n\nSupports IE11.\n",
 		"index.md":                 "Published under AT7.\n",
 		"life/prompt-cards.md":     "Copy video, AC3 audio at 640k.\n",
-		"govna/ac-template.md":     "**AT1** [Automated]\n\nSee IE2.\n",
-		"govna/ac81-example.md":    "# AC81 Example\n",
+		"gavel/ac-template.md":     "**AT1** [Automated]\n\nSee IE2.\n",
+		"gavel/ac81-example.md":    "# AC81 Example\n",
 		"plan.md":                  "# Plan\n\n- IE5: Explore a scan; see AC3 and IE9.\nNext: IE5.\n",
 		"CHANGELOG.md":             emptyChangelog + "| 1.0.0 | AC12 shipped |\n",
 		"internal/x/testdata/g.md": "AC1 fixture\n",
@@ -59,16 +59,16 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 		bareIDFinding("README.md", 3, "AC71"),
 		bareIDFinding("history.md", 3, "AT3"),
 		bareIDFinding("README.md", 6, "AC3"),
-		bareIDFinding("govna/notes.md", 1, "AC4"),
+		bareIDFinding("gavel/notes.md", 1, "AC4"),
 		bareIDFinding("arch.md", 1, "AT6"),
-		bareIDFinding("govna/ac-template.md", 3, "IE2"),
+		bareIDFinding("gavel/ac-template.md", 3, "IE2"),
 		bareIDFinding("plan.md", 3, "AC3"),
 	}
-	untracked := bareIDFinding("govna/draft.md", 1, "AT9")
+	untracked := bareIDFinding("gavel/draft.md", 1, "AT9")
 	child := []string{
 		bareIDFinding("CHANGELOG.md", 6, "AC12"),
-		bareIDFinding("govna/ac81-example.md", 1, "AC81"),
-		bareIDFinding("govna/ac-template.md", 1, "AT1"),
+		bareIDFinding("gavel/ac81-example.md", 1, "AC81"),
+		bareIDFinding("gavel/ac-template.md", 1, "AT1"),
 		bareIDFinding("plan.md", 3, "IE5"),
 		bareIDFinding("plan.md", 3, "IE9"),
 		bareIDFinding("plan.md", 4, "IE5"),
@@ -95,10 +95,10 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 		}
 	}
 	repo := t.TempDir()
-	write(repo, map[string]string{".gitignore": "govna/ignored.md\n", "govna/ignored.md": "AT8 ignored\n"})
+	write(repo, map[string]string{".gitignore": "gavel/ignored.md\n", "gavel/ignored.md": "AT8 ignored\n"})
 	gitFixture(t, repo, "init", "-q")
 	gitFixture(t, repo, "add", "-A")
-	writeBuildFixture(t, filepath.Join(repo, "govna", "draft.md"), []byte("AT9 note\n"), 0o644)
+	writeBuildFixture(t, filepath.Join(repo, "gavel", "draft.md"), []byte("AT9 note\n"), 0o644)
 	// A link counts by its own path, so the scan skips it.
 	if err := os.Symlink("README.md", filepath.Join(repo, "readme-link.md")); err != nil {
 		t.Fatal(err)
@@ -118,11 +118,11 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 	for path, body := range map[string]string{
 		"README.md":            "# Widget\n\nUse `Package AC<N>+AC<M>` instead.\nACs, FAT32, " + "_" + "AT1, and AC1x hold none.\n",
 		"history.md":           "# History\n\n<!-- Historical: AC12 shipped this -->\n",
-		"govna/ac-template.md": "**AT1** [Automated]\n",
-		"govna/notes.md":       "See the note.\n",
+		"gavel/ac-template.md": "**AT1** [Automated]\n",
+		"gavel/notes.md":       "See the note.\n",
 		"arch.md":              "# Architecture\n",
 		"plan.md":              "# Plan\n\n- IE5: Explore a scan after IE9.\nNext: IE5.\n",
-		"govna/draft.md":       "A note\n",
+		"gavel/draft.md":       "A note\n",
 	} {
 		writeBuildFixture(t, filepath.Join(repo, filepath.FromSlash(path)), []byte(body), 0o644)
 	}
@@ -209,7 +209,7 @@ func TestPlanCheck(t *testing.T) {
 		{"starter", string(mustRead(t, canonPath("starters/plan.md"))), "", ""},
 		{"conforming", head + "- IE1: One.\n  Two.\n", "", ""},
 		{"single token", head + "- IE1: " + strings.Repeat("t", 130) + "\n", "", ""},
-		{"pointer only", head + "- IE1: x\n  → govna/ac1-" + strings.Repeat("p", 110) + ".md\n", "", ""},
+		{"pointer only", head + "- IE1: x\n  → gavel/ac1-" + strings.Repeat("p", 110) + ".md\n", "", ""},
 		{"fenced line", head + "```\n" + strings.Repeat("f ", 55) + "f\n```\n", "", ""},
 		{"nested fence", head + "````\n```\n" + strings.Repeat("n ", 55) + "n\n````\n", "", ""},
 		{"multibyte at 110", prose(strings.Repeat("é", 110)), "", ""},
@@ -226,7 +226,7 @@ func TestPlanCheck(t *testing.T) {
 		{"loose item", "# widget Plan\n\n" + line + "- IE1: x\n\n### Deferred\n\n### Open\n", "", "plan.md:"},
 		{"missing open", "# widget Plan\n\n" + line + "### Deferred\n", "", "plan.md:"},
 		{"open first", "# widget Plan\n\n" + line + "### Open\n\n### Deferred\n", "", "plan.md:"},
-		{"split pointer", head + "- IE1: x →\n  govna/ac1-a.md\n", "", "plan.md:"},
+		{"split pointer", head + "- IE1: x →\n  gavel/ac1-a.md\n", "", "plan.md:"},
 		{"after nested", head + "````\n```\n````\n" + strings.Repeat("a ", 55) + "b\n", "", "plan.md:"},
 		{"direction", head + "## Product Direction\n\nx\n", "", "plan.md:"},
 		{"no line", ideas + tail + "- IE1: One.\n", "",

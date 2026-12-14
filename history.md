@@ -2,6 +2,18 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.16.0
+
+Changed:
+- Shared guides, plans and child lists now live in `gavel/`. Update moves the earlier gavel
+  layout and keeps local files. Go and Rust use the new paths and `GAVEL_*` settings.
+- The [archived trial notes](trial/next-steps.md) now live with the rest of the trial.
+
+Decisions:
+- This release ends Govna compatibility. [Moving from Govna](README.md#moving-from-govna)
+  remains a manual process. The binary recognizes earlier gavel releases only.
+- Keep the former child notice under gavel. It points to [standalone adoption](README.md#former-children).
+
 ## v0.15.0
 
 Changed:
@@ -159,11 +171,11 @@ Decisions:
 
 Changed:
 - [The plan](plan.md) holds open work and the evidence for deciding whether plan review stays automatic.
-- [The trial notes](next-steps.md) and [source files](trial/) remain available as an archive.
+- [The trial notes](trial/next-steps.md) and [source files](trial/) remain available as an archive.
 
 Decisions:
 - On 2026-12-12 the Director chose to split the records during the proof, superseding the
-  [proposal to wait](next-steps.md#next).
+  [proposal to wait](trial/next-steps.md#next).
 - Keep proof records in [the plan](plan.md) until the release that decides automatic plan review
   records the outcome here.
 - After [nine releases in the trial repo](trial/conclusion.md), the Director chose on 2026-12-11 to
@@ -172,16 +184,16 @@ Decisions:
 - Keep trial rules out of Govna's full contract for now.
 - Use [the findings](trial/findings-by-kind.md) to address weak spots without ranking the writers.
 - Keep personal preferences in each agent's settings.
-- Group rules by task, as the [trial lessons](next-steps.md) recommend.
+- Group rules by task, as the [trial lessons](trial/next-steps.md) recommend.
 - Prefer a tool or check over a rule when it can prevent the same mistake.
 - Review [64 jobs](trial/function-inventory-codex.md) in [23 groups](trial/grouping-review-codex.md)
   across [six batches](trial/reviews/) of supported projects.
 - Keep Rust in scope on the evidence of generated files, as agreed in the
-  [scope review on 2026-12-11](next-steps.md#step-3-deep-reviews-done-2026-12-11).
+  [scope review on 2026-12-11](trial/next-steps.md#step-3-deep-reviews-done-2026-12-11).
 - Leave utility version rules out of Swift.
 - Give documentation-only repositories their own agreement.
-- Exclude the retired Terraform support from the [review scope](next-steps.md#step-3-scope-the-director-2026-12-11).
-- Use the [eight stops on 2026-12-12](next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director)
+- Exclude the retired Terraform support from the [review scope](trial/next-steps.md#step-3-scope-the-director-2026-12-11).
+- Use the [eight stops on 2026-12-12](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director)
   to assign each job to the [contract, a guide or a tool](trial/step3-result.md).
 - Accept approval only from the Director in the session or from a rule in the agreement.
 - Require the Director's permission for a sub-agent.
@@ -201,14 +213,14 @@ Decisions:
 - Restrict releases to the release branch.
 - Release only the exact tree that preparation produced.
 - Cut duplicate work using the [build map](trial/build-map.md). The [2026-12-12 measurements](trial/log.md)
-  and [release notes](next-steps.md#next) show 3,594 lines initially, 3,024 after cuts, 3,093 after
+  and [release notes](trial/next-steps.md#next) show 3,594 lines initially, 3,024 after cuts, 3,093 after
   fixes and 2,893 after the final pass.
 - Copy files by hand during the proof.
 - Omit Govna's sync files from `gavel` and remove the copies from an adopter.
 - Release children before their parent.
 - Keep the former child notice until the compatibility decision.
 - Retain link and cross-reference checks in the documentation editing guide.
-- Require [three clean releases](next-steps.md#next) of planned changes with no framework fault
+- Require [three clean releases](trial/next-steps.md#next) of planned changes with no framework fault
   needing a fix.
 - Count a release only when both reviews and both stops follow the agreement and `parle guide`.
 - Test gaps in coverage separately before comparing the frameworks.

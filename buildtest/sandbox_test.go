@@ -98,7 +98,7 @@ func TestGoReleaseSignalCleansOwnedOutputs(t *testing.T) {
 	t.Parallel()
 	dir, remote := t.TempDir(), filepath.Join(t.TempDir(), "origin.git")
 	prepareReleaseFixture(t, dir, "1.0.0", "AC29 release", remote)
-	tmpRoot, staging := filepath.Join(t.TempDir(), "tmp"), filepath.Join(t.TempDir(), ".govna-install-widget.fixture")
+	tmpRoot, staging := filepath.Join(t.TempDir(), "tmp"), filepath.Join(t.TempDir(), ".gavel-install-widget.fixture")
 	if err := os.Mkdir(tmpRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
