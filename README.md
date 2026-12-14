@@ -3,14 +3,14 @@
 `gavel` gives coding agents a project agreement (`AGENTS.md`), guides, starters and a
 `build.sh` that checks, prepares and releases a repository. It no longer shares a file layout
 or command settings with Govna. `gavel` is the lighter, faster form of Govna.
-Each repository that uses Govna will move to `gavel`, and then Govna is frozen.
+Govna is frozen. Each repository that uses Govna will move to `gavel`.
 Govna stays usable, and it is the reference for judging whether `gavel` should grow.
 See [Moving from Govna](#moving-from-govna) for the manual move.
 
 ## Layout
 
 - `canon/` holds the masters and `embed.go`, which packages them for the binary.
-- `cmd/gavel/` and `internal/gavel/` install and check shared files in Go and Rust projects (adopters).
+- `cmd/gavel/` and `internal/gavel/` install and check shared files in Go, Rust and Swift projects (adopters).
 - `buildtest/` tests builds and installation. Run `go test ./internal/gavel/` for project file checks.
 - [Project Rules](AGENTS.md#project-rules) list the master files by folder and explain how to change
   and copy them. These rules stay in `gavel`.
@@ -24,14 +24,16 @@ session, one with no project contract loaded.
 
 ## Adopting
 
-Go is required, including for Rust projects. Install the binary with
+Go is required, including for Rust and Swift projects. Install the binary with
 `go install github.com/queone/gavel/cmd/gavel@latest`. Put Go's binary folder on your PATH.
 Install `parle` v0.25.0 or later for reviews. Run `gavel` for help or `gavel version` for the canon version.
 
-Run `gavel init go` or `gavel init rust` at a new Git repository's root. It installs the agreement,
-guides, executable Bash build script and starters, including `.gitignore`. It leaves child repositories alone.
-It refuses if any destination exists. Add local rules under `## Project Rules` and local guide text under `## Project Practices`.
-Swift and DOC still need build scripts.
+Run `gavel init go`, `gavel init rust` or `gavel init swift` at a new Git repository's root. It installs
+the agreement, guides, executable Bash build script and starters, including `.gitignore`. It leaves child
+repositories alone. It refuses if any destination exists. Add local rules under `## Project Rules` and
+local guide text under `## Project Practices`. DOC still needs a build script.
+The Swift script builds a SwiftPM package with Swift 6 on macOS. It installs each executable product
+into `SWIFT_BIN_HOME`, or `~/.local/bin` when that is unset.
 
 For an existing adoption run `gavel drift`, then `gavel update` under an approved change plan.
 Review the Git diff and run the project's build. Both commands default to the current directory
@@ -80,7 +82,7 @@ For a Govna project use the [hand steps](#moving-from-govna) instead.
 ## Former children
 
 A former child has an agreement and build script already. Use the tag printed by `gavel version`
-and the [file map](arch.md#folder-map) to adopt it as a standalone Go or Rust project by hand.
+and the [file map](arch.md#folder-map) to adopt it as a standalone Go, Rust or Swift project by hand.
 Save local work. Replace the former child notice with the tagged `canon/AGENTS.md`, fill in its
 version and restore any project rules held by the parent. Copy the stack's executable script,
 template and guides into place. Keep existing starters, adding only those missing. Check
@@ -88,7 +90,7 @@ template and guides into place. Keep existing starters, adding only those missin
 
 ## Moving from Govna
 
-These steps cover Go and Rust. Skip the final Govna sync. Use the tag printed by `gavel version`.
+These steps cover Go, Rust and Swift. Skip the final Govna sync. Use the tag printed by `gavel version`.
 Complete these hand steps first. The binary has no Govna fingerprints.
 Read each original with `git show <tag>:<path>` from the framework root. For example,
 `git show <tag>:canon/AGENTS.md` prints the released agreement.
@@ -101,13 +103,13 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
    layout. For example, point the Product Direction rule to `arch.md` instead of `plan.md`.
    If `CLAUDE.md` is a symlink to `AGENTS.md`, delete the symlink.
 2. Copy `canon/gavel/ac-template.md` to `gavel/`. Copy `build-release.md` and
-   `development-guidelines.md` into that folder from `canon/gavel/` for Go or
-   `canon/stacks/rust/gavel/` for Rust. Restore each guide's local text under
+   `development-guidelines.md` into that folder from `canon/gavel/` for Go, or from
+   `canon/stacks/<stack>/gavel/` for Rust and Swift. Restore each guide's local text under
    `## Project Practices`. The template has no local section.
    If there are children, install the complete `canon/gavel/children.md` guide. Change only
    the header of `gavel/children.txt` to `gavel-children-v1`. Put `canon/child/AGENTS.md` and
    the executable parent script in each child after preserving any local rules in the parent.
-3. Copy `canon/stacks/go/build.sh` or `canon/stacks/rust/build.sh` to the project root as
+3. Copy the stack's script, such as `canon/stacks/swift/build.sh`, to the project root as
    `build.sh`. Run `chmod +x build.sh` there. Delete the project's tests of Govna's old `build.sh`.
 4. Remove the following files if present, plus any other Govna-only files left in `gavel/`
    by older versions. Check the old release or project history to identify them. Stop and ask
@@ -122,21 +124,22 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
    - `gavel/README.md`
    - `gavel/roles.md`
 
-5. Review local paths, plan links, environment variables and ignore rules as in
+5. Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.
+6. Review local paths, plan links, environment variables and ignore rules as in
    [Updating an earlier gavel project](#updating-an-earlier-gavel-project).
    Fix references to removed files in the root `arch.md` and `README.md`. The build rejects bare
    change plan (AC) numbers in these docs. Replace old AC references with the release numbers
    that shipped the work.
-6. Move Product Direction from `plan.md` to `arch.md`. Follow `canon/starters/plan.md` for
+7. Move Product Direction from `plan.md` to `arch.md`. Follow `canon/starters/plan.md` for
    the layout. Keep ideas under Deferred or Open with their numbers. Use `git log -p plan.md`
    to set Highest IE number used to the largest idea number ever used, including removed ideas.
    Older Govna versions allowed 120 characters per line. Current Govna and `gavel` use 110,
    so you may need to rewrap `plan.md`. Stop and ask before dropping any section without a
    clear destination.
-7. If the Unreleased row in `CHANGELOG.md` lists work, check the release history. Clear the row's
+8. If the Unreleased row in `CHANGELOG.md` lists work, check the release history. Clear the row's
    summary only after confirming that all the listed work shipped. Run `./build.sh` in the project.
    Fix project tests that pin Govna's document layout and rerun the build. Report unrelated failures.
-8. Check the diff for lost rules and practices. Run `gavel drift` in the project. If the hand
+9. Check the diff for lost rules and practices. Run `gavel drift` in the project. If the hand
    copies match, `gavel update` has nothing to write. Finish the migration through its own release
    before asking update to overwrite any file changed during the move.
    Add the sibling folder name to the private list and run `gavel drift --all` from the framework root.
@@ -150,9 +153,10 @@ It checks the root and reads `$XDG_CONFIG_HOME/gavel/adopters.txt`. Never combin
 If `XDG_CONFIG_HOME` is empty or unset, use `$HOME/.config/gavel/adopters.txt`.
 The selected base directory must be absolute. Create the list yourself outside the repository.
 
-The binary selects Go from a root `go.mod` or Rust from a root `Cargo.toml`. With both files
-or neither, the project's `build.sh` must match exactly one released script. Otherwise the
-check is incomplete. Both modes use the selected language's guides and script.
+The binary selects Go from a root `go.mod`, Rust from a root `Cargo.toml` or Swift from a root
+`Package.swift`. With more than one of these files or none, the project's `build.sh` must match exactly
+one released script. Otherwise the check is incomplete. Both modes use the selected language's guides
+and script.
 
 Use one literal sibling folder name per line, relative to the physical parent of `gavel`. Spaces and
 dots in names are fine. Do not use paths, `.`, `..` or comments. The binary ignores blank

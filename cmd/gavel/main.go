@@ -9,13 +9,13 @@ import (
 	"github.com/queone/gavel/internal/gavel"
 )
 
-const programVersion = "0.18.1"
+const programVersion = "0.19.0"
 
 const description = `Install, update and check shared project files
 github.com/queone/gavel
 
 Usage
-  gavel init go|rust
+  gavel init go|rust|swift
   gavel update [PATH ...]
   gavel drift [PATH ... | --all]
   gavel version

@@ -2,6 +2,44 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.19.0
+
+Added:
+- The canon has a Swift `build.sh` master, written from Govna's final Swift script. It builds, tests
+  and installs a SwiftPM package, prepares a release and releases it.
+- `gavel init swift`, `gavel update` and `gavel drift` handle a Swift project. A lone root
+  `Package.swift` selects Swift.
+- Swift has its own build and release guide.
+- `README.md` covers Swift in the move from Govna. That move now asks each stack to add `.env` to
+  `.gitignore`.
+
+Changed:
+- A Go or Rust project that also holds a root `Package.swift` counts as having two manifests, so its
+  `build.sh` must match a released script.
+
+Decisions:
+- Govna is frozen, as of its v0.104.2. Each repository that uses Govna will move to `gavel` (the
+  Director, 2026-12-14). This replaces the v0.18.0 wording.
+- The Swift master takes its shared parts from the Rust master as they are, and holds a third copy.
+  One source for the shared parts is a later idea.
+- The Swift script does not probe a utility's `--version` output. The Swift guide says so.
+- The Swift master has no guard for a plan file that Git ignores.
+- Swift prep keeps Govna's order: build, write, build and install. It writes no version into a
+  Swift file; the Git tag holds it.
+- A Swift dry run calls no `swift`. A build's closing hint names prep, and only a finished prep
+  prints the release command.
+- Swift prep stops when `swift package dump-package` fails. Govna read that as a package without
+  dependencies.
+
+Risks:
+- The Swift override scan reads `Package.swift` as text. It misses a `.package(path:)` whose path
+  is held in a variable or follows a comment, so prep and release can accept that child override.
+  A comment that holds `.package(path:)` after other text can block them.
+- The masters hold three copies of the shared script parts, and no test compares them.
+- The Swift tests ran on macOS with Swift 6.4.2. Linux and Xcode projects are not covered.
+- After-release test: in the adopter round, the first Swift repository passes `./build.sh` and one
+  release with this master.
+
 ## v0.18.1
 
 Changed:

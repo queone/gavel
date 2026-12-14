@@ -62,8 +62,8 @@ func installGuides(t *testing.T, dir, stack string) {
 	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), append(data, []byte("\nkeep local\n")...), 0644)
 	for _, name := range []string{"ac-template.md", "development-guidelines.md", "build-release.md"} {
 		src := "gavel/" + name
-		if stack == "rust" && name != "ac-template.md" {
-			src = "stacks/rust/" + src
+		if stack != "go" && name != "ac-template.md" {
+			src = "stacks/" + stack + "/" + src
 		}
 		content := mustRead(t, canonPath(src))
 		if name != "ac-template.md" {
@@ -75,11 +75,12 @@ func installGuides(t *testing.T, dir, stack string) {
 }
 
 func TestGovnaMove(t *testing.T) {
-	for _, stack := range []string{"go", "rust"} {
+	for _, stack := range []string{"go", "rust", "swift"} {
 		t.Run(stack, func(t *testing.T) {
 			var dir string
 			var build func()
-			if stack == "go" {
+			switch stack {
+			case "go":
 				f := newGoBuildFixture(t)
 				dir = f.dir
 				gitCommitAll(t, dir)
@@ -89,9 +90,12 @@ func TestGovnaMove(t *testing.T) {
 					}
 					f.assertNoArtifacts(t)
 				}
-			} else {
+			case "rust":
 				dir = fakeRust(t, "lib")
 				build = func() { rustRun(t, dir, true) }
+			default:
+				dir = fakeSwift(t, "lib")
+				build = func() { swiftRun(t, dir, true) }
 			}
 			child := filepath.Join(filepath.Dir(dir), "child")
 			write := func(path, text string) { writeBuildFixture(t, filepath.Join(dir, path), []byte(text), 0644) }
@@ -183,7 +187,7 @@ func TestFormerChild(t *testing.T) {
 }
 
 func TestScriptNames(t *testing.T) {
-	for _, master := range [][]byte{masterScript(t), rustMaster(t)} {
+	for _, master := range [][]byte{masterScript(t), rustMaster(t), swiftMaster(t)} {
 		dir := t.TempDir()
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0755)
 		gitCommitAll(t, dir)

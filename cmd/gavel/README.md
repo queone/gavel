@@ -5,12 +5,12 @@ See the [project guide](../../README.md) for installation and migration.
 ### Usage
 
 ```text
-gavel v0.18.1
+gavel v0.19.0
 Install, update and check shared project files
 github.com/queone/gavel
 
 Usage
-  gavel init go|rust
+  gavel init go|rust|swift
   gavel update [PATH ...]
   gavel drift [PATH ... | --all]
   gavel version

@@ -128,7 +128,13 @@ func TestGavelInstall(t *testing.T) {
 	gavelCommand(t, rust, exe, 0, "init", "rust")
 	gavelCommand(t, rust, exe, 0, "drift")
 	gavelCommand(t, rust, exe, 0, "update")
-	for stack, project := range map[string]string{"go": dst, "rust": rust} {
+	swift := t.TempDir()
+	gitFixture(t, swift, "init", "-q")
+	gavelCommand(t, swift, exe, 0, "init", "swift")
+	gavelCommand(t, swift, exe, 0, "drift")
+	gavelCommand(t, swift, exe, 0, "update")
+	gavelCommand(t, swift, exe, 2, "init", "swift")
+	for stack, project := range map[string]string{"go": dst, "rust": rust, "swift": swift} {
 		if _, err := os.Lstat(filepath.Join(project, "govna")); !os.IsNotExist(err) {
 			t.Fatal(stack, "legacy folder")
 		}

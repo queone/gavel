@@ -10,13 +10,13 @@ Keeping them separate lets a project set local rules and keep its own records.
 |---|---|
 | Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the [plan](plan.md), [history](history.md) and [archived trial notes](trial/next-steps.md). The v0.6.0 history entry explains why plan review stays automatic. |
 | `gavel/` | The guides this project uses and its active written change plans (ACs). |
-| `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go and Rust canon. |
+| `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go, Rust and Swift canon. |
 | `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
 | `canon/` | The shared agreement, the masters below and `embed.go` to package them. |
 | `canon/gavel/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
 | `canon/starters/` | Initial documents for a new code repository. |
 | `canon/stacks/` | Groups files by programming language. |
-| `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore`. Go and Rust have a `build.sh`. |
+| `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore` and a `build.sh`. |
 | `canon/stacks/<stack>/gavel/` | Rust and Swift replacements for selected shared guides. |
 | `canon/doc/` | The agreement for a documentation-only repository (DOC). |
 | `canon/doc/gavel/` | The DOC editing guide. |
@@ -43,9 +43,9 @@ The numbers are Govna's 64 jobs in the [job map](trial/job-map.md). A `##` name 
 | Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep `build.sh` self-contained. |
 | Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. 37 and 39: [none, by decision](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director), Govna's general data advice was cut, since no failure was found that it prevents (stop 3, 2026-12-12). |
-| Utility help and versions | 45-47 | `gavel/development-guidelines.md`; the help and version probes in `build.sh`. |
+| Utility help and versions | 45-47 | `gavel/development-guidelines.md`; the help and version probes in `build.sh`; the Swift script has none. |
 | DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md`. |
-| Stack builds and installs | 50-52 57 | `build.sh`; `canon/stacks/rust/gavel/build-release.md` for Rust. |
+| Stack builds and installs | 50-52 57 | `build.sh`; `canon/stacks/<stack>/gavel/build-release.md` for Rust and Swift. |
 | Release | 34 36 53-56 58-60 | `## Release`; `gavel/build-release.md`; `build.sh`; `history.md`; `.gitignore`. |
 | Canon copies and their updates | 06 61 62 | `gavel init`, `gavel drift` and `gavel update`; the root Project Rules. For 62, an ordinary AC in the adopter replaces Govna's adoption plans. |
 | Parents and children | 63 64 | `canon/gavel/children.md`; `canon/child/AGENTS.md` and `canon/orphan/AGENTS.md`; `build.sh`. |
@@ -63,13 +63,13 @@ For a new Go project, the paths on the right start at the project's root.
 | `canon/starters/` | `README.md`, `arch.md`, `plan.md` and `CHANGELOG.md` |
 | `canon/stacks/go/.gitignore` | `.gitignore` |
 
-A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust supplies its own
-build and release guide and development guidelines. Swift replaces only the development guidelines.
+A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust and Swift each supply
+their own build and release guide and development guidelines.
 DOC uses its own agreement, editing guide and starters, plus the shared `canon/gavel/ac-template.md`.
-For Rust, substitute `canon/stacks/rust/build.sh` and `canon/stacks/rust/.gitignore` in the table.
-Go and Rust have self-contained scripts. The Rust script checks libraries and utilities with
-Cargo. A full build installs utilities, including the build after prep edits. Release verifies
-the prepared tree and commits, tags and pushes without rebuilding.
+For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the table.
+Each script is self-contained. The Rust script uses Cargo and the Swift script uses SwiftPM. In both,
+a full build installs utilities, including the build after prep edits, and release verifies the
+prepared tree and commits, tags and pushes without rebuilding. The Swift tag alone holds the version.
 
 ### Why the guides stay separate
 

@@ -18,7 +18,7 @@ func TestPlainHelp(t *testing.T) {
 	if !ok || !closed || usage != plain {
 		t.Fatal("usage differs from help")
 	}
-	for _, part := range []string{"  gavel update [PATH ...]\n", "  gavel drift [PATH ... | --all]\n", "-a, --all       Drift only", "Examples\n  gavel drift --all\n  gavel update\n  gavel init go\n"} {
+	for _, part := range []string{"  gavel init go|rust|swift\n", "  gavel update [PATH ...]\n", "  gavel drift [PATH ... | --all]\n", "-a, --all       Drift only", "Examples\n  gavel drift --all\n  gavel update\n  gavel init go\n"} {
 		if strings.Count(plain, part) != 1 {
 			t.Fatal(part)
 		}

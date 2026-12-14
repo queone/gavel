@@ -140,7 +140,7 @@ func (p *projectCheck) children(dir string) ([]string, error) {
 
 func (r *run) stack(dir string) (string, error) {
 	var stack string
-	for file, lang := range map[string]string{"go.mod": "go", "Cargo.toml": "rust"} {
+	for file, lang := range map[string]string{"go.mod": "go", "Cargo.toml": "rust", "Package.swift": "swift"} {
 		info, err := os.Stat(filepath.Join(dir, file))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -161,7 +161,7 @@ func (r *run) stack(dir string) (string, error) {
 	}
 	s, _, err := readFile(filepath.Join(dir, script))
 	if err == nil {
-		for _, lang := range []string{"go", "rust"} {
+		for _, lang := range stacks {
 			if r.index.known("", "", source(lang, script), s) {
 				if stack != "" {
 					return "", fmt.Errorf("%s: ambiguous build script", dir)
@@ -171,7 +171,7 @@ func (r *run) stack(dir string) (string, error) {
 		}
 	}
 	if stack == "" {
-		return "", fmt.Errorf("%s: cannot identify Go or Rust", dir)
+		return "", fmt.Errorf("%s: cannot identify Go, Rust or Swift", dir)
 	}
 	return stack, nil
 }

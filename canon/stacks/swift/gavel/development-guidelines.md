@@ -45,5 +45,6 @@ Keep repo-specific practices in `## Project Practices`; the shared text above it
 - Keep project-level `.swiftpm/` configuration tracked.
 - Document public APIs with documentation comments.
 - Avoid Xcode-only assumptions in cross-platform SwiftPM code.
+- `build.sh` does not check a utility's `--version` output.
 
 ## Project Practices

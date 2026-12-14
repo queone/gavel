@@ -49,8 +49,13 @@ var shared = []string{contract, "gavel/build-release.md", "gavel/development-gui
 var starters = []string{"starters/README.md", "starters/plan.md", "starters/CHANGELOG.md", "starters/arch.md"}
 var versionLine = regexp.MustCompile("(?m)^`gavel` (v[0-9]+[.][0-9]+[.][0-9]+) owns ")
 
+var stacks = []string{"go", "rust", "swift"}
+
+// firstRelease names the release that first shipped a stack's build script.
+var firstRelease = map[string]string{"rust": "v0.12.0", "swift": "v0.19.0"}
+
 func source(stack, name string) string {
-	if name == script || name == ".gitignore" || (stack == "rust" && (name == shared[1] || name == shared[2])) {
+	if name == script || name == ".gitignore" || (stack != "go" && (name == shared[1] || name == shared[2])) {
 		return "stacks/" + stack + "/" + name
 	}
 	return name
@@ -68,7 +73,10 @@ func render(files fs.FS, name, version string) (string, error) {
 // split separates the first exact boundary and everything following it.
 func split(name, s string) (string, string, error) {
 	var heading string
-	switch strings.TrimPrefix(name, "stacks/rust/") {
+	for _, stack := range stacks {
+		name = strings.TrimPrefix(name, "stacks/"+stack+"/")
+	}
+	switch name {
 	case contract:
 		heading = "## Project Rules"
 	case shared[1], shared[2]:
@@ -94,8 +102,8 @@ func hash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) 
 func fingerprints(files fs.FS, version string) (hashes, error) {
 	result := hashes{}
 	folder := releaseLayout(files)
-	for _, stack := range []string{"go", "rust"} {
-		if _, err := fs.Stat(files, source(stack, script)); stack == "rust" && err != nil && versionBefore(version, "v0.12.0") {
+	for _, stack := range stacks {
+		if _, err := fs.Stat(files, source(stack, script)); err != nil && firstRelease[stack] != "" && versionBefore(version, firstRelease[stack]) {
 			continue
 		}
 		names := append([]string{script, guide, child, ".gitignore"}, shared...)

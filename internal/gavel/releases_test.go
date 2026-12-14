@@ -152,7 +152,7 @@ func TestReleaseIndex(t *testing.T) {
 			t.Fatalf("bad fingerprints for %s", tag)
 		}
 		if versionBefore(tag, current(t)) {
-			for _, stack := range []string{"go", "rust"} {
+			for _, stack := range stacks {
 				if _, ok := h[source(stack, script)]; !ok {
 					continue
 				}

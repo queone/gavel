@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -251,8 +252,8 @@ func (r *run) execute(args []string) {
 	}
 	switch r.command {
 	case "init":
-		if len(args) != 1 || (args[0] != "go" && args[0] != "rust") {
-			r.fail(errors.New("expected init go or init rust"))
+		if len(args) != 1 || !slices.Contains(stacks, args[0]) {
+			r.fail(errors.New("expected init go, init rust or init swift"))
 			return
 		}
 		r.project(root, args[0])
