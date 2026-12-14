@@ -2,6 +2,24 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.23.0
+
+Changed:
+- The [job map](arch.md#which-file-carries-each-job) pairs the 64 original jobs with their
+  current homes. The [plan](plan.md) separates audit defects from open decisions.
+- The Director asked Govna to update its citation to distinguish the original evidence
+  from the current map and to evaluate the benchmark suggestions.
+
+Removed:
+- Retired the 35 trial files. Use `git ls-tree -r v0.22.0 trial` to list the evidence
+  and `git show v0.22.0:trial/next-steps.md` to read the decisions.
+
+Decisions:
+- In v0.1.1, review limits moved to `parle guide` without new enforcement. This required
+  `parle` v0.25.0 or later.
+- In v0.1.1, an unnecessary upgrade test for temporary data led us to require migration
+  plans only for data that outlives a run.
+
 ## v0.22.0
 
 Removed:
@@ -112,8 +130,8 @@ Risks:
 ## v0.18.0
 
 Added:
-- `arch.md` has a table that shows which file or tool carries each of Govna's 64 jobs in the
-  [job map](trial/job-map.md). Jobs 12, 37 and 39 have no carrier, by decision.
+- The [job map](arch.md#which-file-carries-each-job) shows which file or tool carries
+  each of Govna's 64 jobs. We chose to omit 12, 37 and 39.
 
 Changed:
 - `arch.md` no longer repeats the adoption, update and drift steps. `README.md` holds them.
@@ -153,7 +171,7 @@ Risks:
 Changed:
 - Shared guides, plans and child lists now live in `gavel/`. Update moves the earlier gavel
   layout and keeps local files. Go and Rust use the new paths and `GAVEL_*` settings.
-- The [archived trial notes](trial/next-steps.md) now live with the rest of the trial.
+- The trial notes moved from the root into the trial records.
 
 Decisions:
 - This release ends Govna compatibility. [Moving from Govna](README.md#moving-from-govna)
@@ -238,7 +256,7 @@ Added:
 - After a release changes `canon/`, the agent runs `./drift.sh` with paths for `gavel` and an adopter.
 
 Changed:
-- The [workflow notes](trial/repeated-workflow-text.md) moved into the trial records.
+- The workflow notes moved into the trial records.
 
 Decisions:
 - The Director chose a read-only script and dropped the planned `render` and `--version` commands.
@@ -264,13 +282,21 @@ Removed:
 
 Decisions:
 - The Director kept all twenty open gaps between `gavel` and Govna and added no rule to the canon.
-  The [job walk](trial/job-walk.md) gives the reason for each decision.
+  A safeguard must catch a real failure that would escape detection and cost more than the rule.
+- Existing rules cover reporting contradictions (07), recording decisions (21) and
+  keeping build results current (26). The upkeep guide and a Plain session cover 08.
+- Review covers 02, 09, 25, 29 and 41. The Director approves delegation (11) and
+  can request another review after a self-review (13).
+- Visible stops cover 05, 15 and 23. The harness reports denied edits (10).
+  More labels would not have caught the counting error in 17.
+- The scan and diff cover 35. The agent names the batch and prep checks its message (54).
+  Ordinary code practice covers 44. Personal settings handle 60.
 
 ## v0.7.0
 
 Added:
-- [Proof checks](trial/proof-checks.md) trace the documentation rules and the final review stop
-  through worked examples. Neither walkthrough tested a live session.
+- Proof checks used walkthroughs of the documentation rules and the final review stop.
+  Neither tested a live session.
 - Of 64 Govna jobs, eight retain their main outcome, five use a different process, 46 retain
   only part and five have no equivalent in `gavel`.
 
@@ -317,30 +343,29 @@ Decisions:
 
 Changed:
 - [The plan](plan.md) holds open work and the evidence for deciding whether plan review stays automatic.
-- [The trial notes](trial/next-steps.md) and [source files](trial/) remain available as an archive.
+- The project kept the trial notes and source files together as evidence.
 
 Decisions:
 - On 2026-12-12 the Director chose to split the records during the proof, superseding the
-  [proposal to wait](trial/next-steps.md#next).
+  proposal to wait.
 - Keep proof records in [the plan](plan.md) until the release that decides automatic plan review
   records the outcome here.
-- After [nine releases in the trial repo](trial/conclusion.md), the Director chose on 2026-12-11 to
+- After nine trial releases, the Director chose on 2026-12-11 to
   shorten the whole framework before deciding whether to replace Govna.
 - Keep the name `govna` if the shorter framework replaces it.
 - Keep trial rules out of Govna's full contract for now.
-- Use [the findings](trial/findings-by-kind.md) to address weak spots without ranking the writers.
+- Use the findings to address weak spots without ranking the writers.
 - Keep personal preferences in each agent's settings.
-- Group rules by task, as the [trial lessons](trial/next-steps.md) recommend.
+- Group rules by task.
+- Give reviewers the original request so they can check the work against it.
+- Test each recommendation so approval covers a known behavior.
 - Prefer a tool or check over a rule when it can prevent the same mistake.
-- Review [64 jobs](trial/function-inventory-codex.md) in [23 groups](trial/grouping-review-codex.md)
-  across [six batches](trial/reviews/) of supported projects.
-- Keep Rust in scope on the evidence of generated files, as agreed in the
-  [scope review on 2026-12-11](trial/next-steps.md#step-3-deep-reviews-done-2026-12-11).
+- Review 64 jobs in 23 groups across six batches of supported projects.
+- Keep Rust in scope on the evidence of generated files, as agreed on 2026-12-11.
 - Leave utility version rules out of Swift.
 - Give documentation-only repositories their own agreement.
-- Exclude the retired Terraform support from the [review scope](trial/next-steps.md#step-3-scope-the-director-2026-12-11).
-- Use the [eight stops on 2026-12-12](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director)
-  to assign each job to the [contract, a guide or a tool](trial/step3-result.md).
+- Exclude retired Terraform support from the review.
+- Use the eight stops on 2026-12-12 to assign each job to the contract, a guide or a tool.
 - Accept approval only from the Director in the session or from a rule in the agreement.
 - Require the Director's permission for a sub-agent.
 - Require the Director's `Implement` command before carrying out a written plan.
@@ -354,19 +379,18 @@ Decisions:
 - Remove shipped ideas by hand because automatic removal by reference could delete unrelated text.
 - Check every changed path against the batch because preparation can include unrelated files.
 - Stop on failed preparation or release and report recovery options.
-- Maintain one [tested Go build script](trial/step4-test-plan.md) for parents and children.
+- Maintain one tested Go build script for parents and children.
 - Fix inherited build defects in `gavel`.
 - Restrict releases to the release branch.
 - Release only the exact tree that preparation produced.
-- Cut duplicate work using the [build map](trial/build-map.md). The [2026-12-12 measurements](trial/log.md)
-  and [release notes](trial/next-steps.md#next) show 3,594 lines initially, 3,024 after cuts, 3,093 after
+- Cut duplicate work in the Go script. On 2026-12-12 it had 3,594 lines initially, 3,024 after cuts, 3,093 after
   fixes and 2,893 after the final pass.
 - Copy files by hand during the proof.
 - Omit Govna's sync files from `gavel` and remove the copies from an adopter.
 - Release children before their parent.
 - Keep the former child notice until the compatibility decision.
 - Retain link and cross-reference checks in the documentation editing guide.
-- Require [three clean releases](trial/next-steps.md#next) of planned changes with no framework fault
+- Require three clean releases of planned changes with no framework fault
   needing a fix.
 - Count a release only when both reviews and both stops follow the agreement and `parle guide`.
 - Test gaps in coverage separately before comparing the frameworks.
@@ -378,7 +402,7 @@ Added:
 - The guide traces a written change plan (AC) from request to release and identifies both reviews.
 
 Changed:
-- `next-steps.md` records the first release through `gavel` and both reviews of the architecture guide.
+- The former `next-steps.md` recorded the first release through `gavel` and both reviews of the architecture guide.
 
 Decisions:
 - The architecture guide does not count toward the clean releases because the plan report arrived

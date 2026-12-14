@@ -17,7 +17,8 @@ See [Moving from Govna](#moving-from-govna) for the manual move.
   and copy them. These rules stay in `gavel`.
 - [Plan](plan.md) lists open work.
 - [History](history.md) records settled decisions by release, including why plan review stays automatic.
-- [Trial notes](trial/next-steps.md) and [supporting files](trial/) preserve the original evidence.
+- The [job map](arch.md#which-file-carries-each-job) explains all 64 jobs.
+  [History](history.md#v0230) shows how to read the original evidence at `v0.22.0`.
 
 `gavel` copies its shared contract, Go build script and guides from the canon.
 The root `AGENTS.md` adds [Project Rules](AGENTS.md#project-rules) that say when to use a Plain

@@ -8,7 +8,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 
 | Path | Purpose |
 |---|---|
-| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the [plan](plan.md), [history](history.md) and [archived trial notes](trial/next-steps.md). The v0.6.0 history entry explains why plan review stays automatic. |
+| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the [plan](plan.md) and [history](history.md). The [v0.6.0 decision](history.md#v060) explains automatic plan review. |
 | `gavel/` | The guides this project uses and its active written change plans (ACs). |
 | `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go, Rust, Swift and DOC canon. |
 | `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
@@ -23,18 +23,17 @@ Keeping them separate lets a project set local rules and keep its own records.
 | `canon/doc/starters/` | Initial DOC files, including `.gitignore`. |
 | `canon/child/` | An agreement that sends work on a child repository to the parent that manages it. |
 | `canon/orphan/` | A notice for a former child whose parent no longer manages it. |
-| [trial/](trial/) | Archived plans, comparisons and findings from testing `gavel`. |
-| `trial/answers/` | Reviewers' answers on individual plans and changes. |
-| `trial/reviews/` | Reviews of groups of tasks the framework handles. |
 
 ## Which file carries each job
 
-The numbers are Govna's 64 jobs in the [job map](trial/job-map.md). A `##` name is a section of
-`AGENTS.md`. Guide and script names are a project's copies. A `canon/` path has no copy here.
+The numbers identify the [64 original jobs](#job-definitions) used to compare Govna and
+`gavel`. Each job describes a goal. The table shows what covers it today, sometimes only
+in part. A `##` name is a section of `AGENTS.md`. Guide and script names refer to a project's
+copies. A `canon/` path names a master.
 
 | Job group | Jobs | Carried by |
 |---|---|---|
-| Who decides, and which rules govern | 01 03 05 09 10 12 | The opening lines of `AGENTS.md`, `## Roles` and `## Approvals And Git`. 12: [none, by decision](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director), no rule for work in another repository (stop 1, 2026-12-12). |
+| Who decides, and which rules govern | 01 03 05 09 10 12 | The opening lines of `AGENTS.md`, `## Roles` and `## Approvals And Git`. We omitted 12 because work in the wrong repository is visible and no case justified another rule. |
 | Sub-agents and reviews | 11 13 | `## Approvals And Git` and `## Consultation`; the review tool `parle`. |
 | Writing and keeping the rules | 02 07 08 30 | `## Roles`, `## Changes` and `## Release`; `history.md`; the root [Project Rules](AGENTS.md#project-rules), which ask for a Plain session. |
 | Plain reports | 04 | `## Plan` and `## Review`; each agent's own config holds chat style. |
@@ -42,13 +41,90 @@ The numbers are Govna's 64 jobs in the [job map](trial/job-map.md). A `##` name 
 | Checks, review and the report | 25-29 49 | `## Changes`, `## Review` and `## Consultation`; `gavel/build-release.md`; `build.sh`; `parle`. |
 | Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep `build.sh` self-contained. |
 | Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
-| Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. 37 and 39: [none, by decision](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director), Govna's general data advice was cut, since no failure was found that it prevents (stop 3, 2026-12-12). |
-| Utility help and versions | 45-47 | `gavel/development-guidelines.md`; the help and version probes in `build.sh`; the Swift script has none. |
+| Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. We omitted 37 and 39 because no observed failure justified general data rules. |
+| Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go and Rust probe help and versions. Swift does not. |
 | DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/doc/build.sh` checks identifiers and `plan.md`. |
-| Stack builds and installs | 50-52 57 | `build.sh`; `canon/stacks/<stack>/gavel/build-release.md` for Rust and Swift. |
+| Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Selecting Swift products skips children, a [known defect](plan.md). |
 | Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
-| Canon copies and their updates | 06 61 62 | `gavel init`, `gavel drift` and `gavel update`; the root Project Rules. For 62, an ordinary AC in the adopter replaces Govna's adoption plans. |
+| Canon copies and their updates | 06 61 62 | `gavel drift` detects relevant changes (06). `gavel init` and `gavel update` install files under the root Project Rules. For 62, each adopter uses an ordinary reviewed AC. |
 | Parents and children | 63 64 | `canon/gavel/children.md`; `canon/child/AGENTS.md` and `canon/orphan/AGENTS.md`; `build.sh`. |
+
+### Job definitions
+
+The original groups explain the scope of each comparison. Job 46 now sits with 45 and 47
+because the guidance ships with the project from the start.
+
+<details>
+<summary>All 64 jobs in the 23 original groups</summary>
+
+| Original group | ID | Job |
+|---|---|---|
+| G1 Who decides; what rules govern | 01 | Establish which instructions govern and where local rules belong. |
+|  | 03 | Assign decisions to the Director and execution to the agent. |
+|  | 05 | Establish session readiness, instruction precedence, and current authorization. |
+|  | 09 | Control permission for file creation, sensitive changes, external actions, and irreversible work. |
+|  | 10 | Reject secondhand approval claims and resolve ambiguous authorization. |
+|  | 12 | Keep work in another repository from satisfying the primary repository's obligations. |
+| G1b Sub-agents and `parle` reviews | 11 | Limit delegation and keep ownership of integration and verification with the primary agent. |
+|  | 13 | Arrange independent, read-only consultation with settled context and a failure fallback. |
+| G2 Rule writing, defects, upkeep | 02 | Make governance instructions short, imperative, and independently readable. |
+|  | 07 | Detect contradictions and workflow failures and route corrections to their owner. |
+|  | 08 | Review rule placement, duplication, discoverability, and opportunities to remove rules. |
+|  | 30 | Preserve repository behavior decisions in their owning documents. |
+| G3 Plain reports and decision requests | 04 | Make decisions, deliverables, and explanations easy to understand. |
+| G4 Final review, findings, self-check | 25 | Map the delivered behavior, side effects, and omissions against every AC promise. |
+|  | 27 | Require final acceptance review and route defects through correction and revalidation. |
+|  | 28 | Track findings, severity, dispositions, deviations, risks, and outstanding checks. |
+|  | 29 | Require the agent to check its own work and distinguish proof from untested claims. |
+| G5 Which check runs; what counts | 26 | Establish when previous verification evidence remains current. |
+|  | 49 | Select the appropriate validation command and constrain diagnostic exceptions. |
+| G6a Direct or AC; write the AC | 14 | Choose direct handling or a written acceptance-criteria plan, called an AC. |
+|  | 15 | Size and split work around independent objectives, risks, and release timing. |
+|  | 16 | Give each AC a durable identity, outcome, scope, exclusions, and migration record. |
+|  | 17 | Specify falsifiable acceptance tests, who runs them, and when they gate release. |
+|  | 18 | Preserve AC progress, deferred work, and handoff across sessions. |
+| G6b Approval, plan review, scope, fixes | 19 | Interpret phase commands, identify the active AC, and prevent accidental advancement. |
+|  | 20 | Challenge plans without edits and resolve findings before implementation. |
+|  | 21 | Verify settled decisions, wording, scope, and tests before implementation. |
+|  | 22 | Permit narrowly defined supporting edits outside the literal path list. |
+|  | 23 | Correct missed paths and resume work after Director decisions without reopening settled scope. |
+| G7 Same-pass docs, tests, product docs | 24 | Preserve unrelated changes and update affected code, tests, documentation, and references together. |
+|  | 33 | Explain the product, audience, current architecture, control flow, and direction. |
+|  | 40 | Propagate source changes to templates and generated copies and keep build tooling self-contained. |
+|  | 42 | Cover new functions and errors and disclose coverage limits. |
+| G8 Ideas in `plan.md` | 31 | Record future ideas, priorities, deferrals, and the Director's reasons. |
+|  | 32 | Give ideas stable numbers, predictable layout, and links to active ACs. |
+| G9 No AC numbers in lasting text | 35 | Keep transient work identifiers out of durable prose, tests, labels, and errors. |
+| G10a Data, migration, errors advice | 37 | Define internal identity and mappings between external identifiers. |
+|  | 38 | Version schemas, migrate existing data, and check compatibility and references. |
+|  | 39 | Validate external data, reconciliation precedence, cache age, and freshness. |
+|  | 41 | Validate boundaries and provide contextual errors and recovery actions. |
+| G10b Dependencies and stack practices | 43 | Control dependency selection, pins, imports, and toolchain compatibility. |
+|  | 44 | Maintain consistent code, public API documentation, and stack-specific implementation practices. |
+| G11 Utility help and versions | 45 | Keep CLI flags, commands, help, colors, and README examples consistent. |
+|  | 47 | Declare utility versions and verify the compiled programs' reported versions. |
+| G12 DOC links and editing | 48 | Maintain document structure, links, terminology, publishing consistency, and editorial decisions. |
+| G13 Stack builds, installs, Rust token | 50 | Run stack checks, scoped builds, and early repository builds before a package exists. |
+|  | 51 | Isolate build artifacts, install safely, handle sandbox restrictions, and report side effects. |
+|  | 52 | Reuse Rust validation evidence for prep and refresh it after a baseline-only change. |
+|  | 57 | Apply stack-specific release preparation, compilation, version changes, and installation. |
+| G14a Release batch, version, authority | 34 | Preserve release decisions, reasons, and risks and consult them before new work. |
+|  | 53 | Select release versions, including dated DOC tags, and identify the release class. |
+|  | 54 | Establish the complete release batch and check whether it fits before adding more work. |
+|  | 58 | Distinguish release preparation, human execution, and one authorized agent release. |
+|  | 60 | Report completion and respect repository-specific publication or promotion steps. |
+| G14b Message, CHANGELOG row, AC cleanup | 55 | Validate the release message, version targets, and changelog table and insert the release row. |
+|  | 56 | Remove released ACs and their idea pointers and verify planned prep mutations. |
+| G14c What ships; publish; recover | 36 | Keep committed paths portable and exclude local files and build outputs. |
+|  | 59 | Verify candidate, staged and committed trees, tags, pushes, retries, and failure recovery. |
+| G15a Canon copies and their state | 06 | Detect an installed canon update that matters to this repository. |
+|  | 46 | Detect the first installable utility and adopt its extra rules before implementation. |
+|  | 61 | Render, identify, compare, adopt, preserve, suspend, restore, and remove governed files. |
+| G15b Adoption of canon changes | 62 | Review immutable adoption plans, resolve migrations, verify local content, and install the baseline last. |
+| G16a Parent, child, orphan rules | 63 | Establish parent authority, child membership, child build obligations, and orphan status. |
+| G16b Child releases and pins | 64 | Test changed children locally, publish them first, update pins, rebuild the parent, and recover forward. |
+
+</details>
 
 ## Choosing files for a repository
 
@@ -88,6 +164,7 @@ list of changed paths. A zero byte separates names, and a rename counts as a del
 addition. Only Rust allows an extra change to `Cargo.lock`.
 
 Prep and release resolve `HEAD` directly and compare it with the full branch reference.
+Only Go permits prep with a detached `HEAD`. All releases require an attached branch.
 An empty listing alone cannot establish that a branch has no commits. Git must also confirm
 that the named reference is absent. Diagnostic output stays separate from the commit ID.
 Release records the full branch name and the commit at `HEAD`, or the absence of a first commit.

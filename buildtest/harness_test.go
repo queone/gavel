@@ -1,6 +1,6 @@
 // Package buildtest tests gavel's Go build.sh master and gavel offline
 // with temporary Git repositories, Bash 5 and fake tools.
-// Ported from Govna's internal/buildtest; see trial/step4-test-plan.md.
+// Ported from Govna's internal/buildtest.
 package buildtest
 
 import (

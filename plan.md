@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 13
+Highest IE number used: 15
 
 ### Deferred
 
@@ -11,8 +11,8 @@ Highest IE number used: 13
   binary take no change, and its known script faults stay unfixed. Govna stays usable, and serves
   as the reference when judging whether `gavel` should grow. Govna sessions update its docs and
   keep its benchmark able to compare Plain, Short (`gavel`) and Long (Govna).
-  The [proof checks](trial/proof-checks.md), the Director's
-  [walk of the twenty open jobs](trial/job-walk.md) and the [binary decision](history.md#v0100) are done.
+  The [proof checks](history.md#v070), [twenty gap decisions](history.md#v080) and
+  [binary decision](history.md#v0100) are done.
   Revisit `suspend` if the Director wants trials inside working repositories.
 
 - IE2: When an agent next stops needlessly for a safety-only fix, or for a mechanical edit in a file
@@ -22,6 +22,19 @@ Highest IE number used: 13
   in a Plain session.
 
 ### Open
+
+- IE15: Resolve the six trial audit findings and both [earlier risks](history.md#v0210).
+  - **Confirmed defects**
+    - Rust and Swift prep accept a clean tree at the latest tag. Preserve first releases.
+    - Swift still builds selected products and skips children despite the agreed cut.
+    - Go promises a second version check after installation that it no longer runs.
+    - The DOC tag preview omits the actual command's `--cleanup=verbatim` flag.
+    - Git can skip untracked Markdown in unreadable directories and still exit successfully.
+      Catch the omission without rejecting Git tracing.
+  - **Decisions to clarify**
+    - Does the Swift version exemption cover command-line flags and output?
+    - Should migration remove old plan links or rewrite them as the README instructs?
+    - Does DOC still need its printed-command rule and plan example alongside the checks?
 
 - IE7: Decide how four masters keep one source for shared script parts.
 

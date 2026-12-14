@@ -63,7 +63,7 @@ func TestCurrentNames(t *testing.T) {
 	paths := gitFixtureOutput(t, "..", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	stale := regexp.MustCompile("(?i)govna/|govna_|govna-children|## govna files|govna child repository")
 	for path := range strings.SplitSeq(string(paths), "\x00") {
-		if path == "" || strings.HasPrefix(path, "trial/") || strings.HasPrefix(path, "gavel/ac") && path != "gavel/ac-template.md" || strings.HasSuffix(path, "_test.go") {
+		if path == "" || strings.HasPrefix(path, "gavel/ac") && path != "gavel/ac-template.md" || strings.HasSuffix(path, "_test.go") {
 			continue
 		}
 		switch path {
@@ -91,28 +91,121 @@ func TestCurrentNames(t *testing.T) {
 	}
 }
 
-func TestTrialLinks(t *testing.T) {
+func TestJobMap(t *testing.T) {
+	doc := string(mustRead(t, "../arch.md"))
+	// Pin the two independent groupings. Only the first job in an original
+	// group carries the group name. The current rows use inclusive ranges.
+	original := `G1 01 03 05 09 10 12
+G1b 11 13
+G2 02 07 08 30
+G3 04
+G4 25 27 28 29
+G5 26 49
+G6a 14 15 16 17 18
+G6b 19 20 21 22 23
+G7 24 33 40 42
+G8 31 32
+G9 35
+G10a 37 38 39 41
+G10b 43 44
+G11 45 47
+G12 48
+G13 50 51 52 57
+G14a 34 53 54 58 60
+G14b 55 56
+G14c 36 59
+G15a 06 46 61
+G15b 62
+G16a 63
+G16b 64`
+	current := `Who decides, and which rules govern | 01 03 05 09 10 12
+Sub-agents and reviews | 11 13
+Writing and keeping the rules | 02 07 08 30
+Plain reports | 04
+Direct change or AC, approval and scope | 14-23
+Checks, review and the report | 25-29 49
+Tests and docs in the same pass | 24 33 40 42
+Ideas and plan numbers | 31 32 35
+Data, errors, dependencies and code practice | 37-39 41 43 44
+Utility help and versions | 45-47
+DOC links and editing | 48
+Stack builds and installs | 50-52 57
+Release | 34 36 53-56 58-60
+Canon copies and their updates | 06 61 62
+Parents and children | 63 64`
+	table := func(header string) [][3]string {
+		t.Helper()
+		_, body, ok := strings.Cut(doc, header+"\n|---|---|---|\n")
+		if !ok {
+			t.Fatalf("arch.md: missing table %q", header)
+		}
+		body, _, _ = strings.Cut(body, "\n\n")
+		var rows [][3]string
+		for line := range strings.SplitSeq(body, "\n") {
+			fields := strings.Split(line, "|")
+			if len(fields) != 5 || fields[0] != "" || fields[4] != "" {
+				t.Fatalf("arch.md: malformed row %q", line)
+			}
+			row := [3]string{strings.TrimSpace(fields[1]), strings.TrimSpace(fields[2]), strings.TrimSpace(fields[3])}
+			if row[2] == "" {
+				t.Errorf("arch.md: missing definition or owner for %s", row[1])
+			}
+			rows = append(rows, row)
+		}
+		return rows
+	}
+
+	var groups []string
+	for _, row := range table("| Original group | ID | Job |") {
+		if row[0] != "" {
+			code, name, _ := strings.Cut(row[0], " ")
+			if strings.TrimSpace(name) == "" {
+				t.Errorf("arch.md: unnamed group %s", code)
+			}
+			groups = append(groups, code)
+		}
+		if len(groups) == 0 || len(row[1]) != 2 {
+			t.Fatalf("arch.md: missing group or invalid job ID %q", row[1])
+		}
+		groups[len(groups)-1] += " " + row[1]
+	}
+	if strings.Join(groups, "\n") != original {
+		t.Errorf("arch.md: changed original job groups: %v", groups)
+	}
+
+	var mapping []string
+	for _, row := range table("| Job group | Jobs | Carried by |") {
+		mapping = append(mapping, row[0]+" | "+row[1])
+		switch row[1] {
+		case "01 03 05 09 10 12", "37-39 41 43 44":
+			omission := "omitted 12 because "
+			if strings.HasPrefix(row[1], "37-39") {
+				omission = "omitted 37 and 39 because "
+			}
+			if _, reason, _ := strings.Cut(row[2], omission); strings.TrimSpace(reason) == "" {
+				t.Errorf("arch.md: missing reason for omission in %s", row[0])
+			}
+		case "45-47":
+			if !strings.Contains(row[2], "every code project (46)") {
+				t.Error("arch.md: missing coverage of job 46")
+			}
+		}
+	}
+	if strings.Join(mapping, "\n") != current {
+		t.Errorf("arch.md: changed current job mapping: %v", mapping)
+	}
+}
+
+func TestDocumentationLinks(t *testing.T) {
 	if _, err := os.Lstat("../next-steps.md"); !os.IsNotExist(err) {
 		t.Fatal("old trial notes remain")
 	}
-	original := string(gitFixtureOutput(t, "..", "show", "v0.15.0:next-steps.md"))
-	moved := "trial/next-steps.md"
-	expected := strings.NewReplacer("](trial/)", "](./)", "](plan.md)", "](../plan.md)", "](history.md)", "](../history.md)").Replace(original)
-	if expected != string(mustRead(t, "../"+moved)) {
-		t.Fatal("trial notes changed beyond link corrections")
-	}
 	links := regexp.MustCompile(`\]\(([^)]+)\)`)
 	slug := regexp.MustCompile("[^a-z0-9 -]")
-	for _, path := range []string{moved, "trial/proof-checks.md", "README.md", "arch.md", "history.md", "plan.md"} {
-		count := 0
+	for _, path := range []string{"README.md", "arch.md", "history.md", "plan.md"} {
 		for _, m := range links.FindAllSubmatch(mustRead(t, "../"+path), -1) {
 			target, anchor, _ := strings.Cut(string(m[1]), "#")
 			if strings.Contains(target, "://") {
-				continue
-			}
-			if strings.HasSuffix(target, "next-steps.md") {
-				count++
-			} else if path != moved && !strings.Contains(target, "gavel/") && anchor != "moving-from-govna" {
 				continue
 			}
 			file := filepath.Join("..", filepath.Dir(path), target)
@@ -140,10 +233,6 @@ func TestTrialLinks(t *testing.T) {
 			if !found {
 				t.Errorf("%s: unresolved %s", path, m[1])
 			}
-		}
-		// The plan loses its trial link when the idea that holds it ships or moves.
-		if path != moved && path != "plan.md" && count == 0 {
-			t.Error("missing trial link", path)
 		}
 	}
 }
