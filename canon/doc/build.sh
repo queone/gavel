@@ -1,0 +1,1522 @@
+#!/usr/bin/env bash
+# build.sh — canonical documentation-repository check, release-prep, and release tooling.
+# Requires Bash 5.0 or later. It runs no compiler.
+if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
+  printf 'build.sh: needs Bash 5.0 or later; this is Bash %s (%s). Install a newer Bash, such as with brew install bash, put it first on PATH, and rerun ./build.sh.\n' "$BASH_VERSION" "$BASH" >&2
+  exit 1
+fi
+set -euo pipefail
+
+_rel_assume_yes=0
+_rel_push_branch_args=(push origin HEAD)
+_rel_prepared_tree=''
+# A documentation release makes an annotated tag that holds the release message.
+_rel_tag_annotate=1
+
+_byte_len() { LC_ALL=C printf '%s' "$1" | LC_ALL=C wc -c | tr -d ' '; }
+
+_quote() {
+  printf '%s' "$1" | LC_ALL=C awk '
+    BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i; printf "\"" }
+    { if (NR > 1) printf "\\n"
+      n = length($0)
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1); b = ord[c]
+        if (c == "\\") printf "\\\\"
+        else if (c == "\"") printf "\\\""
+        else if (b == 7) printf "\\a"
+        else if (b == 8) printf "\\b"
+        else if (b == 9) printf "\\t"
+        else if (b == 10) printf "\\n"
+        else if (b == 11) printf "\\v"
+        else if (b == 12) printf "\\f"
+        else if (b == 13) printf "\\r"
+        else if (b < 32 || b == 127) printf "\\x%02x", b
+        else printf "%s", c
+      }
+    }
+    END { printf "\"" }
+  '
+}
+
+_shell_quote() { # $1=single shell argument
+  local value="$1"
+  value=${value//\'/\'\\\'\'}
+  printf "'%s'" "$value"
+}
+
+_validate_release_message() { # $1=prefix $2=message
+  local prefix="$1" message="$2" mlen
+  if [ -z "$message" ]; then
+    printf '%s: message must be non-empty\n' "$prefix" >&2
+    return 1
+  fi
+  mlen=$(_byte_len "$message")
+  if [ "$mlen" -gt 80 ]; then
+    printf '%s: message must be 80 bytes or fewer (got %d)\n' "$prefix" "$mlen" >&2
+    return 1
+  fi
+  case "$message" in
+  *'|'*)
+    printf '%s: message must fit one Markdown table cell and cannot contain |\n' "$prefix" >&2
+    return 1
+    ;;
+  *$'\n'* | *$'\r'*)
+    printf '%s: message must be one line\n' "$prefix" >&2
+    return 1
+    ;;
+  esac
+}
+
+# ── color ────────────────────────────────────────────────────────────────────
+# A sequence is emitted only when color is both enabled (NO_COLOR unset,
+# TERM != dumb, stdout a TTY) and 256-color capable (COLORTERM truecolor/24bit,
+# or TERM containing 256color). Computed once. The TTY signal is injectable
+# via GAVEL_FORCE_TTY (1/0) for tests, since no PTY is used.
+_color_init() {
+  _color_on=1
+  [ -n "${NO_COLOR:-}" ] && _color_on=0
+  [ "${TERM:-}" = "dumb" ] && _color_on=0
+  if [ -n "${GAVEL_FORCE_TTY:-}" ]; then
+    [ "${GAVEL_FORCE_TTY}" = "1" ] || _color_on=0
+  elif [ ! -t 1 ]; then
+    _color_on=0
+  fi
+  _color256=0
+  case "${COLORTERM:-}" in truecolor | 24bit) _color256=1 ;; esac
+  case "${TERM:-}" in *256color*) _color256=1 ;; esac
+  return 0
+}
+
+_wrap() {
+  if [ "$_color_on" = 1 ] && [ "$_color256" = 1 ]; then
+    printf '\033[%sm%s\033[0m' "$1" "$2"
+  else
+    printf '%s' "$2"
+  fi
+}
+
+yel7() { _wrap '38;5;227' "$1"; }
+grn3() { _wrap '38;5;34' "$1"; }
+cya4() { _wrap '38;5;44' "$1"; }
+red3() { _wrap '38;5;124' "$1"; }
+whi5() { _wrap '38;5;231' "$1"; }
+
+bold() {
+  if [ "$_color_on" = 1 ] && [ "$_color256" = 1 ]; then
+    local reset bold1
+    reset=$(printf '\033[0m')
+    bold1=$(printf '\033[1m')
+    local s=${1//"$reset"/"$reset$bold1"}
+    printf '\033[1m%s\033[0m' "$s"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+_failure() {
+  printf '%s\n' "$(red3 "$1")" >&2
+}
+
+_emit_usage_line() {
+  local flag="$1" desc="$2" col=$((2 + ${#1})) pad
+  if [ "$col" -lt 38 ]; then pad=$(printf '%*s' $((38 - col)) ''); else pad='  '; fi
+  printf '  %s%s%s\n' "$flag" "$pad" "$desc"
+}
+
+# ── check ────────────────────────────────────────────────────────────────────
+
+build_usage() {
+  printf '%s\n' "$(bold "$(whi5 'Usage:')")"
+  printf '  %s\n' 'build'
+  printf '  %s\n' 'build prep [--dry-run|-n] VERSION "release message"'
+  printf '  %s\n' 'build fit "release message"'
+  printf '  %s\n' 'build VERSION "release message" --tree=TREE [--yes|-y]'
+  _emit_usage_line '-h, -?, --help' 'show this help'
+  printf '\n%s\n' 'With no arguments, check Markdown for bare AC, AT, and IE identifiers, check
+plan.md, and write nothing. VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.'
+}
+
+# build_main runs the two Markdown checks. A documentation repository has
+# nothing to compile, so the checks are the whole build.
+build_main() {
+  # Skip optional index refreshes, so a check writes nothing to Git metadata.
+  export GIT_OPTIONAL_LOCKS=0
+  if [ "$#" -eq 1 ]; then
+    case "$1" in -h | -\? | --help) build_usage; return 0 ;; esac
+  fi
+  if [ "$#" -gt 0 ]; then
+    _failure "build: unsupported argument $(_quote "$1"); run ./build.sh alone, or with prep, fit, a release version, or --help"
+    return 2
+  fi
+  _bare_id_check || return 1
+  _plan_check || return 1
+}
+
+# ── versions ─────────────────────────────────────────────────────────────────
+
+_is_strict_stable_semver() { # $1=version -> success when MAJOR.MINOR.PATCH
+  local LC_ALL=C part='(0|[1-9][0-9]*)'
+  [[ $1 =~ ^$part\.$part\.$part$ ]]
+}
+
+_is_dated_version() { # $1=version -> success when YY.MM.DD and one lowercase letter
+  local LC_ALL=C
+  [[ $1 =~ ^[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])[a-z]$ ]]
+}
+
+# _is_release_version is the one version check of prep and release.
+_is_release_version() { # $1=version with its leading v
+  [[ $1 == v* ]] || return 1
+  _is_strict_stable_semver "${1#v}" || _is_dated_version "${1#v}"
+}
+
+_validate_release_inputs() {
+  local prefix="$1" version="$2" message="$3"
+  if ! _is_release_version "$version"; then
+    _failure "$prefix: version must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa"
+    return 1
+  fi
+  _validate_release_message "$prefix" "$message"
+}
+
+_validate_git_state() {
+  local prefix="$1" version="$2"
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+    _failure "$prefix: run from the root of a Git work tree"
+    return 1
+  }
+  ! git rev-parse -q --verify "refs/tags/$version" >/dev/null 2>&1 || {
+    _failure "$prefix: tag $version already exists"
+    return 1
+  }
+}
+
+# _prep_refuse_nothing stops prep when HEAD is the commit of the latest tag and
+# the tree is clean. A release tag is annotated, so it is peeled to its commit.
+_prep_refuse_nothing() {
+  local latest head ref
+  latest=$(git describe --tags --abbrev=0 2>/dev/null) || return 0
+  head=$(git rev-parse HEAD 2>/dev/null) || return 0
+  ref=$(git rev-parse "$latest^{commit}" 2>/dev/null) || return 0
+  [ "$head" = "$ref" ] || return 0
+  [ -z "$(git status --porcelain 2>/dev/null)" ] || return 0
+  _failure "prep: nothing to release: HEAD is at $latest and the working tree is clean"
+  return 1
+}
+
+# ── prep ─────────────────────────────────────────────────────────────────────
+
+prep_usage() {
+  cat <<'EOF'
+./build.sh prep [options] VERSION "release message"
+
+Stages a release by inserting a CHANGELOG row and deleting completed AC files,
+then prints the release command. It runs the Markdown checks before any write.
+
+VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa (a to z orders one day).
+
+  -h, -?, --help   show this help
+  --dry-run, -n    print intended writes without modifying the working tree
+
+Release message must be 80 bytes or fewer.
+EOF
+}
+
+# _prep_restore_hint prints the command that brings back the CHANGELOG and the
+# AC files as they were before prep's first write.
+_prep_restore_hint() {
+  local path
+  printf 'prep: failed after it began writing; to restore the planned files as they were before prep, run this\nfrom the repository root before you edit them; it overwrites them:\n  git --literal-pathspecs restore --source=%s --worktree --' "$_prep_before_tree" >&2
+  while IFS= read -r path; do [ -z "$path" ] || printf ' %s' "$(_shell_quote "$path")" >&2; done <<EOF
+$_prep_required_paths
+EOF
+  printf '\n' >&2
+}
+
+# _prep_signal ends an interrupted prep. After the first write it prints the
+# restore command, which the shared signal exit does not.
+_prep_signal() { # $1=conventional signal exit status
+  trap - EXIT HUP INT TERM
+  if [[ ${_prep_writing:-0} == 1 ]]; then _prep_restore_hint; fi
+  if ! _cleanup_prep_owned; then :; fi
+  exit "$1"
+}
+
+# _prep_apply captures the tree, writes, and verifies the writes.
+_prep_apply() {
+  local stripped="$1" message="$2" acfiles="$3"
+  local ctargets="$PWD/CHANGELOG.md"
+  _prep_plan_begin "$PWD" '' "$ctargets" "$acfiles" || return 1
+  _prep_writing=1
+  _prep_apply_changelog_insert CHANGELOG.md "$stripped" "$message" || { _failure "prep: $_prep_cl_err"; return 1; }
+  _prep_delete_ac_files "$acfiles" || return 1
+  _prep_plan_verify "$ctargets" "$stripped" "$message" "$acfiles" '' || return 1
+}
+
+prep_run() {
+  _prep_check_changelog_link CHANGELOG.md || { _failure "prep: $_prep_cl_err"; return 1; }
+  local dry="$1" version="$2" message="$3"
+  local stripped="${version#v}" refs acfiles file
+  # Keep git status from refreshing the index during read-only checks.
+  local -x GIT_OPTIONAL_LOCKS=0
+  _validate_release_inputs prep "$version" "$message" || return 1
+  _validate_git_state prep "$version" || return 1
+  local prep_branch _prep_base
+  _checked_head prep prep_branch _prep_base || return 1
+  _prep_refuse_nothing || return 1
+  _plan_check || return 1
+  _bare_id_check || return 1
+  _changelog_prep_check CHANGELOG.md "$stripped" || { _failure "prep: $_prep_cl_err"; return 1; }
+  refs=$(_prep_parse_ac_refs "$message")
+  acfiles=$(_prep_find_ac_files "$PWD" "$refs")
+  _prep_validate_ac_selection "$PWD" "$refs" "$acfiles" || return 1
+
+  if [ "$dry" -eq 1 ]; then
+    printf '%s\n  CHANGELOG.md: | %s | %s |\n' "$(yel7 'changelog rows:')" "$(grn3 "$stripped")" "$message"
+    while IFS= read -r file; do
+      [ -n "$file" ] && printf '%s %s\n' "$(yel7 'delete completed AC:')" "$file"
+    done <<EOF
+$acfiles
+EOF
+    return 0
+  fi
+
+  local TMPDIR="${TMPDIR:-/tmp}"
+  _prep_owned_open || return 1
+  local _prep_writing=0 rc=0
+  # An interrupt at any point after the first write prints the restore command.
+  trap '_prep_signal 129' HUP
+  trap '_prep_signal 130' INT
+  trap '_prep_signal 143' TERM
+  _prep_apply "$stripped" "$message" "$acfiles" || rc=$?
+  # The report comes before the traps go, so an interrupt cannot leave the
+  # prepared files with neither the release command nor the restore command.
+  if (( rc == 0 )); then _prep_emit_package_report "$version" "$message" || rc=$?; fi
+  if (( rc != 0 && _prep_writing )); then _prep_restore_hint; fi
+  _prep_owned_close
+  return "$rc"
+}
+
+prep_main() {
+  if [ "$#" -eq 0 ]; then prep_usage; return 0; fi
+  if [ "$#" -eq 1 ]; then
+    case "$1" in -h | -\? | --help) prep_usage; return 0 ;; esac
+  fi
+  local dry=0 positional=() arg
+  while [ "$#" -gt 0 ]; do
+    arg="$1"
+    shift
+    case "$arg" in
+    --dry-run | -n) dry=1 ;;
+    -h | -\? | --help)
+      _failure 'help flags must be used by themselves'
+      return 2
+      ;;
+    -*) _failure "$(printf 'unsupported prep option %s' "$(_quote "$arg")")"; return 2 ;;
+    *) positional+=("$arg") ;;
+    esac
+  done
+  if [ "${#positional[@]}" -ne 2 ]; then
+    _failure 'usage: prep VERSION "release message"'
+    return 2
+  fi
+  prep_run "$dry" "${positional[0]}" "${positional[1]}"
+}
+
+# ── release ──────────────────────────────────────────────────────────────────
+
+rel_usage() {
+  printf '%s %s\n' "$(bold "$(whi5 'Usage:')")" 'rel VERSION "release message" --tree=TREE [--yes|-y]'
+  _emit_usage_line '-y, --yes' 'skip the approval prompt for an agent-run release'
+  _emit_usage_line '-h, -?, --help' 'show this help'
+  printf '\n%s\n' 'VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.
+Release message must be 80 bytes or fewer.'
+}
+
+_release_refuse() { # $1=condition $2=tag $3=message
+  _failure "$(printf 'release: %s in %s; run ./build.sh prep %s %s in the intended repository' \
+    "$1" "$PWD" "$2" "$(_quote "$3")")"
+  return 1
+}
+
+# Refuse a release that prep did not prepare in this repository: the exact
+# CHANGELOG row after Unreleased.
+_release_validate_prepared() { # $1=tag $2=message
+  local tag="$1" message="$2" version="${1#v}"
+  [ -f CHANGELOG.md ] || { _release_refuse 'CHANGELOG.md is missing' "$tag" "$message"; return 1; }
+  _validate_changelog_shape CHANGELOG.md ||
+    { _release_refuse 'CHANGELOG.md does not use the canonical changelog heading and two-column table shape' "$tag" "$message"; return 1; }
+  _validate_changelog_release_row CHANGELOG.md "$version" "$message" ||
+    { _release_refuse "CHANGELOG.md must contain the exact row | $version | $message | immediately after Unreleased" "$tag" "$message"; return 1; }
+}
+
+# Release hooks for the shared release core.
+_release_stack_validate() { # $1=tag $2=message
+  _validate_release_inputs release "$1" "$2" || return 1
+  _validate_git_state release "$1"
+}
+
+_release_stack_sequence() { :; }
+
+_release_stack_after_commit() { :; }
+
+_release_stack_tag() { # $1=tag $2=message $3=completed steps
+  _rel_step 'git tag' "$3" tag -a "$1" -m "$2" --cleanup=verbatim
+}
+
+rel_run() {
+  _release_core_main "$1" "$2"
+}
+
+rel_main() {
+  if [ "$#" -eq 0 ]; then rel_usage; return 0; fi
+  if [ "$#" -eq 1 ]; then
+    case "$1" in -h | -\? | --help) rel_usage; return 0 ;; esac
+  fi
+  local usage='usage: rel VERSION "release message" --tree=TREE [--yes|-y]' tag message arg
+  if [ "$#" -lt 2 ]; then
+    printf '%s\n' "$usage" >&2
+    return 2
+  fi
+  tag="$1"
+  message="$2"
+  shift 2
+  _rel_prepared_tree=''
+  for arg in "$@"; do
+    case "$arg" in
+    -y | --yes) _rel_assume_yes=1 ;;
+    --tree=?*)
+      [ -z "$_rel_prepared_tree" ] || { printf '%s\n' "$usage" >&2; return 2; }
+      _rel_prepared_tree="${arg#--tree=}"
+      ;;
+    *) printf '%s\n' "$usage" >&2; return 2 ;;
+    esac
+  done
+  if ! _is_release_version "$tag"; then
+    printf 'unsupported argument %s; release tag must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa\n' "$(_quote "$tag")" >&2
+    return 2
+  fi
+  [ -n "$_rel_prepared_tree" ] || {
+    printf 'release: --tree is missing; run the release command that prep printed\n' >&2
+    return 2
+  }
+  _validate_release_message release "$message" || return 2
+
+  rel_run "$tag" "$message" || return 1
+}
+
+# _rel_choose_branch_push — set _rel_push_branch_args to the branch push: the
+# plain push when the branch tracks an upstream, or a push that sets origin
+# as the upstream when it has none.
+_rel_choose_branch_push() {
+  if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    _rel_push_branch_args=(push origin HEAD)
+  else
+    _rel_push_branch_args=(push -u origin HEAD)
+  fi
+}
+
+# --- bare identifier scan ---
+# Flags bare AC, AT, and IE identifiers in governed Markdown outside the places
+# that the AGENTS.md bare-identifier rules allow. Governed Markdown is the root
+# AGENTS.md, README.md, arch.md, plan.md, history.md, and CHANGELOG.md, plus
+# every Markdown file under gavel/. A link counts by its own path. Every other
+# Markdown file is outside the scan. A child repository gets no allowance, as
+# its parent's AGENTS.md requires. Part numbers are not scanned because canon
+# defines no written form for them.
+
+# _bare_id_is_child succeeds when AGENTS.md is the gavel child pointer, whose
+# sentence sits under the heading; a quote of it lower down does not count.
+_bare_id_is_child() {
+  [ -f AGENTS.md ] && head -n 3 AGENTS.md | LC_ALL=C grep '^This repository is a gavel child repository\.' >/dev/null
+}
+
+# _list_files prints each tracked or unignored path that matches the glob,
+# NUL-delimited. Outside a Git work tree it lists every match under the current
+# directory except in .git, node_modules, and vendor.
+_list_files() { # $1=glob
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git ls-files -z --cached --others --exclude-standard -- "$1"
+  else
+    find . \( -name .git -o -name node_modules -o -name vendor \) -prune -o \
+      -name "$1" -type f -print0
+  fi
+}
+
+# _bare_id_scan prints one "<path>:<line>: bare identifier <ID>; ..." line per
+# finding in the current repository and fails only when a file cannot be read.
+_bare_id_scan() {
+  local child=0 rel ac_doc='^gavel/ac[0-9]+-[^/]+\.md$' files=()
+  if _bare_id_is_child; then child=1; fi
+  while IFS= read -r -d '' rel; do
+    rel="${rel#./}"
+    [ -f "$rel" ] || continue
+    case "$rel" in tests/fixtures/* | testdata/* | */testdata/*) continue ;; esac
+    case "$rel" in
+      AGENTS.md | README.md | arch.md | plan.md | history.md | CHANGELOG.md | gavel/*) ;;
+      *) continue ;;
+    esac
+    if [ "$child" -eq 0 ]; then
+      [ "$rel" != CHANGELOG.md ] || continue
+      if [[ "$rel" =~ $ac_doc ]]; then continue; fi
+    fi
+    files+=("./$rel")
+  done < <(_list_files '*.md')
+  [ "${#files[@]}" -gt 0 ] || return 0
+  LC_ALL=C awk -v child="$child" '
+    function strip_historical(s,   out, i, rest, j) {
+      out = ""
+      while ((i = index(s, "<!--")) > 0) {
+        rest = substr(s, i + 4)
+        j = index(rest, "-->")
+        if (j > 0 && rest ~ /^[ \t]*Historical:/) {
+          out = out substr(s, 1, i - 1) " "
+          s = substr(rest, j + 3)
+        } else {
+          out = out substr(s, 1, i + 3)
+          s = rest
+        }
+      }
+      return out s
+    }
+    {
+      path = FILENAME
+      sub(/^\.\//, "", path)
+      line = $0
+      template = 0
+      plan = 0
+      if (!child) {
+        line = strip_historical(line)
+        template = (path == "gavel/ac-template.md")
+        plan = (path == "plan.md")
+      }
+      rest = line
+      last = ""
+      while (match(rest, /(AC|AT|IE)[0-9]+/)) {
+        before = (RSTART > 1) ? substr(rest, RSTART - 1, 1) : last
+        after = substr(rest, RSTART + RLENGTH, 1)
+        id = substr(rest, RSTART, RLENGTH)
+        last = substr(id, length(id), 1)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (before ~ /[A-Za-z0-9_]/ || after ~ /[A-Za-z0-9_]/) continue
+        if (template && id !~ /^IE/) continue
+        if (plan && id ~ /^IE/) continue
+        printf "%s:%d: bare identifier %s; use plain words or a placeholder such as AC<N>\n", path, FNR, id
+      }
+    }' "${files[@]}"
+}
+
+# _bare_id_check runs the scan as one build or prep step and fails on a finding.
+_bare_id_check() {
+  local findings count places='identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in plan.md'
+  printf '%s\n' "$(yel7 '==> Check markdown for bare AC, AT, and IE identifiers')"
+  findings=$(_bare_id_scan) || {
+    printf 'bare identifier scan: reading Markdown failed; make every listed Markdown file readable and retry\n' >&2
+    return 1
+  }
+  if [ -n "$findings" ]; then
+    printf '%s\n' "$findings" | sed 's/^/    /'
+    count=$(printf '%s\n' "$findings" | LC_ALL=C wc -l | tr -d ' ')
+    ! _bare_id_is_child || places='a child repository allows them nowhere'
+    printf 'bare identifier scan found %s issue(s); %s\n' "$count" "$places" >&2
+    return 1
+  fi
+  printf '    %s\n' 'No bare AC, AT, or IE identifiers found.'
+}
+# --- end bare identifier scan ---
+
+# --- plan.md check (one fragment in every build script) ---
+# Checks plan.md against the cycle document's `## Notes`: each line holds at
+# most 110 characters unless it sits in a fenced code block or the text after
+# its indentation, list marker, and IE label is one word or one AC pointer; no
+# line ends with the pointer arrow; `## Ideas To Explore` holds `### Deferred`,
+# then `### Open`, and every IE item sits under one of them.
+# plan.md also has no `## Product Direction`, which arch.md holds.
+# Characters are the bytes outside 0x80 to 0xBF, so stock awk counts UTF-8.
+# `## Ideas To Explore` also holds one `Highest IE number used: <N>` line above
+# `### Deferred`: no IE item has a number above it, no two items share a
+# number, and adjacent items have exactly one blank line between them. Against
+# the plan.md at HEAD, the line's number never drops, and a new item's number
+# is above the line at HEAD. No line in fenced code is an IE item or the line.
+
+# _plan_scan prints one "plan.md:<line>: <problem>; <recovery>" line per finding
+# and fails only when plan.md cannot be read. It skips the comparison with HEAD
+# when git cannot read plan.md there or that file holds no line.
+_plan_scan() {
+  [ -f plan.md ] || return 0
+  local head_plan
+  head_plan=$(GIT_NO_LAZY_FETCH=1 git show HEAD:./plan.md 2>/dev/null) || head_plan=''
+  printf '%s\n' "$head_plan" | LC_ALL=C awk -v direction=1 '
+    function problem(line, text) { printf "plan.md:%d: %s\n", line, text }
+    # ienumber reads the number of an IE item line.
+    function ienumber(line,   s) {
+      s = line
+      sub(/^- IE/, "", s)
+      sub(/:.*$/, "", s)
+      return s + 0
+    }
+    # fenceline reads a fence line: a run of 3 or more backticks or tildes.
+    # Only a bare run of the same mark, as long or longer, closes the block.
+    function fenceline(line,   s, n, rest) {
+      s = line
+      sub(/^[ \t]*/, "", s)
+      fc = substr(s, 1, 1)
+      if (fc != "`" && fc != "~") return 0
+      n = 0
+      while (substr(s, n + 1, 1) == fc) n++
+      if (n < 3) return 0
+      rest = substr(s, n + 1)
+      sub(/[ \t]+$/, "", rest)
+      if (fc == "`" && index(rest, "`")) return 0
+      fn = n
+      finfo = (rest != "")
+      return 1
+    }
+    { sub(/\r$/, "") }
+    # The first input is the plan.md at HEAD. Note its line and its item numbers.
+    pass == "head" {
+      if (fenceline($0)) {
+        if (fchar == "") { fchar = fc; fcount = fn }
+        else if (fc == fchar && fn >= fcount && !finfo) fchar = ""
+        next
+      }
+      if (fchar != "") next
+      if ($0 ~ /^## /) hideas = ($0 == "## Ideas To Explore")
+      else if (hideas && ($0 == "### Deferred" || $0 == "### Open")) hbelow = 1
+      else if ($0 ~ /^Highest IE number used: [0-9]+$/ && hideas && !hbelow && !hhave) { hhave = 1; hnum = substr($0, 25) + 0 }
+      else if ($0 ~ /^- IE[0-9]+: /) hitem[ienumber($0)] = 1
+      next
+    }
+    FNR == 1 { fchar = "" }
+    fenceline($0) {
+      if (fchar == "") { fchar = fc; fcount = fn }
+      else if (fc == fchar && fn >= fcount && !finfo) fchar = ""
+      after = 0
+      initem = 0
+      next
+    }
+    fchar != "" { next }
+    {
+      rest = $0
+      chars = length($0) - gsub(/[\200-\277]/, "", rest)
+      if (chars > 110) {
+        rest = $0
+        sub(/^[ \t]*/, "", rest)
+        sub(/^[-*+] /, "", rest)
+        sub(/^IE[0-9]+: /, "", rest)
+        if (index(rest, " ") && rest !~ /^→ gavel\/ac[0-9]+-[^ ]+\.md$/)
+          problem(FNR, "line has " chars " characters; wrap it at a space within 110 characters")
+      }
+      if ($0 ~ /→[ \t]*$/) problem(FNR, "line ends with →; keep → and its pointer path on one line")
+    }
+    # Spacing: an item is its first line plus the indented lines that continue
+    # it, and two items are adjacent when only blank lines separate them.
+    {
+      if ($0 ~ /^- IE[0-9]+: /) {
+        if (after && blanks != 1)
+          problem(FNR, "IE item follows the item above with " blanks " blank lines; keep exactly one blank line between adjacent IE items")
+        after = 1
+        initem = 1
+        blanks = 0
+      } else if ($0 == "") {
+        if (after) blanks++
+        initem = 0
+      } else if (!(initem && $0 ~ /^[ \t]/)) {
+        after = 0
+        initem = 0
+      }
+    }
+    /^Highest IE number used: [0-9]+$/ {
+      if (!ideas || deferred || open) {
+        misplaced = 1
+        problem(FNR, "Highest IE number used line sits in the wrong place; move it into ## Ideas To Explore, above ### Deferred")
+      } else if (have)
+        problem(FNR, "second Highest IE number used line; keep one line above ### Deferred")
+      else {
+        have = 1
+        highest = substr($0, 25) + 0
+        highline = FNR
+      }
+    }
+    /^## / {
+      ideas = ($0 == "## Ideas To Explore")
+      sub_ = ""
+      if (ideas) { seen = 1; ideasline = FNR }
+      if (direction && $0 == "## Product Direction")
+        problem(FNR, "## Product Direction belongs in arch.md; move the section body to that section, right before ## Conventions")
+      next
+    }
+    /^### / && ideas {
+      sub_ = ""
+      if ($0 == "### Deferred") {
+        if (open) problem(FNR, "### Deferred follows ### Open; put ### Deferred first")
+        deferred = 1
+        sub_ = "deferred"
+      } else if ($0 == "### Open") {
+        open = 1
+        sub_ = "open"
+      }
+      next
+    }
+    # Under ### Deferred and ### Open, an unindented line starts an IE item.
+    ideas && sub_ != "" && $0 !~ /^(- IE[0-9]+: |[ \t]|$|Highest IE number used: )/ {
+      problem(FNR, "line under ### " (sub_ == "open" ? "Open" : "Deferred") " does not start an IE item; start it with \"- IE<N>: \" or indent it to continue the item above")
+    }
+    /^- IE[0-9]+: / {
+      if (!ideas || sub_ == "") problem(FNR, "IE item sits outside ### Deferred and ### Open; move it under one of them")
+      k = ienumber($0)
+      if (k in used)
+        problem(FNR, "IE" k " repeats the number of an earlier item; number it one above the Highest IE number used line and raise that line")
+      used[k] = 1
+      items++
+      itemnum[items] = k
+      itemline[items] = FNR
+    }
+    END {
+      if (!seen) problem(1, "no ## Ideas To Explore section; add it with ### Deferred and ### Open")
+      else {
+        if (!deferred) problem(ideasline, "## Ideas To Explore lacks ### Deferred; add it before ### Open")
+        if (!open) problem(ideasline, "## Ideas To Explore lacks ### Open; add it after ### Deferred")
+        if (!have && !misplaced)
+          problem(ideasline, "## Ideas To Explore lacks a Highest IE number used line; add \"Highest IE number used: <N>\" above ### Deferred, with the highest IE number ever used")
+      }
+      if (have) {
+        for (i = 1; i <= items; i++)
+          if (itemnum[i] > highest)
+            problem(itemline[i], "IE" itemnum[i] " is above Highest IE number used: " highest "; raise that line to the highest IE number")
+      }
+      if (hhave) {
+        if (have && highest < hnum)
+          problem(highline, "Highest IE number used dropped from " hnum " to " highest "; restore " hnum " or a higher number")
+        for (i = 1; i <= items; i++)
+          if (!(itemnum[i] in hitem) && itemnum[i] <= hnum)
+            problem(itemline[i], "IE" itemnum[i] " is a new item, but the committed Highest IE number used is " hnum "; number it one above the line and raise the line")
+      }
+    }
+  ' pass=head - pass=cur plan.md
+}
+
+# _plan_check runs the plan.md check as one build or prep step and fails on a
+# finding.
+_plan_check() {
+  local findings count
+  printf '\n%s\n' "$(yel7 '==> Check plan.md line width and layout')"
+  if [ ! -f plan.md ]; then
+    printf '    %s\n' 'No plan.md; nothing to check.'
+    return 0
+  fi
+  findings=$(_plan_scan) || {
+    printf 'plan.md check: reading plan.md failed; make plan.md readable and retry\n' >&2
+    return 1
+  }
+  if [ -n "$findings" ]; then
+    printf '%s\n' "$findings" | sed 's/^/    /'
+    count=$(printf '%s\n' "$findings" | LC_ALL=C wc -l | tr -d ' ')
+    printf 'plan.md check found %s issue(s)\n' "$count" >&2
+    return 1
+  fi
+  printf '    %s\n' 'plan.md lines fit and its IE items sit under ### Deferred or ### Open.'
+}
+# --- end plan.md check ---
+
+# --- CHANGELOG checks (one fragment in every build script) ---
+# Checks CHANGELOG.md for the canonical heading and two-column table, finds an
+# existing release row by its first cell, inserts the release row right after
+# `| Unreleased | |`, and checks that row at release. Each function sets
+# _prep_cl_err when it fails; the caller prints it.
+
+_prep_cl_err=''
+
+_tmp_root() { # print ${TMPDIR:-/tmp} without trailing slashes; empty when TMPDIR=/
+  local root="${TMPDIR:-/tmp}"
+  while [ "${root%/}" != "$root" ]; do
+    root="${root%/}"
+  done
+  printf '%s\n' "$root"
+}
+
+_validate_changelog_shape() { # $1=path
+  local path="$1"
+  LC_ALL=C awk '
+    NR == 1 && $0 != "# Changelog" { bad=1 }
+    NR == 2 && $0 != "" { bad=1 }
+    NR == 3 && $0 != "| Version | Summary |" { bad=1 }
+    NR == 4 && $0 != "|---------|---------|" { bad=1 }
+    NR == 5 && $0 != "| Unreleased | |" { bad=1 }
+    NR >= 5 && $0 !~ /^\| [^|]+ \|(\\\||[^|])*\|$/ { bad=1 }
+    END { if (NR < 5 || bad) exit 1 }
+  ' "$path" || {
+    _prep_cl_err="$path does not use the canonical changelog heading and two-column table shape"
+    return 1
+  }
+}
+
+# _validate_changelog_release_row passes the row through the environment, so a
+# backslash in the message compares literally, as the insert writes it.
+_validate_changelog_release_row() { # $1=path $2=version $3=message
+  local path="$1" row="| $2 | $3 |"
+  _validate_changelog_shape "$path" || return 1
+  row="$row" LC_ALL=C awk '
+    BEGIN { row = ENVIRON["row"] }
+    $0 == row { count++; if (NR == 6) immediate=1 }
+    END { if (count != 1 || !immediate) exit 1 }
+  ' "$path" || {
+    _prep_cl_err="$path must contain one exact release row immediately after Unreleased"
+    return 1
+  }
+}
+
+# Check before prep creates any files, then again in case a build replaced the log.
+_prep_check_changelog_link() {
+  if [ -L "$1" ]; then
+    _prep_cl_err="$1 is a symbolic link; use a regular file for CHANGELOG.md"
+    return 1
+  fi
+}
+
+# _changelog_prep_check fails before any prep write when path is missing,
+# breaks the shape, or has a row whose first cell is the version.
+_changelog_prep_check() { # $1=path $2=vstripped
+  local path="$1" version="$2" count
+  _prep_cl_err=''
+  if [ ! -f "$path" ]; then
+    _prep_cl_err='no canonical CHANGELOG.md target was found'
+    return 1
+  fi
+  _validate_changelog_shape "$path" || return 1
+  count=$(LC_ALL=C awk -F'|' -v version="$version" '
+    { value=$2; gsub(/^[[:space:]]+|[[:space:]]+$/, "", value); if (value == version) count++ }
+    END { print count+0 }' "$path")
+  if [ "$count" -ne 0 ]; then
+    _prep_cl_err="$path already has a row for $version (prep is not idempotent on CHANGELOG)"
+    return 1
+  fi
+}
+
+_prep_apply_changelog_insert() { # $1=path $2=vstripped $3=message
+  local path="$1" v="$2" msg="$3"
+  _prep_check_changelog_link "$path" || return 1
+  _validate_changelog_shape "$path" || return 1
+  local tmp row
+  tmp=$(mktemp "$(_tmp_root)/prep-cl.XXXXXX")
+  row="| $v | $msg |"
+  if ! row="$row" awk '
+    BEGIN { row = ENVIRON["row"] }
+    { print }
+    !done && /^\| Unreleased \|/ { print row; done = 1 }
+  ' "$path" >"$tmp"; then
+    rm -f "$tmp"; _prep_cl_err="awk failed on $path"; return 1
+  fi
+  if ! cat "$tmp" 2>/dev/null >"$path"; then rm -f "$tmp"; _prep_cl_err="write failed: $path"; return 1; fi
+  rm -f "$tmp"
+}
+# --- end CHANGELOG checks ---
+
+# --- AC cleanup (one fragment in every build script) ---
+# Parses AC references from the release message, selects one gavel/ac<N>-*.md
+# file per reference, and deletes the selected files. A function that fails
+# prints why and returns non-zero.
+
+# An AC number glued to a letter, digit, or underscore is part of a word. sed
+# doubles each other character, so two references can share a separator.
+_prep_parse_ac_refs() { # $1=message -> sorted unique AC numbers, one per line
+  printf '%s\n' "$1" | LC_ALL=C sed 's/[^A-Za-z0-9_]/&&/g' |
+    LC_ALL=C grep -oE '(^|[^A-Za-z0-9_])AC[0-9]+([^A-Za-z0-9_]|$)' | LC_ALL=C tr -cd '0-9\n' | LC_ALL=C sort -n -u || true
+}
+
+_prep_find_ac_files() { # $1=root $2=acnums -> sorted gavel/ac<N>-*.md paths
+  local root="$1" acnums="$2"
+  [ -n "$acnums" ] || return 0
+  local f name num
+  for f in "$root"/gavel/ac*.md; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f")
+    [ "$name" = "ac-template.md" ] && continue
+    case "$name" in
+    ac[0-9]*-*.md) num=$(printf '%s' "$name" | sed -E 's/^ac([0-9]+)-.*/\1/') ;;
+    *) continue ;;
+    esac
+    if grep -qx "$num" <<< "$acnums"; then
+      printf '%s\n' "$f"
+    fi
+  done | LC_ALL=C sort
+}
+
+_prep_validate_ac_selection() { # $1=root $2=acnums $3=acfiles
+  local root="$1" acnums="$2" acfiles="$3" number count path name
+  while IFS= read -r number; do
+    [ -n "$number" ] || continue
+    count=0
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      name=$(basename "$path")
+      case "$name" in ac"$number"-*.md) count=$((count + 1)) ;; esac
+    done <<EOF
+$acfiles
+EOF
+    if [ "$count" -ne 1 ]; then
+      printf 'prep: AC%s must select exactly one gavel/ac%s-*.md file; found %d\n' "$number" "$number" "$count" >&2
+      return 1
+    fi
+  done <<EOF
+$acnums
+EOF
+}
+
+_prep_delete_ac_files() { # $1=acfiles(newline-sep)
+  local path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    rm -- "$path" || {
+      printf 'prep: delete %s: failed\n' "$path" >&2
+      return 1
+    }
+    printf 'prep: deleted %s\n' "$path"
+  done <<EOF
+$1
+EOF
+}
+# --- end AC cleanup ---
+
+# --- release core (one fragment in every build script) ---
+# Go's release and prep safety checks, shared by every stack. Release records
+# the candidate tree before approval, refuses a later change, verifies the
+# staged and committed trees, reuses an approved commit on a rerun, and tags
+# only verified HEAD. Prep compares the paths it changed with the ones it
+# planned. Each stack defines _release_stack_validate,
+# _release_stack_sequence, _release_stack_after_commit, _release_stack_tag,
+# _release_validate_prepared, _rel_choose_branch_push and _failure.
+
+_git_err=''
+_rel_tag_for_recovery=''
+_rel_tag_annotate="${_rel_tag_annotate:-0}" # DOC sets 1 for an annotated tag
+_release_core_dir=''
+_release_after_commit_done=''
+_prep_owned_dir=''
+_prep_before_tree=''
+_prep_after_tree=''
+_prep_required_paths=''
+
+_go_quote() {
+  printf '%s' "$1" | LC_ALL=C awk '
+    BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i; printf "\"" }
+    { if (NR > 1) printf "\\n"
+      n = length($0)
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1); b = ord[c]
+        if (c == "\\") printf "\\\\"
+        else if (c == "\"") printf "\\\""
+        else if (b == 7) printf "\\a"
+        else if (b == 8) printf "\\b"
+        else if (b == 9) printf "\\t"
+        else if (b == 10) printf "\\n"
+        else if (b == 11) printf "\\v"
+        else if (b == 12) printf "\\f"
+        else if (b == 13) printf "\\r"
+        else if (b < 32 || b == 127) printf "\\x%02x", b
+        else printf "%s", c
+      }
+    }
+    END { printf "\"" }
+  '
+}
+
+_run_git() {
+  local name="$1"
+  shift
+  printf '%s %s\n' "$(yel7 'running:')" "$(grn3 "git $*")"
+  local rc=0
+  git "$@" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    _git_err="$name failed: exit status $rc"
+    return 1
+  fi
+}
+
+_rel_step() {
+  local name="$1" completed="$2"
+  shift 2
+  if _run_git "$name" "$@"; then
+    return 0
+  fi
+  _recovery_error "$name" "$_rel_tag_for_recovery" "$completed" "$_git_err" >&2
+  return 1
+}
+
+_recovery_error() {
+  local step="$1" tag="$2" completed="$3" giterr="$4"
+  printf '%s failed: %s\n' "$step" "$giterr"
+  [ -z "$completed" ] && return 0
+  printf '\ncompleted before failure: %s\n' "$completed"
+  case ",$completed," in
+  *", git push tag,"*)
+    printf '\nrecovery: tag %s was pushed but the branch push failed\n' "$tag"
+    printf '  to retry: git %s\n' "${_rel_push_branch_args[*]}"
+    ;;
+  *", git tag,"*)
+    printf '\nrecovery: tag %s exists locally but was not pushed\n' "$tag"
+    printf '  to retry push: git push origin %s && git %s\n' "$tag" "${_rel_push_branch_args[*]}"
+    printf '  to remove tag: git tag -d %s\n' "$tag"
+    ;;
+  *"git commit"*)
+    printf '\nrecovery: the approved release commit exists without tag %s\n' "$tag"
+    printf '  fix the reported problem, then rerun the same release command\n'
+    ;;
+  *"git add"*)
+    printf '\nrecovery: the repository index may contain the approved candidate\n'
+    printf '  inspect the index and working tree before retrying the release command\n'
+    ;;
+  esac
+}
+
+# Require an independent check for a missing ref. An empty directory listing
+# alone can also mean that Git could not enumerate a branch directory.
+_branch_ref_is_missing() {
+  local rc=0 path
+  git show-ref --exists "$1" 2>/dev/null || rc=$?
+  case "$rc" in
+    2) return 0 ;;
+    129) ;; # Older Git does not recognize --exists.
+    *) return 1 ;;
+  esac
+
+  # On older Git, check the named ref directly, including packed refs.
+  # Do not treat a broken loose ref or an inaccessible path as absent.
+  rc=0
+  git show-ref --verify --quiet "$1" 2>/dev/null || rc=$?
+  (( rc == 1 )) || return 1
+  path=$(git rev-parse --git-path "$1") || return 1
+  [[ -n $path && ! -e $path && ! -L $path ]] || return 1
+  while [[ $path == */* ]]; do
+    path=${path%/*}
+    [[ -e $path || -L $path ]] || continue
+    [[ -d $path && -x $path ]] || return 1
+    break
+  done
+}
+
+# Check branch policy and return both parts of HEAD. Go prep also accepts
+# a detached commit. Release always requires an attached branch.
+_checked_head() { # $1=prefix $2=branch variable $3=commit variable [$4=allow-detached]
+  local -n branch_ref=$2 commit_id=$3
+  local rc=0 branch want listed
+  branch_ref=$(git symbolic-ref -q HEAD 2>/dev/null) || rc=$?
+  if (( rc == 1 )); then
+    if [ "${4:-}" != allow-detached ]; then
+      _failure "$1: HEAD is detached; check out the release branch and rerun the $1 command"
+      return 1
+    fi
+  elif (( rc != 0 )) || [[ $branch_ref != refs/heads/* ]]; then
+    _failure "$1: cannot read the current branch"
+    return 1
+  else
+    branch=${branch_ref#refs/heads/}
+    want=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) || rc=$?
+    case "$rc" in
+      0) want=${want#refs/remotes/origin/} ;;
+      1) want=main ;;
+      *) _failure "$1: cannot read the default branch for origin"; return 1 ;;
+    esac
+    if [ "$branch" != "$want" ]; then
+      _failure "$1: branch $branch is not the release branch $want; check out $want and rerun"
+      return 1
+    fi
+  fi
+
+  # Resolve HEAD independently of the listing. Only a quiet missing revision,
+  # an empty listing and a confirmed absent branch can mean a first commit.
+  rc=0
+  commit_id=$(git rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || rc=$?
+  if [ -n "$branch_ref" ]; then
+    if ! listed=$(git for-each-ref --format='%(objectname)' -- "$branch_ref"); then
+      _failure "$1: cannot read HEAD"
+      return 1
+    fi
+    if (( rc == 1 )) && [ -z "$commit_id$listed" ] && _branch_ref_is_missing "$branch_ref"; then
+      return 0
+    fi
+    if [ "$listed" != "$commit_id" ]; then
+      _failure "$1: cannot read HEAD consistently with $branch_ref"
+      return 1
+    fi
+  fi
+  if (( rc != 0 )) || [ -z "$commit_id" ]; then
+    _failure "$1: cannot read HEAD"
+    return 1
+  fi
+}
+
+_empty_tree() {
+  git hash-object -t tree /dev/null 2>/dev/null
+}
+
+_capture_worktree_tree() { # $1=index path $2=error prefix $3=checked commit, empty before the first commit
+  local index="$1" prefix="$2" base="$3" tree
+  rm -f -- "$index"
+  if [ -n "$base" ]; then
+    GIT_INDEX_FILE="$index" git read-tree "$base" >/dev/null 2>&1 || {
+      _failure "$prefix: initialize temporary candidate index failed"
+      return 1
+    }
+  fi
+  GIT_INDEX_FILE="$index" git add -A -- . >/dev/null 2>&1 || {
+    _failure "$prefix: capture candidate files in temporary index failed"
+    return 1
+  }
+  tree=$(GIT_INDEX_FILE="$index" git write-tree 2>/dev/null) || {
+    _failure "$prefix: write candidate tree failed"
+    return 1
+  }
+  printf '%s' "$tree"
+}
+
+_verify_release_commit() { # $1=approved tree $2=message
+  local approved_tree="$1" message="$2" committed_tree status
+  committed_tree=$(git rev-parse 'HEAD^{tree}' 2>/dev/null) || {
+    _failure 'release: resolve committed tree failed'
+    return 1
+  }
+  [ "$committed_tree" = "$approved_tree" ] || {
+    _failure 'release: new commit differs from the approved candidate tree'
+    return 1
+  }
+  [ "$(git show -s --format=%B HEAD 2>/dev/null)" = "$message" ] || {
+    _failure 'release: new commit message differs from the approved release message'
+    return 1
+  }
+  status=$(git status --porcelain --untracked-files=all 2>/dev/null) || {
+    _failure 'release: cannot read Git status after commit'
+    return 1
+  }
+  [ -z "$status" ] || {
+    _failure 'release: working tree is not clean after commit'
+    return 1
+  }
+}
+
+_release_core_run() { # $1=tag $2=message; needs _release_core_dir
+  local tag="$1" message="$2" candidate_tree approved_head='' base_tree retry=0 status
+  _rel_tag_for_recovery="$tag"
+
+  _release_stack_validate "$tag" "$message" || return 1
+  local approved_branch current_branch current_head
+  _checked_head release approved_branch approved_head || return 1
+  _rel_choose_branch_push
+  _release_validate_prepared "$tag" "$message" || return 1
+  candidate_tree=$(_capture_worktree_tree "$_release_core_dir/candidate.index" release "$approved_head") || return 1
+  status=$(git status --porcelain --untracked-files=all 2>/dev/null) || {
+    _failure 'release: inspect index and working tree failed'
+    return 1
+  }
+  # A repository with no commits has no HEAD: the release creates the first
+  # commit, so the candidate is compared with the empty tree and never retried.
+  if [ -z "$approved_head" ]; then
+    base_tree=$(_empty_tree) || {
+      _failure 'release: resolve the empty tree failed; check the Git installation and retry'
+      return 1
+    }
+  else
+    base_tree=$(git rev-parse "$approved_head^{tree}" 2>/dev/null) || {
+      _failure 'release: cannot read the tree at HEAD'
+      return 1
+    }
+  fi
+  if [ -n "$approved_head" ] && [ -z "$status" ]; then
+    if [ "$(git show -s --format=%B HEAD 2>/dev/null)" != "$message" ]; then
+      _failure 'release: clean tree is not a retry because the full HEAD commit message differs from the release message'
+      return 1
+    fi
+    retry=1
+  elif [ "$candidate_tree" = "$base_tree" ]; then
+    _failure 'release: no candidate tree changes are available to commit'
+    return 1
+  fi
+  # The release command names the tree prep left; a retry's commit holds it.
+  if [ -n "$_rel_prepared_tree" ]; then
+    local release_tree="$candidate_tree"
+    [ "$retry" -eq 0 ] || release_tree="$base_tree"
+    [ "$release_tree" = "$_rel_prepared_tree" ] || {
+      _failure 'release: the files differ from the tree prep prepared; undo the changes made since prep and rerun the release command'
+      return 1
+    }
+  fi
+
+  printf '%s %s\n' "$(yel7 'release tag:')" "$(grn3 "$tag")"
+  printf '%s %s\n' "$(yel7 'release message:')" "$(grn3 "$(_go_quote "$message")")"
+  printf '%s %s\n' "$(yel7 'remote:')" "$(cya4 'origin')"
+  if [ "$retry" -eq 1 ]; then
+    printf '%s\n' "$(yel7 "$(printf '\nRetry commit files:')")"
+    git diff-tree --no-commit-id --name-status -r HEAD || return 1
+  elif [ -n "$approved_head" ]; then
+    printf '%s\n' "$(yel7 "$(printf '\nCandidate tree files:')")"
+    git diff --name-status HEAD "$candidate_tree" || return 1
+  else
+    printf '%s\n' "$(yel7 "$(printf '\nCandidate tree files:')")"
+    git diff --name-status "$base_tree" "$candidate_tree" || return 1
+  fi
+
+  printf '%s\n' "$(yel7 "$(printf '\nrelease sequence:')")"
+  if [ "$retry" -eq 1 ]; then
+    printf '%s\n' '- reuse the displayed clean HEAD commit'
+  else
+    printf '%s\n' '- git add -A and verify the staged tree'
+    printf -- '- git commit -m %s and verify the committed tree\n' "$(_go_quote "$message")"
+  fi
+  _release_stack_sequence
+  if [ "$_rel_tag_annotate" -eq 1 ]; then
+    printf -- '- git tag -a %s -m %s\n' "$tag" "$(_go_quote "$message")"
+  else
+    printf '%s\n' "- git tag $tag"
+  fi
+  printf '%s\n' "- git push origin $tag"
+  printf '%s\n' "- git ${_rel_push_branch_args[*]}"
+
+  printf '%s' "$(yel7 'Review the file list and sequence above. Proceed with release? (y/N): ')"
+  local answer=''
+  if [ "$_rel_assume_yes" -eq 1 ]; then
+    answer=y
+    printf '%s\n' 'y (--yes)'
+  else
+    IFS= read -r answer || true
+  fi
+  case "$answer" in
+  y | Y) ;;
+  *)
+    printf 'release aborted\n' >&2
+    return 1
+    ;;
+  esac
+
+  _checked_head release current_branch current_head || return 1
+  if [ "$current_branch" != "$approved_branch" ]; then
+    _failure 'release: branch changed after approval'
+    return 1
+  fi
+  if [ "$current_head" != "$approved_head" ]; then
+    _failure 'release: HEAD changed after approval'
+    return 1
+  fi
+
+  local current_tree completed=''
+  if [ "$retry" -eq 1 ]; then
+    status=$(git status --porcelain --untracked-files=all 2>/dev/null) || {
+      _failure 'release: cannot read Git status on retry'
+      return 1
+    }
+    [ -z "$status" ] || {
+      _failure 'release: retry tree changed after approval'
+      return 1
+    }
+    [ "$(git show -s --format=%B HEAD 2>/dev/null)" = "$message" ] || {
+      _failure 'release: retry commit message changed after approval'
+      return 1
+    }
+    _release_validate_prepared "$tag" "$message" || return 1
+    completed='git commit (retry)'
+  else
+    current_tree=$(_capture_worktree_tree "$_release_core_dir/recheck.index" release "$current_head") || return 1
+    [ "$current_tree" = "$candidate_tree" ] || {
+      _failure 'release: candidate tree changed after approval; nothing was staged'
+      return 1
+    }
+    _rel_step 'git add' "$completed" add -A -- . || return 1
+    completed='git add'
+    [ "$(git write-tree 2>/dev/null)" = "$candidate_tree" ] || {
+      _failure 'release: staged tree differs from the approved candidate; inspect the index before retrying'
+      return 1
+    }
+    _rel_step 'git commit' "$completed" commit -m "$message" || return 1
+    completed='git add, git commit'
+    _verify_release_commit "$candidate_tree" "$message" || {
+      local undo='git update-ref -d HEAD'
+      [ -z "$approved_head" ] || undo="git reset --soft $approved_head"
+      _failure "recovery: no tag or push was attempted; to undo the release commit and keep its files, run:"
+      _failure "  $undo"
+      return 1
+    }
+  fi
+
+  _release_after_commit_done=''
+  _release_stack_after_commit "$tag" || return 1
+  [ -z "$_release_after_commit_done" ] || completed="$completed, $_release_after_commit_done"
+  _release_stack_tag "$tag" "$message" "$completed" || return 1
+  completed="$completed, git tag"
+  [ "$(git rev-parse "$tag^{commit}" 2>/dev/null)" = "$(git rev-parse HEAD 2>/dev/null)" ] || {
+    _failure 'release: created tag does not identify verified HEAD; push was not attempted'
+    return 1
+  }
+  _rel_step 'git push tag' "$completed" push origin "$tag" || return 1
+  completed="$completed, git push tag"
+  _rel_step 'git push branch' "$completed" "${_rel_push_branch_args[@]}" || return 1
+}
+
+# _release_temp_root resolves a writable temporary root outside the worktree,
+# including when TMPDIR is relative or points through a symbolic link.
+_release_temp_root() { # $1=operation for failure context
+  local operation="$1" worktree candidate resolved
+  worktree=$(git rev-parse --show-toplevel 2>/dev/null) || worktree="$PWD"
+  worktree=$(cd "$worktree" && pwd -P) || return 1
+  for candidate in "${TMPDIR:-/tmp}" /tmp /var/tmp; do
+    resolved=$(cd "$candidate" 2>/dev/null && pwd -P) || continue
+    [ -w "$resolved" ] || continue
+    case "$resolved/" in "$worktree/"*) continue ;; esac
+    printf '%s\n' "$resolved"
+    return 0
+  done
+  _failure "$operation: no writable temporary directory outside the worktree; set TMPDIR to an external writable directory and retry"
+  return 1
+}
+
+_cleanup_prep_owned() {
+  local path="$_prep_owned_dir"
+  _prep_owned_dir=''
+  [ -z "$path" ] || [ ! -d "$path" ] || rm -rf -- "$path"
+}
+
+_prep_signal_exit() { # $1=conventional signal exit status
+  local status="$1"
+  trap - EXIT HUP INT TERM
+  if ! _cleanup_prep_owned; then :; fi
+  exit "$status"
+}
+
+_prep_expected_paths() { # root vtargets ctargets acfiles
+  local root="$1" vtargets="$2" ctargets="$3" acfiles="$4" path kind tab
+  tab=$(printf '\t')
+  {
+    while IFS="$tab" read -r path kind; do
+      [ -z "$path" ] || printf '%s\n' "${path#"$root"/}"
+    done <<EOF
+$vtargets
+EOF
+    while IFS= read -r path; do
+      [ -z "$path" ] || printf '%s\n' "${path#"$root"/}"
+    done <<EOF
+$ctargets
+EOF
+    while IFS= read -r path; do
+      [ -z "$path" ] || printf '%s\n' "${path#"$root"/}"
+    done <<EOF
+$acfiles
+EOF
+  } | LC_ALL=C sort -u
+}
+
+_prep_verify_shared_result() { # ctargets version message acfiles
+  local ctargets="$1" version="$2" message="$3" acfiles="$4"
+  local path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    _validate_changelog_release_row "$path" "$version" "$message" || {
+      printf 'prep: %s\n' "$_prep_cl_err" >&2
+      return 1
+    }
+  done <<EOF
+$ctargets
+EOF
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      printf 'prep: planned AC deletion remains: %s\n' "$path" >&2
+      return 1
+    fi
+  done <<EOF
+$acfiles
+EOF
+}
+
+# _prep_plan_begin captures the tree before prep's first write and lists the
+# paths prep must change.
+_prep_plan_begin() { # root vtargets ctargets acfiles
+  _prep_before_tree=$(_capture_worktree_tree "$_prep_owned_dir/before.index" prep "$_prep_base") || return 1
+  _prep_required_paths=$(_prep_expected_paths "$1" "$2" "$3" "$4")
+}
+
+# The planned lists use one path per line. Git can report any filename,
+# including a newline. Never split a Git path or interpret it as a pattern.
+_prep_has_path() {
+  local wanted="$1" path
+  shift
+  for path in "$@"; do
+    [ "$path" = "$wanted" ] && return 0
+  done
+  return 1
+}
+
+_prep_check_planned_paths() { # before after required optional (literal paths, one per line)
+  local before="$1" after="$2" required="$3" optional="$4" path pattern allowed bad=0
+  local names="$_prep_owned_dir/changed-paths"
+  local -a actual=() planned=()
+  # Keep the NUL separators and check the exit status even after partial output.
+  git diff --no-renames --name-only -z "$before" "$after" >"$names" 2>/dev/null || {
+    printf 'prep: compare planned and resulting trees failed\n' >&2
+    return 1
+  }
+  mapfile -d '' -t actual <"$names" || return 1
+  mapfile -t planned <<< "$required" || return 1
+  for path in "${planned[@]}"; do
+    [ -n "$path" ] || continue
+    _prep_has_path "$path" "${actual[@]}" || bad=1
+  done
+  for path in "${actual[@]}"; do
+    _prep_has_path "$path" "${planned[@]}" && continue
+    allowed=0
+    while IFS= read -r pattern; do
+      [ -n "$pattern" ] || continue
+      [ "$path" = "$pattern" ] && allowed=1
+    done <<< "$optional"
+    [ "$allowed" -eq 1 ] || bad=1
+  done
+  if [ "$bad" -ne 0 ]; then
+    printf 'prep: resulting paths differ from the planned transformations\nplanned:\n%s\nresult:\n' "$required" >&2
+    printf '%q\n' "${actual[@]}" >&2
+    return 1
+  fi
+}
+
+# _prep_plan_verify captures the tree after prep's last write and any
+# post-change build, then checks the changed paths, the CHANGELOG rows, and
+# the AC deletions.
+_prep_plan_verify() { # ctargets version message acfiles optional
+  _prep_after_tree=$(_capture_worktree_tree "$_prep_owned_dir/after.index" prep "$_prep_base") || return 1
+  _prep_check_planned_paths "$_prep_before_tree" "$_prep_after_tree" "$_prep_required_paths" "$5" || return 1
+  _prep_verify_shared_result "$1" "$2" "$3" "$4"
+}
+
+# _prep_release_class prints the release class of a version: dated release for
+# a dated vYY.MM.DDa version; otherwise MAJOR, MINOR, or PATCH by the first
+# part that differs from the tag git describe reports, or first release when
+# that tag is missing or is not strict vX.Y.Z without leading zeros.
+_prep_release_class() { # $1=version
+  local latest old new part a b
+  if printf '%s' "$1" | LC_ALL=C grep -Eq '^v[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])[a-z]$'; then
+    printf 'dated release'
+    return 0
+  fi
+  latest=$(git describe --tags --abbrev=0 2>/dev/null) || latest=''
+  local strict='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+  if ! printf '%s' "$latest" | LC_ALL=C grep -Eq "$strict" ||
+    ! printf '%s' "$1" | LC_ALL=C grep -Eq "$strict"; then
+    printf 'first release'
+    return 0
+  fi
+  old="${latest#v}."
+  new="${1#v}."
+  for part in MAJOR MINOR PATCH; do
+    # Compare digit strings, which strict SemVer keeps free of leading zeros,
+    # so no part can overflow.
+    a="${old%%.*}" b="${new%%.*}"
+    if [ "$a" != "$b" ]; then
+      printf '%s' "$part"
+      return 0
+    fi
+    old="${old#*.}"
+    new="${new#*.}"
+  done
+  printf 'PATCH'
+}
+
+# _prep_emit_package_report prints the lean Package report after a prep that
+# wrote files. The agent replaces the literal <reason> with the version reason.
+_prep_emit_package_report() { # $1=version $2=message
+  printf '\nPackage complete: %s, %s because <reason>.\n\n' "$1" "$(_prep_release_class "$1")"
+  printf 'Run below to release:\n./build.sh %s %s --tree=%s\n' "$1" "$(_shell_quote "$2")" "$_prep_after_tree"
+}
+
+# --- end release core ---
+
+_release_core_main() { # $1=tag $2=message
+  local rc=0 temp_root
+  temp_root=$(_release_temp_root release) || return 1
+  _release_core_dir=$(mktemp -d "$temp_root/gavel-release.XXXXXX") || {
+    _failure 'release: create invocation-owned temporary directory failed'
+    return 1
+  }
+  local TMPDIR="$temp_root"
+  export TMPDIR
+  trap '_release_core_cleanup' EXIT
+  trap '_release_core_signal_exit 129' HUP
+  trap '_release_core_signal_exit 130' INT
+  trap '_release_core_signal_exit 143' TERM
+  _release_core_run "$1" "$2" || rc=$?
+  _release_core_cleanup
+  trap - EXIT HUP INT TERM
+  return "$rc"
+}
+
+_release_core_cleanup() {
+  [ -z "$_release_core_dir" ] || [ ! -d "$_release_core_dir" ] || rm -rf -- "$_release_core_dir"
+  _release_core_dir=''
+}
+
+_release_core_signal_exit() { # $1=conventional signal exit status
+  trap - EXIT HUP INT TERM
+  _release_core_cleanup
+  exit "$1"
+}
+
+_prep_owned_open() {
+  local temp_root
+  temp_root=$(_release_temp_root prep) || return 1
+  _prep_owned_dir=$(mktemp -d "$temp_root/gavel-prep.XXXXXX") || {
+    printf 'prep: create invocation-owned temporary directory failed\n' >&2
+    return 1
+  }
+  export TMPDIR="$temp_root"
+  trap '_cleanup_prep_owned' EXIT
+  trap '_prep_signal_exit 129' HUP
+  trap '_prep_signal_exit 130' INT
+  trap '_prep_signal_exit 143' TERM
+}
+
+_prep_owned_close() {
+  _cleanup_prep_owned
+  trap - EXIT HUP INT TERM
+}
+
+fit_usage() {
+  printf '%s\n' 'Usage: fit "release message"'
+  printf '  %-16s %s\n' '-h, -?, --help' 'show this help'
+  printf '\n%s\n' 'Check a provisional release message against every release-message rule
+and write nothing: non-empty, 80 bytes or fewer, one line, and no |.'
+}
+
+# fit_main checks one provisional release message against every message rule
+# that release enforces. It reads and writes no file.
+fit_main() { # $1=message
+  if [ "$#" -eq 1 ]; then
+    case "$1" in -h | -\? | --help) fit_usage; return 0 ;; esac
+  fi
+  if [ "$#" -ne 1 ]; then
+    printf 'usage: fit "release message"\n' >&2
+    return 2
+  fi
+  _validate_release_message fit "$1"
+}
+
+# main routes a release by the loose shape of its first argument, so that
+# release, not the check, refuses a malformed version of either form.
+main() {
+  _color_init
+
+  if [ "${1:-}" = prep ]; then
+    shift
+    prep_main "$@"
+    return $?
+  fi
+  if [ "${1:-}" = fit ]; then
+    shift
+    fit_main "$@"
+    return $?
+  fi
+  if [[ ${1:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$ ]]; then
+    rel_main "$@"
+    return $?
+  fi
+  build_main "$@"
+}
+
+if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+  main "$@"
+fi

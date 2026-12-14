@@ -40,6 +40,7 @@ func TestHelperClosureRejectsMutations(t *testing.T) {
 		"input process substitution":  script + "\ncat < <(_missing_helper)\n",
 		"output process substitution": script + "\ncat > >(_missing_helper)\n",
 		"active heredoc substitution": script + "\ncat <<EOF\n$(_missing_helper)\nEOF\n",
+		"call after here-string":      "cat <<< \"$input\"\n_missing_helper\n",
 	}
 	for name, mutated := range mutations {
 		t.Run(name, func(t *testing.T) {
@@ -287,7 +288,12 @@ func addDirectShellHelpers(code string, references map[string]bool) {
 
 func shellHeredocStart(line, code string) (string, bool, bool, bool) {
 	for index := 0; index+1 < len(code); index++ {
-		if code[index] != '<' || code[index+1] != '<' || index+2 < len(code) && code[index+2] == '<' {
+		if code[index] != '<' || code[index+1] != '<' {
+			continue
+		}
+		if index+2 < len(code) && code[index+2] == '<' {
+			// Skip the whole here-string operator, including its final two bytes.
+			index += 2
 			continue
 		}
 		cursor := index + 2

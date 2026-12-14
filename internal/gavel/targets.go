@@ -171,7 +171,7 @@ func (r *run) stack(dir string) (string, error) {
 		}
 	}
 	if stack == "" {
-		return "", fmt.Errorf("%s: cannot identify Go, Rust or Swift", dir)
+		return "", fmt.Errorf("%s: cannot identify Go, Rust, Swift or DOC", dir)
 	}
 	return stack, nil
 }

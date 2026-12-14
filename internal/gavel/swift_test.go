@@ -104,7 +104,7 @@ func TestSwiftSelection(t *testing.T) {
 		}
 		invoke(t, 0, "drift", dir)
 		put(t, dir, script, get(t, dir, script)+"# local edit\n")
-		if out := invoke(t, 2, "drift", dir); !strings.Contains(out, "cannot identify Go, Rust or Swift") {
+		if out := invoke(t, 2, "drift", dir); !strings.Contains(out, "cannot identify Go, Rust, Swift or DOC") {
 			t.Fatal(out)
 		}
 	}

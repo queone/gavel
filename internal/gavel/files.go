@@ -49,12 +49,44 @@ var shared = []string{contract, "gavel/build-release.md", "gavel/development-gui
 var starters = []string{"starters/README.md", "starters/plan.md", "starters/CHANGELOG.md", "starters/arch.md"}
 var versionLine = regexp.MustCompile("(?m)^`gavel` (v[0-9]+[.][0-9]+[.][0-9]+) owns ")
 
-var stacks = []string{"go", "rust", "swift"}
+// doc is the stack of a documentation-only repository. It has its own
+// agreement, one guide and no child files.
+const doc = "doc"
+const docGuide = "gavel/editing-guidelines.md"
+
+var docShared = []string{contract, docGuide, "gavel/ac-template.md"}
+var docStarters = []string{"starters/README.md", "starters/plan.md", "starters/CHANGELOG.md"}
+
+var stacks = []string{"go", "rust", "swift", doc}
 
 // firstRelease names the release that first shipped a stack's build script.
-var firstRelease = map[string]string{"rust": "v0.12.0", "swift": "v0.19.0"}
+var firstRelease = map[string]string{"rust": "v0.12.0", "swift": "v0.19.0", doc: "v0.20.0"}
+
+// owned lists the shared files of a stack, the agreement first.
+func owned(stack string) []string {
+	if stack == doc {
+		return docShared
+	}
+	return shared
+}
+
+func initial(stack string) []string {
+	if stack == doc {
+		return docStarters
+	}
+	return starters
+}
 
 func source(stack, name string) string {
+	if stack == doc {
+		switch name {
+		case docShared[2]:
+			return name
+		case ".gitignore":
+			return doc + "/starters/" + name
+		}
+		return doc + "/" + name
+	}
 	if name == script || name == ".gitignore" || (stack != "go" && (name == shared[1] || name == shared[2])) {
 		return "stacks/" + stack + "/" + name
 	}
@@ -64,7 +96,7 @@ func source(stack, name string) string {
 func render(files fs.FS, name, version string) (string, error) {
 	b, err := fs.ReadFile(files, name)
 	s := string(b)
-	if name == contract {
+	if name == contract || name == doc+"/"+contract {
 		s = strings.Replace(s, "vX.Y.Z", version, 1)
 	}
 	return s, err
@@ -76,10 +108,10 @@ func split(name, s string) (string, string, error) {
 	for _, stack := range stacks {
 		name = strings.TrimPrefix(name, "stacks/"+stack+"/")
 	}
-	switch name {
+	switch strings.TrimPrefix(name, doc+"/") {
 	case contract:
 		heading = "## Project Rules"
-	case shared[1], shared[2]:
+	case shared[1], shared[2], docGuide:
 		heading = "## Project Practices"
 	default:
 		return s, "", nil
@@ -106,8 +138,12 @@ func fingerprints(files fs.FS, version string) (hashes, error) {
 		if _, err := fs.Stat(files, source(stack, script)); err != nil && firstRelease[stack] != "" && versionBefore(version, firstRelease[stack]) {
 			continue
 		}
-		names := append([]string{script, guide, child, ".gitignore"}, shared...)
-		names = append(names, starters...)
+		names := []string{script, ".gitignore"}
+		if stack != doc {
+			names = append(names, guide, child)
+		}
+		names = append(names, owned(stack)...)
+		names = append(names, initial(stack)...)
 		for _, name := range names {
 			currentKey := source(stack, name)
 			key := folder.path(currentKey)

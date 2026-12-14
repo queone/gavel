@@ -157,7 +157,7 @@ func TestReleaseIndex(t *testing.T) {
 					continue
 				}
 				dir := repo(t, t.TempDir())
-				for _, name := range append([]string{script}, shared...) {
+				for _, name := range append([]string{script}, owned(stack)...) {
 					folder := releaseLayout(files)
 					data, err := render(files, folder.path(source(stack, name)), tag)
 					must(t, err)

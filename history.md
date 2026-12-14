@@ -2,6 +2,33 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.20.0
+
+Added:
+- `gavel init doc`, `gavel update` and `gavel drift` handle documentation-only projects (DOC).
+  With no root language manifest, the binary identifies DOC by its released `build.sh`.
+- The DOC script checks Markdown identifiers and the layout of `plan.md` without writing files.
+  It prepares and releases numbered versions and dated versions such as `v26.12.14a`.
+- `README.md` covers the move from Govna for DOC projects.
+
+Changed:
+- All four scripts check the branch and commit again after approval. A first release requires
+  confirmation that the branch has no commit. Git tracing no longer affects the comparison.
+- Prep refuses a symbolic link at `CHANGELOG.md` and uses the checked commit for both snapshots.
+- Prep compares exact filenames, including accented names. Git lists both sides of a rename.
+- Tests compare the five shared sections of all four scripts byte for byte.
+
+Decisions:
+- DOC uses its own agreement, editing guide, script and starters, plus the shared AC template.
+  It has no children. Its release tags hold the release message.
+- Keep each script self-contained. A single source for the shared sections remains open.
+
+Risks:
+- A failed Git file listing can let the Markdown scan pass without checking the files.
+- Git can strip trailing spaces from the release message. Verification then stops after the commit.
+- After-release test: in the adopter round, the first DOC repository passes `./build.sh` and one
+  release with this master.
+
 ## v0.19.0
 
 Added:

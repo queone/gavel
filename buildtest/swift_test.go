@@ -674,7 +674,7 @@ func TestSwiftDocs(t *testing.T) {
 		t.Fatal("README does not cover Swift adoption or selection")
 	}
 	for _, want := range []string{
-		"These steps cover Go, Rust and Swift.",
+		"These steps cover Go, Rust, Swift and DOC.",
 		"`canon/stacks/<stack>/gavel/` for Rust and Swift",
 		"`canon/stacks/swift/build.sh`",
 		"Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.\n",

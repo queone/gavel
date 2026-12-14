@@ -205,20 +205,24 @@ func (r *run) project(dir, stack string) {
 	}
 	p := projectCheck{run: r, folder: folder}
 	version := p.check(dir, stack, contract, "")
-	for _, name := range shared[1:] {
+	for _, name := range owned(stack)[1:] {
 		p.check(dir, stack, name, version)
 	}
 	p.check(dir, stack, script, version)
 	if r.command == "init" {
-		for _, name := range starters {
+		for _, name := range initial(stack) {
 			p.check(dir, stack, name, "")
 		}
 		p.check(dir, stack, ".gitignore", "")
 	}
-	dirs, err := p.children(dir)
-	if err != nil {
-		r.fail(err)
-		return
+	// A documentation repository has no children, so its list is not read.
+	var dirs []string
+	if stack != doc {
+		dirs, err = p.children(dir)
+		if err != nil {
+			r.fail(err)
+			return
+		}
 	}
 	if len(dirs) > 0 {
 		p.check(dir, stack, guide, version)
@@ -253,7 +257,7 @@ func (r *run) execute(args []string) {
 	switch r.command {
 	case "init":
 		if len(args) != 1 || !slices.Contains(stacks, args[0]) {
-			r.fail(errors.New("expected init go, init rust or init swift"))
+			r.fail(errors.New("expected init go, init rust, init swift or init doc"))
 			return
 		}
 		r.project(root, args[0])

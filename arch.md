@@ -10,7 +10,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 |---|---|
 | Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the [plan](plan.md), [history](history.md) and [archived trial notes](trial/next-steps.md). The v0.6.0 history entry explains why plan review stays automatic. |
 | `gavel/` | The guides this project uses and its active written change plans (ACs). |
-| `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go, Rust and Swift canon. |
+| `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go, Rust, Swift and DOC canon. |
 | `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
 | `canon/` | The shared agreement, the masters below and `embed.go` to package them. |
 | `canon/gavel/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
@@ -18,7 +18,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 | `canon/stacks/` | Groups files by programming language. |
 | `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore` and a `build.sh`. |
 | `canon/stacks/<stack>/gavel/` | Rust and Swift replacements for selected shared guides. |
-| `canon/doc/` | The agreement for a documentation-only repository (DOC). |
+| `canon/doc/` | The agreement and `build.sh` for a documentation-only repository (DOC). |
 | `canon/doc/gavel/` | The DOC editing guide. |
 | `canon/doc/starters/` | Initial DOC files, including `.gitignore`. |
 | `canon/child/` | An agreement that sends work on a child repository to the parent that manages it. |
@@ -44,9 +44,9 @@ The numbers are Govna's 64 jobs in the [job map](trial/job-map.md). A `##` name 
 | Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. 37 and 39: [none, by decision](trial/next-steps.md#step-3-decisions-walking-trialjob-mapmd-the-director), Govna's general data advice was cut, since no failure was found that it prevents (stop 3, 2026-12-12). |
 | Utility help and versions | 45-47 | `gavel/development-guidelines.md`; the help and version probes in `build.sh`; the Swift script has none. |
-| DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md`. |
+| DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/doc/build.sh` checks identifiers and `plan.md`. |
 | Stack builds and installs | 50-52 57 | `build.sh`; `canon/stacks/<stack>/gavel/build-release.md` for Rust and Swift. |
-| Release | 34 36 53-56 58-60 | `## Release`; `gavel/build-release.md`; `build.sh`; `history.md`; `.gitignore`. |
+| Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
 | Canon copies and their updates | 06 61 62 | `gavel init`, `gavel drift` and `gavel update`; the root Project Rules. For 62, an ordinary AC in the adopter replaces Govna's adoption plans. |
 | Parents and children | 63 64 | `canon/gavel/children.md`; `canon/child/AGENTS.md` and `canon/orphan/AGENTS.md`; `build.sh`. |
 
@@ -65,11 +65,30 @@ For a new Go project, the paths on the right start at the project's root.
 
 A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust and Swift each supply
 their own build and release guide and development guidelines.
-DOC uses its own agreement, editing guide and starters, plus the shared `canon/gavel/ac-template.md`.
 For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the table.
 Each script is self-contained. The Rust script uses Cargo and the Swift script uses SwiftPM. In both,
 a full build installs utilities, including the build after prep edits, and release verifies the
 prepared tree and commits, tags and pushes without rebuilding. The Swift tag alone holds the version.
+
+DOC uses the agreement, editing guide, script and four starters under `canon/doc/`, plus the shared
+`canon/gavel/ac-template.md`. It has no children. With no language manifest, the binary identifies
+DOC by matching the installed script to a released DOC script. The script checks Markdown and
+`plan.md`, then supports prep and release for both `vX.Y.Z` and dated `vYY.MM.DDa` tags.
+
+### Shared prep and release checks
+
+The four scripts share identical sections for the identifier scan, plan check, changelog checks,
+AC cleanup and release code. Prep refuses a symbolic link at `CHANGELOG.md` before it writes
+anything and checks again before inserting the row. It compares the planned paths to Git's
+list of changed paths. A zero byte separates names, and a rename counts as a deletion and an
+addition. Only Rust allows an extra change to `Cargo.lock`.
+
+Prep and release resolve `HEAD` directly and compare it with the full branch reference.
+An empty listing alone cannot establish that a branch has no commits. Git must also confirm
+that the named reference is absent. Diagnostic output stays separate from the commit ID.
+Release records the full branch name and the commit at `HEAD`, or the absence of a first commit.
+After approval, it checks both again before staging or retrying a release. The branch must
+still be the default recorded for `origin`, or `main` if Git records none.
 
 ### Why the guides stay separate
 

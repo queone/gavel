@@ -1,5 +1,10 @@
 # AGENTS.md
 
+`gavel` vX.Y.Z owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`## Project Practices` in guides, and all of `build.sh` and `gavel/ac-template.md`.
+Update these only with `gavel update`. Report faults in the `gavel` repository.
+Edit local sections below those headings here.
+
 ## Roles
 
 - Treat the person in the session as the Director.
@@ -85,7 +90,6 @@
   fixes, formatting, and changes readers cannot see, MINOR for new structure, navigation, or schema;
   or dated `vYY.MM.DDa`, with today's date and `a` for the day's first release, then the next letter.
 - Append `--yes` to the release command when you run it.
-- Run a release only from `main`; stop and ask on any other branch.
 - Name the release batch before prep: each AC whose work is in the tree, and each direct change.
 - Leave an AC whose work has not started out of the batch and the message; its file rides in the release commit.
 - Treat the command as the Director's acceptance only when it clearly covers the whole batch you reported as ready.
@@ -94,8 +98,7 @@
 - Report each after-release test before prep runs.
 - Write a release message of at most 80 bytes, on one line, that names the user-visible result and each AC
   in the batch, and no other AC; name each direct change inside that result.
-- Before prep, match the message's AC references to the batch, with no `AC` and digits inside another word;
-  then run `./build.sh fit "<message>"`.
+- Before prep, match the message's AC references to the batch; then run `./build.sh fit "<message>"`.
 - Run `./build.sh prep vX.Y.Z "<message>"`, and report the lines it prints, with `<reason>` filled in.
 - Remove an idea from `plan.md` in the release that ships it.
 - Treat the release request as approval for prep to remove those AC files.

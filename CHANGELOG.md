@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.20.0 | Add DOC support and fix prep and release checks on all stacks (AC16, AC17) |
 | 0.19.0 | Add the Swift build master and init swift; say Govna is frozen (AC15) |
 | 0.18.1 | Write release fingerprints with a tool, keep the root version (AC14) |
 | 0.18.0 | Map jobs to files in arch.md and record the Govna direction (AC13) |
