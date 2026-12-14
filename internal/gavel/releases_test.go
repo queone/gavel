@@ -75,6 +75,7 @@ func TestReleaseIndex(t *testing.T) {
 					must(t, err)
 					put(t, dir, name, data)
 				}
+				baseline(t, dir)
 				invoke(t, 0, "update", dir)
 				invoke(t, 0, "drift", dir)
 			}
@@ -115,7 +116,7 @@ func TestInstalledDowngrade(t *testing.T) {
 	c := releases()
 	install := func(tag string) string {
 		t.Helper()
-		h, err := fingerprints(masters, tag)
+		h, err := fingerprints(os.DirFS(filepath.Join(fixture, "canon")), tag)
 		must(t, err)
 		c[tag] = h
 		data, err := json.Marshal(c)
@@ -134,6 +135,9 @@ func TestInstalledDowngrade(t *testing.T) {
 		return filepath.Join(bin, "gavel")
 	}
 	older := install(current(t))
+	template := "canon/govna/ac-template.md"
+	revised := get(t, fixture, template) + "\nNew release text.\n"
+	put(t, fixture, template, revised)
 	newer := install("v1.0.0")
 	dir := repo(t, t.TempDir())
 	runTool := func(bin string, want int, args ...string) {
@@ -146,7 +150,13 @@ func TestInstalledDowngrade(t *testing.T) {
 		}
 	}
 	runTool(older, 0, "init", "go")
+	baseline(t, dir)
+	runTool(newer, 1, "drift")
 	runTool(newer, 0, "update")
+	if get(t, dir, "govna/ac-template.md") != revised || installedVersion(get(t, dir, contract)) != "v1.0.0" {
+		t.Fatal("upgrade did not install the changed text and identity")
+	}
+	baseline(t, dir)
 	runTool(newer, 0, "drift")
 	before := snapshot(t, dir)
 	runTool(older, 1, "drift")

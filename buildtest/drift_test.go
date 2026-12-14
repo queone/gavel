@@ -95,6 +95,11 @@ func TestGavelInstall(t *testing.T) {
 		}
 	}
 	help := gavelCommand(t, dst, exe, 0)
+	for _, arg := range []string{"help", "--help", "-h", "-?"} {
+		if got := gavelCommand(t, dst, exe, 0, arg); got != help || strings.Contains(got, "\033") {
+			t.Fatalf("%s: %q", arg, got)
+		}
+	}
 	for _, name := range []string{"init", "drift", "update", "version"} {
 		if !strings.Contains(help, name) {
 			t.Fatal(help)
@@ -129,6 +134,34 @@ func TestDriftScriptRetired(t *testing.T) {
 	for _, name := range []string{"README.md", "arch.md", "plan.md", "AGENTS.md", "buildtest/harness_test.go", "canon/AGENTS.md", "canon/govna/children.md"} {
 		if bytes.Contains(mustRead(t, "../"+name), []byte(legacy)) {
 			t.Fatal(name)
+		}
+	}
+}
+
+func TestUpdateRules(t *testing.T) {
+	text := func(path string) string { return strings.Join(strings.Fields(string(mustRead(t, "../"+path))), " ") }
+	agreement := text("AGENTS.md")
+	const rule = "- After a canon release, run `gavel drift --all`. For each drifted adopter, write an AC in that adopter that runs `gavel update`, and take it through its own stops and release. - Never name an adopter in a tracked file."
+	if !strings.Contains(agreement, rule) {
+		t.Fatal("missing update or privacy rule")
+	}
+	for _, path := range []string{"README.md", "arch.md"} {
+		doc := text(path)
+		for _, want := range []string{"For each drifted adopter, write a separate change plan (AC) there to run `gavel update`.", "approval stops and release", "gavel drift --all"} {
+			if !strings.Contains(doc, want) {
+				t.Errorf("%s missing %s", path, want)
+			}
+		}
+		for _, flag := range []string{"--all", "-a"} {
+			if strings.Contains(doc, "gavel update "+flag) {
+				t.Errorf("stale %s", path)
+			}
+		}
+	}
+	if _, idea, ok := strings.Cut(text("plan.md"), "- IE8:"); ok {
+		idea, _, _ = strings.Cut(idea, "- IE")
+		if strings.Contains(idea, "next approved change plan") {
+			t.Fatal("stale update instruction")
 		}
 	}
 }

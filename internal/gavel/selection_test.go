@@ -36,6 +36,7 @@ func TestSelection(t *testing.T) {
 	}
 	t.Chdir(a)
 	must(t, os.Chmod(filepath.Join(b, script), 0644))
+	baseline(t, a, b)
 	call(0, "drift")
 	call(0, "update")
 	call(1, "drift", a, b)
@@ -49,12 +50,16 @@ func TestSelection(t *testing.T) {
 		unchanged(t, root, before)
 	}
 	put(t, config, list, "Rust project")
-	put(t, a, contract, "!"+get(t, a, contract))
 	before := snapshot(t, root)
-	call(2, "update", "--all")
-	unchanged(t, root, before)
-	put(t, a, contract, get(t, a, contract)[1:])
-	call(0, "update", "--all")
+	for _, flag := range []string{"--all", "-a"} {
+		call(2, "update", flag)
+		call(2, "update", flag, b)
+		call(1, "drift", flag)
+		unchanged(t, root, before)
+	}
+	put(t, config, list, "../invalid")
+	call(0, "update", a, b)
+	put(t, config, list, "Rust project")
 	call(0, "drift", "-a")
 	t.Setenv("XDG_CONFIG_HOME", "relative")
 	call(2, "drift", "--all")
@@ -102,11 +107,13 @@ func TestVersions(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", tag, args, r.status, stderr.String())
 		}
 	}
-	check(next, 0, "update", dir)
-	if !strings.Contains(get(t, dir, contract), next+" owns") {
-		t.Fatal("missing new identity")
-	}
 	before := snapshot(t, dir)
+	check(next, 0, "drift", dir)
+	check(next, 0, "update", dir)
+	unchanged(t, dir, before)
+	put(t, dir, contract, strings.Replace(get(t, dir, contract), v, next, 1))
+	baseline(t, dir)
+	before = snapshot(t, dir)
 	empty := repo(t, t.TempDir())
 	t.Chdir(empty)
 	delete(c, next)

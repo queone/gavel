@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.15.0 | Protect uncommitted files and skip version-only project updates (AC10) |
 | 0.14.0 | Install, update and check Go and Rust project files with gavel (AC9) |
 | 0.13.0 | Clarify cleanup and release history checks when moving from Govna |
 | 0.12.0 | Add Rust builds, releases, drift checks and migration guidance (AC8) |

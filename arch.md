@@ -77,15 +77,25 @@ The binary embeds the canon for its own version. Each project runs its own Bash 
 Use `gavel version` to identify the release and `gavel init go` or `gavel init rust` in a fresh Git root.
 Move Govna projects by the [hand steps](README.md#moving-from-govna) first.
 
-`gavel drift` and `gavel update` default to the working directory. They also take paths or
-`--all` from the gavel root for that root and the [private list](README.md#checking-for-drift).
+`gavel drift` and `gavel update` default to the working directory. Both accept explicit paths.
+Only drift accepts `--all` or `-a` for the root and the [private list](README.md#checking-for-drift).
 A lone root manifest selects Go or Rust. Otherwise a unique released script selects the stack.
 Both include children from `govna/children.txt`. Drift checks offline and writes nothing.
-Run `gavel drift --all` after a canon release.
+After a canon release run `gavel drift --all` from the gavel root. For each drifted adopter,
+write a separate change plan (AC) there to run `gavel update`. Take each AC through its own
+approval stops and release.
 
 Update checks all targets before writing. It rejects downgrades and unknown shared bytes.
 The release index holds SHA-256 hashes by master path and tag. A versioned parent and its
 children must match that tag. Without an identity, each file can match a different release.
+If the shared files match both releases except for an older identity version, drift is clean.
+A shared text change anywhere in that parent or its children advances the identity.
+An execute-bit repair alone leaves it unchanged.
+
+Each pending write requires a clean tracked file in its own Git repository. Staged or unstaged
+work in any destination blocks the whole update. For example, local edits in `AGENTS.md` block
+a script-only text update that must advance the identity. Other edits can stay. Finish a manual
+Govna move before updating files changed by that move.
 Update keeps local bytes from the first exact boundary onward, skips starters and replaces the
 whole executable script. Review the Git diff. Use Git for recovery after a partial write.
 [Before prep](README.md#preparing-the-embedded-canon), refresh the root identity and index.

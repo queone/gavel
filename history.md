@@ -2,6 +2,21 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.15.0
+
+Changed:
+- `gavel update` checks every file it would write before changing any project. It names files
+  with uncommitted work and stops the whole update if Git cannot confirm they are clean.
+- An older identity stays clean when the shared text matches both releases apart from its version.
+  Only a shared text change advances the identity. A missing execute bit still counts as drift.
+- Help shows bold headings on color terminals and examples for checking and updating projects.
+
+Removed:
+- `gavel update` no longer accepts `--all` or `-a`. It updates the current project or the paths given.
+
+Decisions:
+- Keep `gavel drift --all` read-only. Each project with drift gets its own change plan and release.
+
 ## v0.14.0
 
 Added:

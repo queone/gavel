@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gavel` v0.14.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`gavel` v0.15.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
 `## Project Practices` in guides, and all of `build.sh`. Update these only with `gavel update`.
 Report faults in the `gavel` repository. Edit local sections below those headings here.
 
@@ -150,9 +150,9 @@ The rules below apply only to work on the canon, the set of files under `canon/`
 - When a rule moves to another file, add an `AGENTS.md` line that says when to read that file.
 - Keep `build.sh` self-contained: no sourced helper modules.
 - Install the starter files once, in a new repository, and never copy them again.
-- Run `gavel update` in the adopter's own session or `gavel update --all` from `gavel` under an
-  approved change plan (AC). Include declared children. After a canon release, run `gavel drift --all`
-  from `gavel`. Never name an adopter in a tracked file.
+- After a canon release, run `gavel drift --all`. For each drifted adopter, write an AC in that
+  adopter that runs `gavel update`, and take it through its own stops and release.
+- Never name an adopter in a tracked file.
 - The update instruction at the top governs adopters. Here, refresh our copies from working masters.
 - Before prep, set the root identity to the shipping version and add its fingerprints as described
   in `README.md`. Keep all earlier releases.

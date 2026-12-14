@@ -37,6 +37,32 @@ func gitRoot(dir string) bool {
 	return err == nil && os.SameFile(a, b)
 }
 
+// checkGit reads the index and worktree without refreshing the on-disk index.
+// Status alone can omit ignored files and paths marked assume-unchanged or skip-worktree.
+func (d destination) checkGit() error {
+	name, err := filepath.Rel(d.root, d.path)
+	if err != nil {
+		return err
+	}
+	git := func(args ...string) ([]byte, error) {
+		opts := []string{"--no-optional-locks", "-C", d.root}
+		args = append(args, "--", name)
+		return exec.Command("git", append(opts, args...)...).Output()
+	}
+	tracked, err := git("ls-files", "-v", "-z", "--error-unmatch")
+	if err != nil || string(tracked) != "H "+name+"\x00" {
+		return fmt.Errorf("%s: Git cannot verify a clean tracked file", d.path)
+	}
+	status, err := git("status", "--porcelain=v1", "--no-renames", "--untracked-files=no")
+	if err != nil {
+		return fmt.Errorf("%s: Git status failed: %w", d.path, err)
+	}
+	if len(status) > 0 {
+		return fmt.Errorf("%s: uncommitted changes", d.path)
+	}
+	return nil
+}
+
 func listTargets(root string) ([]string, error) {
 	root, err := filepath.EvalSymlinks(root)
 	if err != nil {

@@ -45,12 +45,24 @@ func (c change) apply() error {
 	return os.Rename(f.Name(), c.path)
 }
 
+type destination struct {
+	change
+	root string
+}
+
+// Each parent and its children share one identity, even in a multi-path update.
+type projectCheck struct {
+	*run
+	identity    *destination
+	textChanged bool
+}
+
 type run struct {
 	version, command string
 	index            catalog
 	out, errOut      io.Writer
 	status           int
-	pending          []change
+	pending          []destination
 	seen             map[string]string
 }
 
@@ -59,7 +71,7 @@ func (r *run) fail(err error) {
 	r.status = 2
 }
 
-func (r *run) check(dir, stack, name, version string) string {
+func (r *projectCheck) check(dir, stack, name, version string) string {
 	key := source(stack, name)
 	path := filepath.Join(dir, strings.TrimPrefix(strings.TrimPrefix(name, "starters/"), "child/"))
 	data, err := render(masters, key, r.version)
@@ -79,7 +91,7 @@ func (r *run) check(dir, stack, name, version string) string {
 		if name == script {
 			mode = 0755
 		}
-		r.pending = append(r.pending, change{path, data, mode, true})
+		r.pending = append(r.pending, destination{change{path, data, mode, true}, dir})
 		return ""
 	}
 	old, mode, err := readFile(path)
@@ -96,8 +108,14 @@ func (r *run) check(dir, stack, name, version string) string {
 	if name == contract {
 		version = installedVersion(prefix)
 	}
+	known := r.index.known(version, r.version, key, prefix)
+	older := version != "" && versionBefore(version, r.version)
+	// Compare the complete released prefix before discounting its version token.
+	identityOnly := name == contract && older && known &&
+		strings.Replace(prefix, "`gavel` "+version+" owns ", "`gavel` "+r.version+" owns ", 1) == want
 	if r.command == "drift" {
-		if err != nil || boundaryErr != nil || prefix != want || (name == script && mode&0111 == 0) {
+		invalid := older && !known
+		if err != nil || boundaryErr != nil || invalid || (prefix != want && !identityOnly) || (name == script && mode&0111 == 0) {
 			fmt.Fprintln(r.out, "drift", path)
 			r.status = max(r.status, 1)
 		}
@@ -108,7 +126,7 @@ func (r *run) check(dir, stack, name, version string) string {
 		r.fail(fmt.Errorf("%s: %w", path, boundaryErr))
 	case version != "" && versionBefore(r.version, version):
 		r.fail(fmt.Errorf("%s: refusing downgrade from %s", path, version))
-	case !r.index.known(version, r.version, key, prefix):
+	case !known:
 		r.fail(fmt.Errorf("%s: no matching released gavel file", path))
 	default:
 		targetMode := mode
@@ -116,7 +134,13 @@ func (r *run) check(dir, stack, name, version string) string {
 			targetMode |= 0111
 		}
 		if prefix != want || mode != targetMode {
-			r.pending = append(r.pending, change{path, want + local, targetMode, false})
+			file := destination{change{path, want + local, targetMode, false}, dir}
+			if identityOnly {
+				r.identity = &file
+			} else {
+				r.textChanged = r.textChanged || prefix != want
+				r.pending = append(r.pending, file)
+			}
 		}
 	}
 	return version
@@ -168,16 +192,17 @@ func (r *run) project(dir, stack string) {
 			return
 		}
 	}
-	version := r.check(dir, stack, contract, "")
+	p := projectCheck{run: r}
+	version := p.check(dir, stack, contract, "")
 	for _, name := range shared[1:] {
-		r.check(dir, stack, name, version)
+		p.check(dir, stack, name, version)
 	}
-	r.check(dir, stack, script, version)
+	p.check(dir, stack, script, version)
 	if r.command == "init" {
 		for _, name := range starters {
-			r.check(dir, stack, name, "")
+			p.check(dir, stack, name, "")
 		}
-		r.check(dir, stack, ".gitignore", "")
+		p.check(dir, stack, ".gitignore", "")
 	}
 	dirs, err := children(dir)
 	if err != nil {
@@ -185,16 +210,19 @@ func (r *run) project(dir, stack string) {
 		return
 	}
 	if len(dirs) > 0 {
-		r.check(dir, stack, guide, version)
+		p.check(dir, stack, guide, version)
 	}
 	if r.command == "init" {
 		return
 	}
 	for _, d := range dirs {
 		if r.enter(d, stack) {
-			r.check(d, stack, child, version)
-			r.check(d, stack, script, version)
+			p.check(d, stack, child, version)
+			p.check(d, stack, script, version)
 		}
+	}
+	if p.textChanged && p.identity != nil {
+		r.pending = append(r.pending, *p.identity)
 	}
 }
 
@@ -225,7 +253,7 @@ func (r *run) execute(args []string) {
 		if len(args) == 0 {
 			args = []string{"."}
 		}
-		if len(args) == 1 && (args[0] == "--all" || args[0] == "-a") {
+		if r.command == "drift" && len(args) == 1 && (args[0] == "--all" || args[0] == "-a") {
 			args, err = listTargets(root)
 			if err != nil {
 				r.fail(err)
@@ -248,6 +276,16 @@ func (r *run) execute(args []string) {
 	}
 	if r.status != 0 {
 		return
+	}
+	if r.command == "update" {
+		for _, c := range r.pending {
+			if err := c.checkGit(); err != nil {
+				r.fail(err)
+			}
+		}
+		if r.status != 0 {
+			return
+		}
 	}
 	for _, c := range r.pending {
 		if err := c.apply(); err != nil {

@@ -128,6 +128,7 @@ func TestInstallAndUpgrade(t *testing.T) {
 			put(t, dir, name, data+extra)
 		}
 		must(t, os.Chmod(filepath.Join(dir, script), 0644))
+		baseline(t, dir)
 		invoke(t, 1, "drift", dir)
 		invoke(t, 0, "update", dir)
 		for name, want := range target {
@@ -175,6 +176,7 @@ func TestMixedReleases(t *testing.T) {
 	invoke(t, 2, "update", dir)
 	unchanged(t, dir, before)
 	put(t, dir, shared[3], saved)
+	baseline(t, dir)
 	invoke(t, 0, "update", dir)
 	invoke(t, 0, "drift", dir)
 }
@@ -250,6 +252,7 @@ func TestChildren(t *testing.T) {
 		unchanged(t, root, before)
 		put(t, root, name, data)
 	}
+	baseline(t, parent, filepath.Join(root, "a"), filepath.Join(root, "b"))
 	invoke(t, 0, "update", parent)
 	invoke(t, 0, "drift", parent)
 	if get(t, root, "other/AGENTS.md") != "unlisted" {

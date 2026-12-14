@@ -33,7 +33,7 @@ Highest IE number used: 11
   `trial/job-map.md` (the Director's ask, 2026-12-11).
 
 - IE8: Report outstanding [script issues](next-steps.md#step-3-scope-the-director-2026-12-11) to Govna.
-  When `gavel drift` flags an adopter's copies, run `gavel update` under its next approved change plan.
+  Follow the root Project Rules for each adopter that `gavel drift` flags.
   Report confirmed faults in reading plan numbers inside words (High), clearing unrelated lines
   and conflicting DOC release test timing. Flag Govna's claim that prep rejects a partial batch.
   Check Govna's utility rules against its scripts, Rust library builds and versions that Rust,

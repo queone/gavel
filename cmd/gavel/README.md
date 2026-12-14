@@ -5,13 +5,13 @@ See the [project guide](../../README.md) for installation and migration.
 ### Usage
 
 ```text
-gavel v0.14.0
+gavel v0.15.0
 Install, update and check shared project files
 github.com/queone/gavel
 
 Usage
   gavel init go|rust
-  gavel update [PATH ... | --all]
+  gavel update [PATH ...]
   gavel drift [PATH ... | --all]
   gavel version
 
@@ -22,12 +22,12 @@ Commands
   version   Print the embedded canon version without writing files
 
 Options
-  -a, --all       Select the gavel root and private siblings
+  -a, --all       Drift only: check the gavel root and private siblings
   -h, -?, --help  Show help
   -v, --version   Show the version
 
 Examples
-  gavel init go
-  gavel update .
   gavel drift --all
+  gavel update
+  gavel init go
 ```

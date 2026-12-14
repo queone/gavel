@@ -42,7 +42,17 @@ through the end, skips starters and replaces whole files without local sections,
 A marked copy must match the stated release. In an older unmarked copy each shared file may
 come from a different gavel release. Unknown bytes, missing files, downgrades and links in place
 of shared files block the update. Resolve differences in Git before trying again.
-Keep a clean starting point for recovery if a write fails partway.
+An older identity alone is clean when all shared files match both releases apart from that
+version. Only a shared text change, including a child's, advances the parent's identity.
+Restoring execute permission alone keeps the old version.
+
+Update checks Git in each repository before writing anything. A planned destination must be
+tracked and clean in the index and working tree. Update respects Git's `core.fileMode` setting.
+It refuses files Git cannot verify, including paths marked assume-unchanged or skip-worktree.
+Even a script-only text update can need a
+new identity, so uncommitted local rules in `AGENTS.md` block that update. The error names the
+file. Finish that work first. Edits outside the planned writes can stay. Use Git for recovery
+if a write fails partway.
 
 ## Moving from Govna
 
@@ -87,14 +97,17 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 7. If the Unreleased row in `CHANGELOG.md` lists work, check the release history. Clear the row's
    summary only after confirming that all the listed work shipped. Run `./build.sh` in the project.
    Fix project tests that pin Govna's document layout and rerun the build. Report unrelated failures.
-8. Run `gavel update` in the project. Check the diff for lost rules and practices.
+8. Check the diff for lost rules and practices. Run `gavel drift` in the project. If the hand
+   copies match, `gavel update` has nothing to write. Finish the migration through its own release
+   before asking update to overwrite any file changed during the move.
    Add the sibling folder name to the private list and run `gavel drift --all` from the framework root.
 
 ## Checking for drift
 
 After a canon release run `gavel drift --all` from the gavel root. Keep the list and output private.
-Use `gavel update --all` there only under an approved change plan. Both include the root and
-read `$XDG_CONFIG_HOME/gavel/adopters.txt`. Never combine paths with `--all`.
+For each drifted adopter, write a separate change plan (AC) there to run `gavel update`.
+Take each AC through its own approval stops and release. Only drift accepts `--all` or `-a`.
+It checks the root and reads `$XDG_CONFIG_HOME/gavel/adopters.txt`. Never combine paths with `--all`.
 If `XDG_CONFIG_HOME` is empty or unset, use `$HOME/.config/gavel/adopters.txt`.
 The selected base directory must be absolute. Create the list yourself outside the repository.
 
