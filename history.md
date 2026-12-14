@@ -2,6 +2,27 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.17.0
+
+Changed:
+- After a finished change, the agent names the release batch in its report. It ends each reply with
+  `Awaiting Package or rel.` while that change waits for release. Both agreements hold the line.
+- The ownership line names `gavel/ac-template.md`. `gavel` already owned the whole template.
+- The release checklist asks for a version-target rule only where a repository has one.
+
+Deferred:
+- The decision on whether `gavel` replaces Govna waits until the remaining Govna repositories have
+  moved or the Swift and DOC script work lands. Both run side by side until then.
+
+Decisions:
+- The agent no longer names the release step. In v0.9.0 it ended with "Ready for rel." and chose the
+  step for the Director.
+- A Plain session judged the three wordings.
+
+Risks:
+- No rule says which line ends a reply when one change waits for release and the next plan waits for
+  approval. The Director accepted this. A rule would need its own Plain session.
+
 ## v0.16.0
 
 Changed:

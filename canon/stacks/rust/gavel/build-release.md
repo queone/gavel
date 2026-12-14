@@ -15,7 +15,7 @@
    - Write a release message of at most 80 bytes, on one line, that names the user-visible result and each
      AC in the batch, and no other AC.
    - Name each direct change inside that result, without an AC reference.
-   - Meet this repository's version-target rule in `## Project Practices`.
+   - Meet the version-target rule in `## Project Practices`, if any.
    - Run `./build.sh prep -t '<token>' vX.Y.Z "message"`, with the token that the last passing full build
      printed; add `--dry-run` (`-n`) to look without writes, or `-v` (`--verbose`) to stream its output.
    - Omit the token to make prep run a full build first; `GAVEL_PREP_VALIDATION_TOKEN` stands in for `-t`.

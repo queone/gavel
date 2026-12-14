@@ -63,7 +63,8 @@
   Director can make.
 - Name each follow-up idea in the report; write it to `plan.md` only when the Director says so.
 - Record the approval, the finished work, and the open items in an AC's Status section, so a new session can continue.
-- End the report of a finished change by naming the release batch, then `Package` or `rel` as the next step.
+- Name the release batch in the report of a finished change, and end each reply with
+  `Awaiting Package or rel.` while that change waits for release.
 - Stop after the report for the Director's review.
 
 ## Approvals And Git
