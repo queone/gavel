@@ -2,6 +2,25 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.18.1
+
+Changed:
+- One command writes a release's fingerprints to the release index, so nobody pastes JSON. It keeps
+  each entry of the last commit. It refuses a malformed version, a changed release and a version
+  below a release.
+- The root ownership line changes only in a release that changes the root's shared text. The build
+  fails when that text changed and the line did not.
+- The tests take the version under test from the newest index entry, not from the root line.
+- The fingerprint rule moved above the canon-only Project Rules, so it covers every release.
+
+Decisions:
+- The version stays in the ownership line. Dropping it would weaken the downgrade check.
+- The root follows the adopter policy of v0.15.0: an older identity is clean until shared text changes.
+
+Risks:
+- No check stops a release whose index lacks the shipping entry. Prep is a canon file, so a Project
+  Rule carries that step. Without the entry, the released binary refuses `init` and `update`.
+
 ## v0.18.0
 
 Added:

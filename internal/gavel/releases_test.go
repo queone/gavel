@@ -45,7 +45,95 @@ func tagFiles(t *testing.T, tag string) fs.FS {
 	return files
 }
 
+const indexPath = "releases/index.json"
+
+// writeIndex stores the fingerprints of one unreleased version. Each entry in
+// released stays as it is, and any other unreleased entry goes.
+func writeIndex(path string, released catalog, tag string, h hashes) error {
+	if !regexp.MustCompile("^v[0-9]+[.][0-9]+[.][0-9]+$").MatchString(tag) {
+		return fmt.Errorf("%s is not vX.Y.Z", tag)
+	}
+	if old, ok := released[tag]; ok && !maps.Equal(old, h) {
+		return fmt.Errorf("cannot replace released %s", tag)
+	}
+	c := catalog{tag: h}
+	for version, files := range released {
+		if versionBefore(tag, version) {
+			return fmt.Errorf("%s is below released %s", tag, version)
+		}
+		c[version] = files
+	}
+	data, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	// A failed write must leave the old index whole.
+	f, err := os.CreateTemp(filepath.Dir(path), ".index-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(append(data, '\n'))
+	if err == nil {
+		err = f.Chmod(0644)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func TestIndexWriter(t *testing.T) {
+	released := releases()
+	path := filepath.Join(t.TempDir(), "index.json")
+	must(t, os.WriteFile(path, index, 0644))
+	read := func() catalog {
+		t.Helper()
+		var c catalog
+		must(t, json.Unmarshal([]byte(get(t, filepath.Dir(path), "index.json")), &c))
+		return c
+	}
+	// The newest release is below no other, so only the changed hash can refuse it.
+	// A malformed version that would sort above every release must not pass as one.
+	for tag, h := range map[string]hashes{newest(released): {"AGENTS.md": "changed"}, "v0.0.1": {"AGENTS.md": "new"}, "x99.0.0": {"AGENTS.md": "new"}} {
+		if err := writeIndex(path, released, tag, h); err == nil || get(t, filepath.Dir(path), "index.json") != string(index) {
+			t.Fatal("changed a release, wrote below one or took a malformed version", tag, err)
+		}
+	}
+	must(t, writeIndex(path, released, "v99.0.0", hashes{"AGENTS.md": "first"}))
+	kept := strings.TrimSuffix(string(index), "\n}\n") + ",\n"
+	if got := get(t, filepath.Dir(path), "index.json"); !strings.HasPrefix(got, kept) || read()["v99.0.0"]["AGENTS.md"] != "first" {
+		t.Fatal("new entry or earlier lines differ")
+	}
+	must(t, writeIndex(path, released, "v99.0.0", hashes{"AGENTS.md": "second"}))
+	if read()["v99.0.0"]["AGENTS.md"] != "second" {
+		t.Fatal("unreleased entry not replaced")
+	}
+	must(t, writeIndex(path, released, "v99.1.0", hashes{"AGENTS.md": "third"}))
+	want := maps.Clone(released)
+	want["v99.1.0"] = hashes{"AGENTS.md": "third"}
+	if got := read(); !maps.EqualFunc(got, want, func(a, b hashes) bool { return maps.Equal(a, b) }) {
+		t.Fatal("stray unreleased entry or changed release")
+	}
+	if c := (catalog{"v0.2.0": nil, "v0.9.0": nil, "v0.10.0": nil}); newest(c) != "v0.10.0" {
+		t.Fatal(newest(c))
+	}
+}
+
 func TestReleaseIndex(t *testing.T) {
+	if tag := os.Getenv("GAVEL_INDEX"); tag != "" {
+		old, err := exec.Command("git", "-C", "../..", "show", "HEAD:internal/gavel/"+indexPath).Output()
+		must(t, err)
+		var released catalog
+		must(t, json.Unmarshal(old, &released))
+		h, err := fingerprints(masters, tag)
+		must(t, err)
+		must(t, writeIndex(indexPath, released, tag, h))
+		return
+	}
 	tags, err := exec.Command("git", "tag", "--list", "v[0-9]*").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -60,11 +148,10 @@ func TestReleaseIndex(t *testing.T) {
 		if err != nil {
 			t.Fatal(tag, err)
 		}
-		if os.Getenv("GAVEL_INDEX") == "" && !maps.Equal(c[tag], h) {
+		if !maps.Equal(c[tag], h) {
 			t.Fatalf("bad fingerprints for %s", tag)
 		}
-		c[tag] = h
-		if os.Getenv("GAVEL_INDEX") == "" && versionBefore(tag, current(t)) {
+		if versionBefore(tag, current(t)) {
 			for _, stack := range []string{"go", "rust"} {
 				if _, ok := h[source(stack, script)]; !ok {
 					continue
@@ -81,21 +168,6 @@ func TestReleaseIndex(t *testing.T) {
 				invoke(t, 0, "drift", dir)
 			}
 		}
-	}
-	if tag := os.Getenv("GAVEL_INDEX"); tag != "" {
-		h, err := fingerprints(masters, tag)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if old, ok := c[tag]; ok && !maps.Equal(old, h) {
-			t.Fatal("cannot replace a release")
-		}
-		c[tag] = h
-		data, err := json.MarshalIndent(c, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		fmt.Println(string(data))
 	}
 }
 

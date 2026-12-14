@@ -64,11 +64,23 @@ func unchanged(t *testing.T, root string, before map[string]string) {
 		t.Fatal("changed tree", root)
 	}
 }
+func newest(c catalog) string {
+	v := ""
+	for tag := range c {
+		if v == "" || versionBefore(v, tag) {
+			v = tag
+		}
+	}
+	return v
+}
+
+// current is the version under test: the newest release in the index. The
+// root identity can be older, since it moves only with the root's shared text.
 func current(t *testing.T) string {
 	t.Helper()
-	v := installedVersion(get(t, "../..", contract))
+	v := newest(releases())
 	if v == "" {
-		t.Fatal("missing identity")
+		t.Fatal("empty release index")
 	}
 	return v
 }

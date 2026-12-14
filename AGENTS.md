@@ -136,6 +136,8 @@ Edit local sections below those headings here.
 
 - Change the masters under `canon/`.
 - Keep `build.sh` and the guides under `gavel/` as byte copies of their masters in `canon/`.
+- Before prep, add the shipping version's fingerprints with the command in `README.md`. Set the root
+  identity to that version only when the release changes the root's shared text.
 
 The rules below apply only to work on the canon, the set of files under `canon/`.
 
@@ -158,5 +160,3 @@ The rules below apply only to work on the canon, the set of files under `canon/`
   adopter that runs `gavel update`, and take it through its own stops and release.
 - Never name an adopter in a tracked file.
 - The update instruction at the top governs adopters. Here, refresh our copies from working masters.
-- Before prep, set the root identity to the shipping version and add its fingerprints as described
-  in `README.md`. Keep all earlier releases.

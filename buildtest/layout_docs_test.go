@@ -55,16 +55,8 @@ func TestSharedNames(t *testing.T) {
 			t.Error("different root copy", path)
 		}
 	}
-	prefix := func(path string) string {
-		before, _, ok := strings.Cut(string(mustRead(t, path)), "\n## Project Rules\n")
-		if !ok {
-			t.Fatal(path)
-		}
-		return before
-	}
-	if prefix("../AGENTS.md") != strings.Replace(prefix(canonPath("AGENTS.md")), "vX.Y.Z", shippingVersion(t), 1) {
-		t.Fatal("different root contract")
-	}
+	// The root follows the adopter policy: an older identity is clean until its shared text changes.
+	checkProject(t, "..", "drift", 0)
 }
 
 func TestCurrentNames(t *testing.T) {
@@ -149,7 +141,8 @@ func TestTrialLinks(t *testing.T) {
 				t.Errorf("%s: unresolved %s", path, m[1])
 			}
 		}
-		if path != moved && count == 0 {
+		// The plan loses its trial link when the idea that holds it ships or moves.
+		if path != moved && path != "plan.md" && count == 0 {
 			t.Error("missing trial link", path)
 		}
 	}

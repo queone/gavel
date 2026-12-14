@@ -167,10 +167,18 @@ Parents with children include the whole `gavel/children.md` guide and each child
 
 ## Preparing the embedded canon
 
-Before prep, set the version in the root agreement to the shipping tag. Leave `vX.Y.Z` in the master.
-From a checkout with all tags, run
-`GAVEL_INDEX=vX.Y.Z go test ./internal/gavel -run '^TestReleaseIndex$' -count=1 -v`
-with the shipping tag. Save the JSON object it prints in `internal/gavel/releases/index.json`.
-Check the diff for a new entry and unchanged older entries. The hashes cover the owned bytes
-of each file and the full copies used for init. Run the full build. Prep sets the binary version.
+Before prep, run
+`GAVEL_INDEX=vX.Y.Z go test ./internal/gavel -run '^TestReleaseIndex$' -count=1`
+with the shipping tag. It writes that release's fingerprints to `internal/gavel/releases/index.json`.
+The hashes cover the owned bytes of each file and the full copies used for init.
+Each entry in the last commit is a released one. The command keeps those as they are. It fails
+if the tag is not `vX.Y.Z`, would change a released entry or is below one. It replaces an uncommitted entry, so run it again
+after a later change to a master or to the tag. A test run without `GAVEL_INDEX` writes nothing.
+
+The version in the root agreement changes only when the release changes the root's shared text:
+the text above `## Project Rules` in `AGENTS.md`, the text above `## Project Practices` in the
+guides, or any of `build.sh` and `gavel/ac-template.md`. Set it to the shipping tag then, and
+leave `vX.Y.Z` in the master. The full build fails until you do. In any other release the root
+keeps its older version, which `gavel drift` treats as clean.
+Run the full build from a checkout with all tags. Prep sets the binary version.
 A development build refuses writes if its embedded files differ from its version's fingerprints.

@@ -34,10 +34,3 @@ Highest IE number used: 13
   whether that retires release-batch rules or adds branch, merge and cleanup rules plus Director git
   commands. Run it as a standalone trial on one direct batch, and measure Director turns, rework, and
   added rules and commands (moved from Govna's plan, the Director, 2026-12-14).
-
-- IE8: Report outstanding [script issues](trial/next-steps.md#step-3-scope-the-director-2026-12-11) to Govna.
-  Follow the root Project Rules for each adopter that `gavel drift` flags.
-  Report confirmed faults in reading plan numbers inside words (High), clearing unrelated lines
-  and conflicting DOC release test timing. Flag Govna's claim that prep rejects a partial batch.
-  Check Govna's utility rules against its scripts, Rust library builds and versions that Rust,
-  Swift and DOC prep accept but release rejects.

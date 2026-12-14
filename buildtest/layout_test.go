@@ -2,19 +2,48 @@ package buildtest
 
 import (
 	"bytes"
+	"encoding/json"
+	"go/version"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/queone/gavel/internal/gavel"
 )
 
+// shippingVersion is the newest release in the index. The root identity can be
+// older, since it moves only with the root's shared text.
 func shippingVersion(t *testing.T) string {
 	t.Helper()
-	return string(regexp.MustCompile("v[0-9]+[.][0-9]+[.][0-9]+").Find(mustRead(t, "../AGENTS.md")))
+	var releases map[string]json.RawMessage
+	if err := json.Unmarshal(mustRead(t, "../internal/gavel/releases/index.json"), &releases); err != nil {
+		t.Fatal(err)
+	}
+	newest := newestTag(slices.Collect(maps.Keys(releases)))
+	if newest == "" {
+		t.Fatal("empty release index")
+	}
+	return newest
+}
+
+func newestTag(tags []string) string {
+	newest := ""
+	for _, tag := range tags {
+		if newest == "" || version.Compare("go"+newest[1:], "go"+tag[1:]) < 0 {
+			newest = tag
+		}
+	}
+	return newest
+}
+
+func TestNewestTag(t *testing.T) {
+	if got := newestTag([]string{"v0.2.0", "v0.10.0", "v0.9.0"}); got != "v0.10.0" {
+		t.Fatal(got)
+	}
 }
 
 func checkProject(t *testing.T, dir string, cmd string, want int) {

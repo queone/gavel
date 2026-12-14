@@ -27,7 +27,7 @@ func gavelCommand(t *testing.T, dir, bin string, want int, args ...string) strin
 func TestGavelInstall(t *testing.T) {
 	const module = "github.com/queone/gavel"
 	dir := t.TempDir()
-	version := string(regexp.MustCompile("v[0-9]+[.][0-9]+[.][0-9]+").Find(mustRead(t, "../AGENTS.md")))
+	version := shippingVersion(t)
 	for _, root := range []string{"canon", "internal/gavel", "cmd/gavel", "go.mod", "build.sh", "AGENTS.md"} {
 		err := filepath.WalkDir("../"+root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
