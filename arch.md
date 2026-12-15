@@ -146,6 +146,8 @@ Each script is self-contained. The Rust script uses Cargo and the Swift script u
 a full build installs utilities, including the build after prep edits, and release verifies the
 prepared tree and commits, tags and pushes without rebuilding. Swift's tag versions the package.
 Each executable target declares its utility version in `ProgramVersion.swift`.
+Go, Rust and Swift give each executable five seconds to report its version, with standard input
+closed to user input. On timeout the build stops the probe's process group and names the utility.
 
 DOC uses the agreement, editing guide, script and four starters under `canon/doc/`, plus the shared
 `canon/gavel/ac-template.md`. It has no children. With no language manifest, the binary identifies

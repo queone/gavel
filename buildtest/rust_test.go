@@ -36,6 +36,7 @@ if [[ $1 == "$FAIL_PHASE" ]]; then exit 3; fi
 if [[ $1 == build && -f src/main.rs ]]; then
   mkdir -p "$CARGO_TARGET_DIR/release"
   printf '#!/bin/sh\necho sample v%s\n' "$PROBE_VERSION" > "$CARGO_TARGET_DIR/release/sample"
+  if [[ -n ${VERSION_FIXTURE:-} ]]; then cp "$VERSION_FIXTURE" "$CARGO_TARGET_DIR/release/sample"; fi
   chmod +x "$CARGO_TARGET_DIR/release/sample"
 fi
 `

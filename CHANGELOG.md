@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.31.0 | Stop hanging Go, Rust and Swift version checks after five seconds (AC28) |
 | 0.30.0 | Remove numbering guidance from new DOC plans (AC27) |
 | 0.29.0 | Show how to remove old AC pointers without losing plan ideas (AC26) |
 | 0.28.0 | Verify Swift CLI versions before install and plan version-check timeouts (AC25) |

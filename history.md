@@ -2,6 +2,12 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.31.0
+
+Changed:
+- Go, Rust and Swift give each utility five seconds to finish `--version`. If it times out,
+  the build stops the probe and its process group, names the utility and fails before installation.
+
 ## v0.30.0
 
 Decisions:

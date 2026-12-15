@@ -89,6 +89,7 @@ name=${0##*/}
 echo "$name $*" >> "$TRACE"
 [ "$#" = 1 ] && [ "$1" = --version ] || exit 7
 [ ! -f Package.swift ] || exit 8
+if [ -n "${VERSION_FIXTURE:-}" ]; then exec "$VERSION_FIXTURE" "$name"; fi
 if [ "$FAIL_PHASE" = probe ] && [ "$(grep -cx "$name --version" "$TRACE")" -gt "$FAIL_SKIP" ]; then exit 3; fi
 case "$name" in
   second) version=2.3.4

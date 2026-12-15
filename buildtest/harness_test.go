@@ -367,6 +367,9 @@ build)
 #!/bin/bash
 [ -z "\${FAKE_TRACE:-}" ] || printf 'run %s %s\n' "\$0" "\$*" >>"\$FAKE_TRACE"
 case "\${1:-}" in
+--version)
+  if [ -n "\${VERSION_FIXTURE:-}" ]; then exec "\$VERSION_FIXTURE" '$target'; fi
+  ;;
 -h | '-?' | --help)
   printf '%s\n' '$target v$FAKE_VERSION' 'Fake $target utility' 'example.com/widget' '' 'Usage' '  $target [options]' ''
   printf '%s\n' $help_tail
@@ -496,6 +499,7 @@ build)
   cat >"$output" <<EOF
 #!/bin/bash
 if [ "\${1:-}" = --version ]; then
+  if [ -n "\${VERSION_FIXTURE:-}" ]; then exec "\$VERSION_FIXTURE" '$utility'; fi
   if [ -n "\${FAKE_TRACE:-}" ]; then printf 'version $utility\n' >>"\${FAKE_TRACE}"; fi
   printf '$utility v$reported_version\n'
   exit 0

@@ -602,6 +602,62 @@ _require_release_artifact() {
     _fail "build: expected regular executable $(_quote "$1")"
 }
 
+# --- version probe deadline ---
+# The caller owns stdout, stderr and the adjacent status file in build scratch.
+# Return the utility's own exit status separately from a probe failure.
+_run_version_probe() { # status variable, utility, binary, stdout, stderr, working directory
+  local -n utility_status=$1
+  local name=$2 binary=$3 stdout=$4 stderr=$5 cwd=$6
+  local result="$stdout.status" group='' interrupted='' sig handler saved='' monitor=0 outcome=''
+  for sig in HUP INT TERM; do
+    handler=$(trap -p "$sig")
+    saved+="${handler:-trap - $sig}"$'\n'
+    trap "interrupted=$sig;"' [[ -z $group ]] || kill -KILL -- "-$group" 2>/dev/null || :' "$sig"
+  done
+
+  # Job control gives just this asynchronous job a private process group.
+  # Its leader owns the timed read, so losing the build cannot disarm the deadline.
+  [[ $- != *m* ]] || monitor=1
+  set -m
+  (
+    set +m
+    local code
+    if IFS= read -r -t 5 code < <(
+      local rc=0
+      (cd -- "$cwd" && exec "$binary" --version) </dev/null >"$stdout" 2>"$stderr" || rc=$?
+      printf '%s\n' "$rc"
+    ); then
+      wait
+      printf '%s\n' "$code"
+    elif (( $? > 128 )); then
+      printf 'timeout\n'
+    fi
+    # A finished utility can also leave children holding the output files.
+    kill -KILL -- "-$BASHPID"
+  ) >"$result" &
+  group=$!
+  (( monitor )) || set +m
+  if [[ -n $interrupted ]]; then kill -KILL -- "-$group" 2>/dev/null || :; fi
+  wait "$group" 2>/dev/null || :
+  if [[ -n $interrupted ]]; then wait "$group" 2>/dev/null || :; fi
+  group=''
+  if [[ -z $interrupted ]]; then IFS= read -r outcome <"$result" || :; fi
+  rm -f -- "$result"
+  # Each signal goes directly from our handler to its original disposition.
+  eval "$saved"
+  if [[ -n $interrupted ]]; then
+    kill -s "$interrupted" "$BASHPID"
+    return 1
+  fi
+
+  case "$outcome" in
+    timeout) _failure "utility $name: --version timed out after 5 seconds"; return 1 ;;
+    ''|*[!0-9]*) _failure "utility $name: --version probe failed to report its status"; return 1 ;;
+  esac
+  utility_status=$outcome
+}
+# --- end version probe deadline ---
+
 _validate_product_versions() {
   local i product artifact expected rc stream stdout="$_swift_scratch/version.out" stderr="$_swift_scratch/version.err"
   for ((i=0; i<_swift_product_count; i++)); do
@@ -610,7 +666,7 @@ _validate_product_versions() {
     expected="$product v${_swift_product_versions[i]}"
     _require_release_artifact "$artifact" || return 1
     rc=0
-    (cd "$_swift_scratch" && "$artifact" --version) </dev/null >"$stdout" 2>"$stderr" || rc=$?
+    _run_version_probe rc "$product" "$artifact" "$stdout" "$stderr" "$_swift_scratch" || return 1
     if [ "$rc" -ne 0 ] || [ -s "$stderr" ] || ! printf '%s\n' "$expected" | cmp -s - "$stdout"; then
       _failure "build: $product --version exited $rc; expected exit 0 and $(_quote "$expected") plus a newline on stdout only"
       for stream in stdout stderr; do

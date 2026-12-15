@@ -525,6 +525,62 @@ _is_strict_stable_semver() { # $1=version -> success when MAJOR.MINOR.PATCH
   [[ $1 =~ ^$part\.$part\.$part$ ]]
 }
 
+# --- version probe deadline ---
+# The caller owns stdout, stderr and the adjacent status file in build scratch.
+# Return the utility's own exit status separately from a probe failure.
+_run_version_probe() { # status variable, utility, binary, stdout, stderr, working directory
+  local -n utility_status=$1
+  local name=$2 binary=$3 stdout=$4 stderr=$5 cwd=$6
+  local result="$stdout.status" group='' interrupted='' sig handler saved='' monitor=0 outcome=''
+  for sig in HUP INT TERM; do
+    handler=$(trap -p "$sig")
+    saved+="${handler:-trap - $sig}"$'\n'
+    trap "interrupted=$sig;"' [[ -z $group ]] || kill -KILL -- "-$group" 2>/dev/null || :' "$sig"
+  done
+
+  # Job control gives just this asynchronous job a private process group.
+  # Its leader owns the timed read, so losing the build cannot disarm the deadline.
+  [[ $- != *m* ]] || monitor=1
+  set -m
+  (
+    set +m
+    local code
+    if IFS= read -r -t 5 code < <(
+      local rc=0
+      (cd -- "$cwd" && exec "$binary" --version) </dev/null >"$stdout" 2>"$stderr" || rc=$?
+      printf '%s\n' "$rc"
+    ); then
+      wait
+      printf '%s\n' "$code"
+    elif (( $? > 128 )); then
+      printf 'timeout\n'
+    fi
+    # A finished utility can also leave children holding the output files.
+    kill -KILL -- "-$BASHPID"
+  ) >"$result" &
+  group=$!
+  (( monitor )) || set +m
+  if [[ -n $interrupted ]]; then kill -KILL -- "-$group" 2>/dev/null || :; fi
+  wait "$group" 2>/dev/null || :
+  if [[ -n $interrupted ]]; then wait "$group" 2>/dev/null || :; fi
+  group=''
+  if [[ -z $interrupted ]]; then IFS= read -r outcome <"$result" || :; fi
+  rm -f -- "$result"
+  # Each signal goes directly from our handler to its original disposition.
+  eval "$saved"
+  if [[ -n $interrupted ]]; then
+    kill -s "$interrupted" "$BASHPID"
+    return 1
+  fi
+
+  case "$outcome" in
+    timeout) _failure "utility $name: --version timed out after 5 seconds"; return 1 ;;
+    ''|*[!0-9]*) _failure "utility $name: --version probe failed to report its status"; return 1 ;;
+  esac
+  utility_status=$outcome
+}
+# --- end version probe deadline ---
+
 _validate_utility_version_output() { # $1=binary $2=utility ID $3=declared version
   local binary="$1" utility_id="$2" declared="$3" probe_root probe_dir rc actual
   probe_root="${_build_owned_dir:-$(_tmp_root)}"
@@ -534,7 +590,10 @@ _validate_utility_version_output() { # $1=binary $2=utility ID $3=declared versi
   }
   printf '%s v%s\n' "$utility_id" "$declared" >"$probe_dir/expected"
   rc=0
-  "$binary" --version >"$probe_dir/stdout" 2>"$probe_dir/stderr" || rc=$?
+  if ! _run_version_probe rc "$utility_id" "$binary" "$probe_dir/stdout" "$probe_dir/stderr" .; then
+    rm -rf "$probe_dir"
+    return 1
+  fi
   if [ "$rc" -ne 0 ]; then
     printf 'utility %s: --version failed with exit status %d; implement --version to print %s\n' \
       "$utility_id" "$rc" "$utility_id v$declared" >&2

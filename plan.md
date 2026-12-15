@@ -47,7 +47,3 @@ Highest IE number used: 17
   - Each code stack builds, tests, checks and installs its own utilities. DOC skips those steps.
     Keep track of stack differences in Markdown checks, test naming and prep work such as version bumps.
     The fence scan was removed.
-
-- IE17: Bound how long Go, Rust and Swift builds wait for a utility's `--version` command.
-  A handler that never exits can stall the build indefinitely (see [v0.28.0](history.md#v0280)).
-  Test each stack with a hanging utility. On timeout, stop the probe and report which utility timed out.
