@@ -719,7 +719,7 @@ _validate_utility_help_output() { # $1=binary $2=utility ID $3=declared version
       Options) rank=2; seen_options=1 ;;
       Examples) rank=4 ;;
       Usage | Overview | Notes)
-        _help_probe_fail "$utility_id" "heading $line: Usage appears once; Overview and Notes belong in the README" "$probe_dir"
+        _help_probe_fail "$utility_id" "heading $line: Usage appears once; Overview belongs in the README and Notes in arch.md Behavior" "$probe_dir"
         return 1
         ;;
       *)

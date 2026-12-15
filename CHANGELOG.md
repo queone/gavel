@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.33.0 | Keep READMEs to what a new user needs; plan Rust and Swift help checks (AC31) |
 | 0.32.1 | Accept only the next version in the index writer; plan README scope (AC30) |
 | 0.32.0 | Stop release when the shipping fingerprints are missing (AC29) |
 | 0.31.0 | Stop hanging Go, Rust and Swift version checks after five seconds (AC28) |

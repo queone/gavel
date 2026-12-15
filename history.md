@@ -2,6 +2,19 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.33.0
+
+Changed:
+- The contract keeps `README.md` to what a new user needs to start. Edge cases and detailed behavior go
+  in an `arch.md` Behavior section. READMEs in adopters had grown to 400-700 lines of edge cases.
+- The Go, Rust and Swift guides send help `Overview` content to the README and `Notes` content to
+  `arch.md` Behavior. The Go help check names the same places.
+
+Decisions:
+- DOC projects keep their rule, because they have no `arch.md`.
+- No starter change and no README size check. Existing READMEs, gavel's own included, stay as they are;
+  moving their content is separate work.
+
 ## v0.32.1
 
 Changed:

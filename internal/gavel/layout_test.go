@@ -1,11 +1,13 @@
 package gavel
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // Use actual released bytes for both the parent and child.
@@ -146,8 +148,39 @@ func TestMovePreflight(t *testing.T) {
 	}
 }
 
+// releaseGuide makes the embedded canon carry name as files holds it, with the
+// current version's fingerprints to match, until the test ends.
+func releaseGuide(t *testing.T, files fs.FS, name string) {
+	t.Helper()
+	data, err := fs.ReadFile(files, layout(formerFolder).path(name))
+	must(t, err)
+	canon := fstest.MapFS{}
+	must(t, fs.WalkDir(masters, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(masters, p)
+		canon[p] = &fstest.MapFile{Data: b}
+		return err
+	}))
+	canon[name] = &fstest.MapFile{Data: data}
+	c := releases()
+	v := current(t)
+	c[v], err = fingerprints(canon, v)
+	must(t, err)
+	encoded, err := json.Marshal(c)
+	must(t, err)
+	savedMasters, savedIndex := masters, index
+	masters, index = canon, encoded
+	t.Cleanup(func() { masters, index = savedMasters, savedIndex })
+}
+
 func TestPathOnlyMovePreservesEdits(t *testing.T) {
-	parent, _ := legacyProject(t, tagFiles(t, "v0.15.0"), t.TempDir(), "go")
+	release := tagFiles(t, "v0.15.0")
+	// The guide's owned text changed after v0.15.0, and a move is path-only only
+	// when that text matches the current release, so the canon keeps the old text.
+	releaseGuide(t, release, "gavel/development-guidelines.md")
+	parent, _ := legacyProject(t, release, t.TempDir(), "go")
 	old := "govna/development-guidelines.md"
 	data := get(t, parent, old) + "\nlocal edit"
 	put(t, parent, old, data)

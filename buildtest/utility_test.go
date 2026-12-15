@@ -52,7 +52,7 @@ func TestHelpProbeRejectsEachDefect(t *testing.T) {
 		{name: "URL sub-path with trailing text", help: swap("example.com/widget\n", "example.com/widget/docs and more\n"), want: "help line 3 must carry the URL alone with no scheme"},
 		{name: "missing blank line 4", help: swap("\n\nUsage", "\nUsage"), want: "help line 4 must be blank and line 5 must be Usage"},
 		{name: "missing Usage", help: swap("Usage\n", "Synopsis\n"), want: "help line 4 must be blank and line 5 must be Usage"},
-		{name: "Notes heading", help: conformingHelp + "\nNotes\n  keep\n", want: "heading Notes: Usage appears once; Overview and Notes belong in the README"},
+		{name: "Notes heading", help: conformingHelp + "\nNotes\n  keep\n", want: "heading Notes: Usage appears once; Overview belongs in the README and Notes in arch.md Behavior"},
 		{name: "text outside a section", help: conformingHelp + "\nSee also the manual\n", want: "help text outside a section: See also the manual"},
 		{name: "second utility-specific section", help: conformingHelp + "\nCheatsheet\n  a\n\nTips\n  b\n", want: "second utility-specific section Tips; at most one is allowed"},
 		{name: "Examples not last", help: conformingHelp + "\nExamples\n  widget\n\nCheatsheet\n  a\n", want: "section Cheatsheet is out of order"},

@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 19
+Highest IE number used: 20
 
 ### Deferred
 
@@ -29,14 +29,12 @@ Highest IE number used: 19
 
 ### Open
 
-- IE19: Say what each doc holds, so a README stays a guide for users.
-  READMEs grew to 400-700 lines in adopters, because each AC's doc update
-  added edge cases there. Draft: keep `README.md` to purpose, install,
-  quick start, commands and settings; put detailed behavior in its own
-  `arch.md` section, apart from the design sections, not in a separate
-  reference doc; state each fact once and link to it. Review the guide
-  line that moves help `Overview` and `Notes` into the README. Judge the
-  rule in a Plain session.
+- IE20: Give Rust and Swift the help check Go has. Only the Go build
+  checks a utility's help output: one help text for -h, -? and --help;
+  the first four lines; section order; no Overview or Notes heading;
+  no escape codes without a terminal; and a README Usage block that
+  matches the help. The guides ask the same of all three stacks.
+  Bring Rust and Swift to parity unless a technical limit prevents it.
 
 - IE7: Decide how the four `build.sh` masters can share one source. Compare generating self-contained
   scripts with moving work into the `gavel` binary. Compare build and prep times, maintenance effort,

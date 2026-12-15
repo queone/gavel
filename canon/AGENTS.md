@@ -51,7 +51,8 @@ Edit local sections below those headings here.
 - Preserve unrelated local changes.
 - Include tests in the same pass as every code change.
 - Write each test of a fix so that it fails without the fix.
-- Update affected docs in the same pass.
+- Update affected docs in the same pass. Keep `README.md` to what a new user needs to start; put edge cases
+  and detailed behavior in an `arch.md` Behavior section.
 - Use repository-relative paths in committed files, never a path under a home folder.
 - Run `./build.sh --markdown` to validate when every file changed since the last commit is a Markdown file.
 - Otherwise, skip the build when the last full build passed and each later edit is to the active AC file.

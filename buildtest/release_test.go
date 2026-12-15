@@ -188,7 +188,7 @@ exit "$rc"
 	}
 	for _, tc := range []struct{ env, want string }{
 		{"FAKE_DIRTY=1", "release: compiled alpha build information is dirty"},
-		{"FAKE_BAD_HELP_TARGET=widget", "utility widget: heading Notes: Usage appears once; Overview and Notes belong in the README"},
+		{"FAKE_BAD_HELP_TARGET=widget", "utility widget: heading Notes: Usage appears once; Overview belongs in the README and Notes in arch.md Behavior"},
 	} {
 		out, binDir, _, err := compile(t, tc.env)
 		if err == nil || !strings.Contains(out, tc.want) {
