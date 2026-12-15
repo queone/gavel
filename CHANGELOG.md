@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.28.0 | Verify Swift CLI versions before install and plan version-check timeouts (AC25) |
 | 0.27.0 | Correct the Go release sequence and DOC tag previews (AC24) |
 | 0.26.0 | Stop builds and prep on incomplete Markdown listings (AC23) |
 | 0.25.0 | Remove Swift product selection and defer the branch trial (AC22) |

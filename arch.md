@@ -42,7 +42,7 @@ copies. A `canon/` path names a master.
 | Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep `build.sh` self-contained. |
 | Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. We omitted 37 and 39 because no observed failure justified general data rules. |
-| Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go and Rust probe help and versions. Swift does not. |
+| Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go, Rust and Swift check compiled utility versions. Go also checks help output. |
 | DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/doc/build.sh` checks identifiers and `plan.md`. |
 | Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Swift dropped scoped builds because they skipped children. |
 | Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
@@ -144,7 +144,8 @@ their own build and release guide and development guidelines.
 For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the table.
 Each script is self-contained. The Rust script uses Cargo and the Swift script uses SwiftPM. In both,
 a full build installs utilities, including the build after prep edits, and release verifies the
-prepared tree and commits, tags and pushes without rebuilding. The Swift tag alone holds the version.
+prepared tree and commits, tags and pushes without rebuilding. Swift's tag versions the package.
+Each executable target declares its utility version in `ProgramVersion.swift`.
 
 DOC uses the agreement, editing guide, script and four starters under `canon/doc/`, plus the shared
 `canon/gavel/ac-template.md`. It has no children. With no language manifest, the binary identifies

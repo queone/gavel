@@ -45,6 +45,21 @@ Keep repo-specific practices in `## Project Practices`; the shared text above it
 - Keep project-level `.swiftpm/` configuration tracked.
 - Document public APIs with documentation comments.
 - Avoid Xcode-only assumptions in cross-platform SwiftPM code.
-- `build.sh` does not check a utility's `--version` output.
+- Include one `ProgramVersion.swift` in each executable target's compiled sources.
+  Its entire contents must be one line of the form `let programVersion = "1.2.3"`.
+  Bump this strict stable SemVer value when the utility changes. Prep versions the package by tag.
+- Handle version requests before other command work. This example uses the executable product's
+  name and supports the `version` command for a multi-command utility.
+
+```swift
+import Foundation
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments == ["-v"] || arguments == ["--version"] || arguments == ["version"] {
+  let name = URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent
+  print("\(name) v\(programVersion)")
+  exit(0)
+}
+```
 
 ## Project Practices

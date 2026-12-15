@@ -2,6 +2,17 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.28.0
+
+Changed:
+- Swift builds check every release executable's version before installing any product.
+  Each executable target declares its own version, so both prep builds can check
+  utilities before the package tag exists.
+
+Risks:
+- As with Go and Rust, the build waits for each utility's version handler to exit.
+  Swift runs the handler from its scratch directory with standard input from `/dev/null`.
+
 ## v0.27.0
 
 Changed:

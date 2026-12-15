@@ -20,8 +20,8 @@
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
    - Prep builds before its edits, then builds again after them and installs each executable product.
-     A library-only package has nothing to install. The Git tag holds the version; prep writes none
-     into a Swift file.
+     Each build checks every release executable's `--version` against its source declaration before
+     installation. A library-only package has nothing to probe or install. The Git tag versions the package.
    - A failure after writes prints a restore command for the planned files.
      Restoring those files overwrites later edits. It does not undo an installation.
 2. **Run the printed release command.**

@@ -18,6 +18,7 @@ _install_real=''
 _sandboxed=0
 _swift_bin_path=''
 _swift_products=()
+_swift_product_versions=()
 _swift_stages=()
 _swift_stage_products=()
 _swift_installed=()
@@ -425,11 +426,11 @@ do {
   fail("malformed JSON")
 }
 guard let object = root as? [String: Any],
-      let products = object["products"] as? [[String: Any]] else {
-  fail("missing products array")
+      let products = object["products"] as? [[String: Any]],
+      let targets = object["targets"] as? [[String: Any]] else {
+  fail("missing products or targets array")
 }
-var names: [String] = []
-var seen = Set<String>()
+var declarations: [String: String] = [:]
 for product in products {
   guard let type = product["type"] as? [String: Any] else {
     fail("malformed product type")
@@ -438,18 +439,27 @@ for product in products {
   guard let name = product["name"] as? String else {
     fail("executable product has no name")
   }
-  if name.isEmpty || name == "." || name == ".." || name.contains("/") {
+  if name.isEmpty || name == "." || name == ".." || name.contains("/") || name.contains("\0") {
     fail("unsafe executable product name")
   }
-  guard seen.insert(name).inserted else {
+  guard declarations[name] == nil else {
     fail("duplicate executable product name")
   }
-  names.append(name)
+  guard let members = product["targets"] as? [String] else { fail("\(name): missing targets") }
+  let executables = targets.filter {
+    $0["type"] as? String == "executable" && members.contains($0["name"] as? String ?? "")
+  }
+  guard executables.count == 1, let target = executables.first,
+        let path = target["path"] as? String, let sources = target["sources"] as? [String] else {
+    fail("\(name): expected one executable target with source paths")
+  }
+  let versions = sources.filter { ($0 as NSString).lastPathComponent == "ProgramVersion.swift" }
+  guard versions.count == 1 else { fail("\(name): include exactly one ProgramVersion.swift in \(path)") }
+  declarations[name] = (path as NSString).appendingPathComponent(versions[0])
 }
-names.sort { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }
-for name in names {
-  FileHandle.standardOutput.write(Data(name.utf8))
-  FileHandle.standardOutput.write(Data([0]))
+for (name, path) in declarations.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }) {
+  guard !path.contains("\0") else { fail("\(name): invalid declaration path") }
+  FileHandle.standardOutput.write(Data((name + "\0" + path + "\0").utf8))
 }
 SWIFT
 }
@@ -476,13 +486,24 @@ _load_products() {
   SWIFT_MODULECACHE_PATH="$_swift_scratch/swift-module-cache" \
     CLANG_MODULE_CACHE_PATH="$_swift_scratch/clang-module-cache" \
     swift "$parser" <"$json" >"$output" ||
-    _fail 'build: parse Swift product metadata: fix malformed or unsafe executable products' ||
+    _fail 'build: inspect executable products: correct the reported target or declaration in Package.swift or its sources' ||
     return 1
   _swift_products=()
+  _swift_product_versions=()
   _swift_product_count=0
-  local name
+  local name path declaration version
+  local pattern='^let programVersion = "([^"]+)"$'
   while IFS= read -r -d '' name; do
+    IFS= read -r -d '' path && [ -f "$path" ] && [ -r "$path" ] ||
+      { _failure "build: $name needs a readable ProgramVersion.swift"; return 1; }
+    # Read the whole file. A NUL byte or any extra statement is invalid.
+    if IFS= read -r -d '' declaration <"$path"; then declaration=''; fi
+    declaration="${declaration%$'\n'}"
+    declaration="${declaration%$'\r'}"
+    [[ $declaration =~ $pattern ]] && version="${BASH_REMATCH[1]}" && _is_strict_stable_semver "$version" ||
+      { _failure "build: $path must contain only a literal let programVersion = \"X.Y.Z\""; return 1; }
     _swift_products+=("$name")
+    _swift_product_versions+=("$version")
     _swift_product_count=$((_swift_product_count + 1))
   done <"$output"
 }
@@ -576,17 +597,38 @@ _resolve_install_root() {
   _install_root="$physical"
 }
 
+_require_release_artifact() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ] ||
+    _fail "build: expected regular executable $(_quote "$1")"
+}
+
+_validate_product_versions() {
+  local i product artifact expected rc stream stdout="$_swift_scratch/version.out" stderr="$_swift_scratch/version.err"
+  for ((i=0; i<_swift_product_count; i++)); do
+    product="${_swift_products[i]}"
+    artifact="$_swift_bin_path/$product"
+    expected="$product v${_swift_product_versions[i]}"
+    _require_release_artifact "$artifact" || return 1
+    rc=0
+    (cd "$_swift_scratch" && "$artifact" --version) </dev/null >"$stdout" 2>"$stderr" || rc=$?
+    if [ "$rc" -ne 0 ] || [ -s "$stderr" ] || ! printf '%s\n' "$expected" | cmp -s - "$stdout"; then
+      _failure "build: $product --version exited $rc; expected exit 0 and $(_quote "$expected") plus a newline on stdout only"
+      for stream in stdout stderr; do
+        if [ -s "${!stream}" ]; then
+          printf '    %s (first 80 bytes):\n' "$stream" >&2
+          LC_ALL=C od -An -tc -N80 "${!stream}" >&2
+        fi
+      done
+      return 1
+    fi
+  done
+}
+
 _install_products() {
   local bin_path="$1"
   shift
   local products=("$@") product artifact destination stage
   [ "${#products[@]}" -gt 0 ] || return 0
-  for product in "${products[@]}"; do
-    artifact="$bin_path/$product"
-    [ -f "$artifact" ] && [ ! -L "$artifact" ] && [ -x "$artifact" ] ||
-      _fail "build: validate release artifact $(_quote "$artifact"): require a regular executable file" ||
-      return 1
-  done
   _resolve_install_root || return 1
   _install_probe=$(mktemp -d "$_install_root/gavel-swift-probe.XXXXXX") ||
     _fail 'build: create destination collision probe: check install-directory permissions' ||
@@ -610,6 +652,7 @@ _install_products() {
   done
   for product in "${products[@]}"; do
     artifact="$bin_path/$product"
+    _require_release_artifact "$artifact" || return 1
     stage=$(mktemp "$_install_root/gavel-swift-stage.XXXXXX") ||
       _fail 'build: create executable staging file: check install-directory permissions' ||
       return 1
@@ -683,11 +726,14 @@ _build_pipeline() {
   printf '\n%s\n' "$(yel7 '==> Build Swift release artifacts')"
   _run_swift 'release build' swift build ${verbose_arg[@]+"${verbose_arg[@]}"} -c release "${common[@]}" \
     ${release_extra[@]+"${release_extra[@]}"} || return $?
-  if [ "$install" -ne 1 ] || [ "$_swift_product_count" -eq 0 ]; then
+  if [ "$_swift_product_count" -eq 0 ]; then
     _emit_prep_hint
     return 0
   fi
   _resolve_bin_path "$verbose" || return 1
+  printf '\n%s\n' "$(yel7 '==> Validate Swift executable versions')"
+  _validate_product_versions || return 1
+  if [ "$install" -ne 1 ]; then _emit_prep_hint; return 0; fi
   printf '\n%s\n' "$(yel7 '==> Install Swift executables')"
   _install_products "$_swift_bin_path" "${_swift_products[@]}" || return $?
   _sandbox_closing
@@ -890,8 +936,8 @@ prep_usage() {
 ./build.sh prep [options] vX.Y.Z "release message"
 
 Stages a release by inserting a CHANGELOG row and deleting completed AC files,
-with a build before the writes and a build and install after them. The Git tag
-holds the version; prep writes none into a Swift file.
+with a build before the writes and a build and install after them. Both builds
+check utility versions from source. The Git tag identifies the package release.
 
   -h, -?, --help   show this help
   --dry-run, -n    print intended writes without modifying the working tree
@@ -1119,7 +1165,7 @@ prep_run() {
   _prep_validate_ac_selection "$PWD" "$refs" "$acfiles" || return 1
 
   if [ "$dry" -eq 1 ]; then
-    printf '%s\n  %s\n' "$(yel7 'version bumps:')" 'none; the Git tag holds the version'
+    printf '%s\n  %s\n' "$(yel7 'version bumps:')" 'none; utility versions come from source and the tag versions the package'
     printf '%s\n  CHANGELOG.md: | %s | %s |\n' "$(yel7 'changelog rows:')" "$(grn3 "$stripped")" "$message"
     while IFS= read -r file; do
       [ -n "$file" ] && printf '%s %s\n' "$(yel7 'delete completed AC:')" "$file"

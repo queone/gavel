@@ -2,6 +2,7 @@ package buildtest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,9 +13,14 @@ import PackageDescription
 
 let package = Package(
   name: "sample",
-  products: [.executable(name: "sample", targets: ["sample"])],
+  products: [
+    .executable(name: "sample", targets: ["sample"]),
+    .executable(name: "second", targets: ["AnotherCLI"]),
+    .executable(name: "alias", targets: ["AnotherCLI"]),
+  ],
   targets: [
     .executableTarget(name: "sample"),
+    .executableTarget(name: "AnotherCLI", path: "Tools/Other CLI"),
     .testTarget(name: "sampleTests", dependencies: ["sample"]),
   ]
 )
@@ -69,12 +75,34 @@ dump-package)
   [[ -z $DEPS ]] || echo '{ "identity" : "dep" }'
   echo '] }'
   ;;
-describe) for name in $PRODUCTS; do echo "$name"; done ;;
-parse) while IFS= read -r name; do [[ -z $name ]] || printf '%s\0' "$name"; done ;;
+describe) for name in $PRODUCTS; do
+  case "$name" in second) path='Tools/Other CLI';; *) path="Sources/$name";; esac
+  printf '%s\0%s\0' "$name" "$path/ProgramVersion.swift"
+done ;;
+parse) cat ;; # Real SwiftPM metadata parsing runs in TestSwiftOfflineSmoke.
 release)
   mkdir -p "$scratch/release"
   for name in $PRODUCTS; do
-    printf '#!/bin/sh\necho run-product >> "%s"\n' "$TRACE" > "$scratch/release/$name"
+    cat > "$scratch/release/$name" <<'PRODUCT'
+#!/bin/sh
+name=${0##*/}
+echo "$name $*" >> "$TRACE"
+[ "$#" = 1 ] && [ "$1" = --version ] || exit 7
+[ ! -f Package.swift ] || exit 8
+if [ "$FAIL_PHASE" = probe ] && [ "$(grep -cx "$name --version" "$TRACE")" -gt "$FAIL_SKIP" ]; then exit 3; fi
+case "$name" in
+  second) version=2.3.4
+    case "${BAD_VERSION:-}" in
+      stderr) echo diagnostic >&2 ;;
+      exit) exit 4 ;;
+      wrong) version=9.9.9 ;;
+      name) name=AnotherCLI ;;
+      newline) printf '%s v%s' "$name" "$version"; exit 0 ;;
+    esac ;;
+  *) version=1.2.3 ;;
+esac
+printf '%s v%s\n' "$name" "$version"
+PRODUCT
     chmod +x "$scratch/release/$name"
   done
   ;;
@@ -87,8 +115,8 @@ func swiftMaster(t *testing.T) []byte {
 	return mustRead(t, canonPath("stacks/swift/build.sh"))
 }
 
-// swiftFixture commits a Swift repository: bin holds one executable product,
-// lib a library, and empty no package and no Swift source.
+// swiftFixture commits a package with three products across two executable
+// targets, a library-only package, or an empty repository.
 func swiftFixture(t *testing.T, kind string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "swift project")
@@ -109,10 +137,20 @@ func swiftFixture(t *testing.T, kind string) string {
 	case "bin":
 		t.Setenv("PRODUCTS", "sample")
 		writeBuildFixture(t, filepath.Join(dir, "Package.swift"), []byte(swiftManifest), 0o644)
-		writeBuildFixture(t, filepath.Join(dir, "Sources/sample/main.swift"), []byte("print(\"sample\")\n"), 0o644)
+		guide := string(mustRead(t, canonPath("stacks/swift/gavel/development-guidelines.md")))
+		_, example, found := strings.Cut(guide, "\n```swift\n")
+		example, _, closed := strings.Cut(example, "\n```")
+		if !found || !closed {
+			t.Fatal("missing Swift version example")
+		}
+		for path, version := range map[string]string{"Sources/sample": "1.2.3", "Tools/Other CLI": "2.3.4"} {
+			writeBuildFixture(t, filepath.Join(dir, path, "main.swift"), []byte(example+"\n"), 0o644)
+			writeBuildFixture(t, filepath.Join(dir, path, "ProgramVersion.swift"), []byte("let programVersion = \""+version+"\"\n"), 0o644)
+		}
 	case "lib":
 		writeBuildFixture(t, filepath.Join(dir, "Package.swift"), []byte(swiftLibraryManifest), 0o644)
 		writeBuildFixture(t, filepath.Join(dir, "Sources/sample/Sample.swift"), []byte("/// Names the sample.\npublic let sampleName = \"sample\"\n"), 0o644)
+		writeBuildFixture(t, filepath.Join(dir, "Sources/sample/ProgramVersion.swift"), []byte("let libraryRevision = 7\n"), 0o644)
 	}
 	if kind != "empty" {
 		writeBuildFixture(t, filepath.Join(dir, "Tests/sampleTests/SampleTests.swift"), []byte("import Testing\n\n@Test func smoke() {}\n"), 0o644)
@@ -180,8 +218,8 @@ func TestSwiftBuild(t *testing.T) {
 		t.Fatalf("bash syntax: %v: %s", err, out)
 	}
 	guide := string(mustRead(t, canonPath("stacks/swift/gavel/development-guidelines.md")))
-	if !strings.Contains(guide, "\n- `build.sh` does not check a utility's `--version` output.\n") {
-		t.Fatal("guide lacks the version line")
+	if !strings.Contains(guide, `let programVersion = "1.2.3"`) || strings.Contains(guide, "does not check a utility's") {
+		t.Fatal("guide must specify the declaration and remove the version exemption")
 	}
 	if !strings.Contains(string(mustRead(t, canonPath("stacks/swift/.gitignore"))), "\n.env\n") {
 		t.Fatal("ignore list lacks .env")
@@ -193,7 +231,7 @@ func TestSwiftBuild(t *testing.T) {
 			want := "format\nbuild\ntest\nrelease\n"
 			if kind == "bin" {
 				t.Setenv("PRODUCTS", "sample second")
-				want += "bin-path\n"
+				want += "bin-path\nsample --version\nsecond --version\n"
 			}
 			out := swiftRun(t, dir, true)
 			if swiftPhases(t) != want || installedSwift(t, "sample") != (kind == "bin") || installedSwift(t, "second") != (kind == "bin") {
@@ -213,9 +251,44 @@ func TestSwiftVerbose(t *testing.T) {
 			dir := fakeSwift(t, "bin")
 			t.Setenv("PRODUCTS", "sample second")
 			swiftRun(t, dir, true, flag)
-			want := "format\nbuild --verbose\ntest --verbose\nrelease --verbose\nbin-path --verbose\n"
+			want := "format\nbuild --verbose\ntest --verbose\nrelease --verbose\nbin-path --verbose\nsample --version\nsecond --version\n"
 			if swiftPhases(t) != want || !installedSwift(t, "sample") || !installedSwift(t, "second") {
 				t.Fatal(swiftTrace(t))
+			}
+		})
+	}
+}
+
+func TestSwiftVersionRefusals(t *testing.T) {
+	const valid = "let programVersion = \"2.3.4\"\n"
+	for _, fault := range []string{"name", "wrong", "newline", "stderr", "exit", "missing", "duplicate", "leading zero", "extra code", "NUL"} {
+		t.Run(fault, func(t *testing.T) {
+			dir := fakeSwift(t, "bin")
+			t.Setenv("PRODUCTS", "sample second")
+			file := filepath.Join(dir, "Tools/Other CLI/ProgramVersion.swift")
+			want := "second --version"
+			switch fault {
+			case "missing":
+				if err := os.Remove(file); err != nil {
+					t.Fatal(err)
+				}
+				want = "readable ProgramVersion.swift"
+			case "duplicate", "leading zero", "extra code", "NUL":
+				source := map[string]string{
+					"duplicate": valid + valid, "leading zero": strings.Replace(valid, "2.3", "02.3", 1),
+					"extra code": "// utility\n" + valid, "NUL": valid + "\x00",
+				}
+				writeBuildFixture(t, file, []byte(source[fault]), 0o644)
+				want = "must contain only a literal"
+			default:
+				t.Setenv("BAD_VERSION", fault)
+			}
+			bin := os.Getenv("SWIFT_BIN_HOME")
+			writeBuildFixture(t, filepath.Join(bin, "sample"), []byte("previous\n"), 0o755)
+			before := pathSnapshot(t, bin)
+			out := swiftRun(t, dir, false)
+			if !strings.Contains(out, want) || before != pathSnapshot(t, bin) {
+				t.Fatal(out, swiftTrace(t))
 			}
 		})
 	}
@@ -402,6 +475,8 @@ func TestSwiftPlans(t *testing.T) {
 	before := pathSnapshot(t, dir)
 	swiftRun(t, dir, false, "prep", "v1.0.0", "missing AC4")
 	msg := "Fix MAC12 parse (AC3)"
+	versionFile := filepath.Join(dir, "Sources/sample/ProgramVersion.swift")
+	versionBefore := string(mustRead(t, versionFile))
 	_, out, listed := strings.Cut(swiftRun(t, dir, true, "prep", "-n", "v1.0.0", msg), "version bumps:\n")
 	if !listed || !strings.Contains(out, "CHANGELOG.md: | 1.0.0 | "+msg+" |\n") || !strings.Contains(out, "gavel/ac3-parse.md\n") {
 		t.Fatal(out)
@@ -415,6 +490,9 @@ func TestSwiftPlans(t *testing.T) {
 		t.Fatal("dry run or missing plan wrote files or ran swift", swiftTrace(t))
 	}
 	swiftRun(t, dir, true, "prep", "v1.0.0", msg)
+	if strings.Count(swiftTrace(t), "sample --version\n") != 2 || string(mustRead(t, versionFile)) != versionBefore {
+		t.Fatal("prep must verify the declared utility version in both builds", swiftTrace(t))
+	}
 	if plan != string(mustRead(t, filepath.Join(dir, "plan.md"))) {
 		t.Fatal("plan changed")
 	}
@@ -485,7 +563,8 @@ func TestSwiftResolution(t *testing.T) {
 	t.Setenv("FAIL_PHASE", "")
 	clearSwiftTrace(t)
 	out = swiftRun(t, dir, true, "prep", "v1.0.0", "update")
-	if swiftPhases(t) != "resolve\nformat\nbuild\ntest\nrelease\nformat\nbuild\ntest\nrelease\nbin-path\n" ||
+	const pass = "format\nbuild\ntest\nrelease\nbin-path\nsample --version\n"
+	if swiftPhases(t) != "resolve\n"+pass+pass ||
 		!strings.Contains(out, "--force-resolved-versions") {
 		t.Fatal(out, swiftTrace(t))
 	}
@@ -502,10 +581,12 @@ func TestSwiftRestore(t *testing.T) {
 	if strings.Contains(out, "it overwrites them") || before != pathSnapshot(t, dir, ".git") {
 		t.Fatal("a failure before the writes changed files or printed a restore command", out)
 	}
-	t.Setenv("FAIL_PHASE", "bin-path")
+	t.Setenv("FAIL_PHASE", "probe")
+	t.Setenv("FAIL_SKIP", "1")
+	clearSwiftTrace(t)
 	out = swiftRun(t, dir, false, "prep", "v1.0.0", "update AC1")
 	_, hint, found := strings.Cut(out, "it overwrites them:\n")
-	if !found || !strings.Contains(hint, "git --literal-pathspecs restore") || before == pathSnapshot(t, dir, ".git") {
+	if !found || !strings.Contains(out, "sample --version exited 3") || !strings.Contains(hint, "git --literal-pathspecs restore") || before == pathSnapshot(t, dir, ".git") {
 		t.Fatal(out)
 	}
 	if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
@@ -594,12 +675,12 @@ func TestSwiftRelease(t *testing.T) {
 				t.Fatal(command, out)
 			}
 			trace := swiftTrace(t)
-			want := "format\nbuild\ntest\nrelease\nformat\nbuild\ntest\nrelease\n"
+			pass := "format\nbuild\ntest\nrelease\n"
 			if kind == "bin" {
-				want += "bin-path\n"
+				pass += "bin-path\nsample --version\nsecond --version\n"
 			}
-			if swiftPhases(t) != want || installedSwift(t, "sample") != (kind == "bin") ||
-				installedSwift(t, "second") != (kind == "bin") || strings.Contains(trace, "run-product") {
+			if swiftPhases(t) != pass+pass || installedSwift(t, "sample") != (kind == "bin") ||
+				installedSwift(t, "second") != (kind == "bin") {
 				t.Fatal(trace)
 			}
 			swiftRun(t, dir, false, command[0], msg, "-y")
@@ -768,9 +849,48 @@ func TestSwiftOfflineSmoke(t *testing.T) {
 	for _, kind := range []string{"bin", "lib"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := swiftFixture(t, kind)
-			out := swiftRun(t, dir, true)
+			var out string
+			if kind == "lib" {
+				out = swiftRun(t, dir, true)
+			} else {
+				// The package has no tags. Both passes must validate the source versions.
+				out = swiftRun(t, dir, true, "prep", "v3.0.0", "First release")
+				if strings.Count(out, "==> Validate Swift executable versions") != 2 ||
+					strings.Count(out, "==> Install Swift executables") != 1 {
+					t.Fatal(out)
+				}
+			}
 			if installedSwift(t, "sample") != (kind == "bin") {
 				t.Fatal("unexpected installation", out)
+			}
+			if kind == "lib" {
+				if strings.Contains(out, "Validate Swift executable versions") || installedSwift(t, "second") {
+					t.Fatal(out)
+				}
+				return
+			}
+			for name, version := range map[string]string{"sample": "1.2.3", "second": "2.3.4", "alias": "2.3.4"} {
+				for _, arg := range []string{"-v", "--version", "version"} {
+					cmd := exec.Command(filepath.Join(os.Getenv("SWIFT_BIN_HOME"), name), arg)
+					cmd.Dir = t.TempDir()
+					if got, err := cmd.CombinedOutput(); err != nil || string(got) != name+" v"+version+"\n" {
+						t.Fatalf("%s %s: %q, %v", name, arg, got, err)
+					}
+				}
+			}
+			// Two candidates in the target are ambiguous even if one is in a subdirectory.
+			duplicate := filepath.Join(dir, "Tools/Other CLI/nested/ProgramVersion.swift")
+			writeBuildFixture(t, duplicate, []byte("let otherVersion = \"1.0.0\"\n"), 0o644)
+			if out := swiftRun(t, dir, false); !strings.Contains(out, "include exactly one ProgramVersion.swift in Tools/Other CLI") {
+				t.Fatal(out)
+			}
+			for _, path := range []string{duplicate, filepath.Join(dir, "Tools/Other CLI/ProgramVersion.swift")} {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if out := swiftRun(t, dir, false); !strings.Contains(out, "include exactly one ProgramVersion.swift in Tools/Other CLI") {
+				t.Fatal(out)
 			}
 		})
 	}
