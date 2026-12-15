@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.30.0 | Remove numbering guidance from new DOC plans (AC27) |
 | 0.29.0 | Show how to remove old AC pointers without losing plan ideas (AC26) |
 | 0.28.0 | Verify Swift CLI versions before install and plan version-check timeouts (AC25) |
 | 0.27.0 | Correct the Go release sequence and DOC tag previews (AC24) |

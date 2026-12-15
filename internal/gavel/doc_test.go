@@ -1,6 +1,7 @@
 package gavel
 
 import (
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -50,6 +51,23 @@ func TestDocInit(t *testing.T) {
 	if !strings.Contains("\n"+get(t, dir, ".gitignore"), "\n.env\n") {
 		t.Fatal(".gitignore lacks .env")
 	}
+	const wantPlan = `# <repository name> Plan
+
+## Content Direction
+
+Describe the content direction and editorial goals.
+
+## Ideas To Explore
+
+Highest IE number used: 0
+
+### Deferred
+
+### Open
+`
+	if got := get(t, dir, "plan.md"); got != wantPlan {
+		t.Fatalf("unexpected installed plan.md:\n%s", got)
+	}
 	clean := snapshot(t, dir)
 	invoke(t, 0, "drift", dir)
 	t.Chdir(dir)
@@ -61,6 +79,12 @@ func TestDocInit(t *testing.T) {
 		t.Fatal(out)
 	}
 	unchanged(t, dir, clean)
+
+	put(t, dir, "plan.md", wantPlan+"\n- IE1: Add an index.\n")
+	out, err := exec.Command("./build.sh").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "IE1 is above Highest IE number used: 0") {
+		t.Fatalf("expected above-counter failure: %v\n%s", err, out)
+	}
 }
 
 func TestDocUpdate(t *testing.T) {
@@ -114,11 +138,38 @@ func TestDocUpdate(t *testing.T) {
 
 // TestDocUpgrade models an earlier DOC release so both shared sections must change.
 func TestDocUpgrade(t *testing.T) {
+	const tag = "v0.29.0"
+	oldPlan, err := fs.ReadFile(tagFiles(t, tag), docFiles["plan.md"])
+	must(t, err)
+	starterHash := releases()[tag][docFiles["plan.md"]]
+	if hash(string(oldPlan)) != starterHash || !strings.Contains(string(oldPlan), "never reuse a number.") {
+		t.Fatal("expected the tagged starter with its original numbering guidance")
+	}
+	localPlan := strings.Replace(string(oldPlan), "Describe the content direction and editorial goals.", "Document the public archives.", 1)
+	localPlan = strings.Replace(localPlan, "Highest IE number used: 0", "Highest IE number used: 2", 1)
+	localPlan += "\n- IE1: Describe the collection.\n\n- IE2: Add an index.\n"
+	if !strings.Contains(localPlan, "Document the public archives.") || !strings.Contains(localPlan, "Highest IE number used: 2") {
+		t.Fatal("fixture failed to customize the content direction or raise the idea counter")
+	}
+
+	for _, tc := range []struct{ name, plan string }{
+		{"original", string(oldPlan)},
+		{"customized", localPlan},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testDocUpgrade(t, tc.plan, starterHash)
+		})
+	}
+}
+
+func testDocUpgrade(t *testing.T, plan, starterHash string) {
+	t.Helper()
 	dir := fresh(t, filepath.Join(t.TempDir(), "Doc project"), doc)
-	const prior = "v0.19.99"
+	const prior = "v0.29.99" // Model an earlier DOC release that needs both shared sections updated.
 	version := current(t)
 	index := releases()
 	index[prior] = maps.Clone(index[version])
+	index[prior][docFiles["plan.md"]] = starterHash
 	want := map[string]string{}
 	for _, name := range []string{contract, docGuide} {
 		data := get(t, dir, name)
@@ -130,6 +181,7 @@ func TestDocUpgrade(t *testing.T) {
 		index[prior][source(doc, name)] = hash(prefix)
 		put(t, dir, name, old+local)
 	}
+	put(t, dir, "plan.md", plan)
 	baseline(t, dir)
 	r := run{version: version, command: "update", index: index, out: os.Stdout, errOut: os.Stderr, seen: map[string]string{}}
 	r.execute([]string{dir})
@@ -141,6 +193,10 @@ func TestDocUpgrade(t *testing.T) {
 			t.Fatal("wrong shared or local text after upgrade", name)
 		}
 	}
+	if got := get(t, dir, "plan.md"); got != plan {
+		t.Fatalf("upgrade changed plan.md:\n%s", got)
+	}
+	invoke(t, 0, "drift", dir)
 }
 
 func TestDocSelection(t *testing.T) {

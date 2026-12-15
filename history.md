@@ -2,6 +2,13 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.30.0
+
+Decisions:
+- Keep the DOC instruction to run the command printed by successful prep. It names the prepared tree.
+- Remove the numbering guidance from the DOC plan starter because the build checks idea numbers.
+  New projects receive the shorter starter. Updates preserve existing plans.
+
 ## v0.29.0
 
 Changed:
