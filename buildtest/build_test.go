@@ -43,14 +43,14 @@ func newGoBuildFixture(t *testing.T) *goBuildFixture {
 		"go": fakeGoScript,
 		"mv": "#!/bin/bash\nprintf 'mv %s\\n' \"$*\" >>\"$FAKE_TRACE\"\nif [ \"${FAKE_MV_FAIL:-}\" = 1 ]; then printf 'injected install failure\\n' >&2; exit 9; fi\nexec /bin/mv \"$@\"\n",
 	})
-	f.env = append(environWithout(sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS", "TMPDIR", "PATH"),
+	f.env = append(environWithout(t, sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS", "TMPDIR", "PATH"),
 		"NO_COLOR=1",
 		"TERM=dumb",
 		"GAVEL_FORCE_TTY=0",
 		"FAKE_GOPATH="+f.gopath,
 		"FAKE_TRACE="+f.trace,
 		"TMPDIR="+f.tmpRoot+"/", // macOS exports TMPDIR with a trailing slash
-		"PATH="+bin+":"+os.Getenv("PATH"),
+		"PATH="+bin+":"+getVar(t, "PATH"),
 	)
 	return f
 }

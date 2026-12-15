@@ -2,7 +2,6 @@ package buildtest
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -121,22 +120,22 @@ func swiftMaster(t *testing.T) []byte {
 func swiftFixture(t *testing.T, kind string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "swift project")
-	t.Setenv("SWIFT_BIN_HOME", filepath.Join(t.TempDir(), "bin"))
-	t.Setenv("GAVEL_SWIFT_PREP", "")
-	t.Setenv("GAVEL_SWIFT_INSTALL", "")
-	t.Setenv("TRACE", filepath.Join(t.TempDir(), "trace"))
-	t.Setenv("FAIL_PHASE", "")
-	t.Setenv("FAIL_SKIP", "0")
-	t.Setenv("DEPS", "")
-	t.Setenv("PRODUCTS", "")
-	writeBuildFixture(t, os.Getenv("TRACE"), nil, 0o600)
+	setVar(t, "SWIFT_BIN_HOME", filepath.Join(t.TempDir(), "bin"))
+	setVar(t, "GAVEL_SWIFT_PREP", "")
+	setVar(t, "GAVEL_SWIFT_INSTALL", "")
+	setVar(t, "TRACE", filepath.Join(t.TempDir(), "trace"))
+	setVar(t, "FAIL_PHASE", "")
+	setVar(t, "FAIL_SKIP", "0")
+	setVar(t, "DEPS", "")
+	setVar(t, "PRODUCTS", "")
+	writeBuildFixture(t, getVar(t, "TRACE"), nil, 0o600)
 	writeBuildFixture(t, filepath.Join(dir, "build.sh"), swiftMaster(t), 0o755)
 	writeBuildFixture(t, filepath.Join(dir, ".gitignore"), mustRead(t, canonPath("stacks/swift/.gitignore")), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "CHANGELOG.md"), []byte(emptyChangelog), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(planHead(1)+"- IE1: Keep this.\n"), 0o644)
 	switch kind {
 	case "bin":
-		t.Setenv("PRODUCTS", "sample")
+		setVar(t, "PRODUCTS", "sample")
 		writeBuildFixture(t, filepath.Join(dir, "Package.swift"), []byte(swiftManifest), 0o644)
 		guide := string(mustRead(t, canonPath("stacks/swift/gavel/development-guidelines.md")))
 		_, example, found := strings.Cut(guide, "\n```swift\n")
@@ -163,7 +162,7 @@ func swiftFixture(t *testing.T, kind string) string {
 func fakeSwift(t *testing.T, kind string) string {
 	t.Helper()
 	dir := swiftFixture(t, kind)
-	t.Setenv("PATH", fakeBinDir(t, map[string]string{"swift": fakeSwiftTool})+":"+os.Getenv("PATH"))
+	setVar(t, "PATH", fakeBinDir(t, map[string]string{"swift": fakeSwiftTool})+":"+getVar(t, "PATH"))
 	return dir
 }
 
@@ -179,7 +178,7 @@ func swiftRun(t *testing.T, dir string, pass bool, args ...string) string {
 // swiftTrace returns every recorded swift call and product run.
 func swiftTrace(t *testing.T) string {
 	t.Helper()
-	return string(mustRead(t, os.Getenv("TRACE")))
+	return string(mustRead(t, getVar(t, "TRACE")))
 }
 
 // swiftPhases returns the recorded calls without the package inspection ones.
@@ -198,16 +197,17 @@ func swiftPhases(t *testing.T) string {
 
 func clearSwiftTrace(t *testing.T) {
 	t.Helper()
-	writeBuildFixture(t, os.Getenv("TRACE"), nil, 0o600)
+	writeBuildFixture(t, getVar(t, "TRACE"), nil, 0o600)
 }
 
 func installedSwift(t *testing.T, name string) bool {
 	t.Helper()
-	_, err := os.Stat(filepath.Join(os.Getenv("SWIFT_BIN_HOME"), name))
+	_, err := os.Stat(filepath.Join(getVar(t, "SWIFT_BIN_HOME"), name))
 	return err == nil
 }
 
 func TestSwiftBuild(t *testing.T) {
+	t.Parallel()
 	master := string(swiftMaster(t))
 	info, err := os.Stat(canonPath("stacks/swift/build.sh"))
 	lower := strings.ToLower(master)
@@ -231,7 +231,7 @@ func TestSwiftBuild(t *testing.T) {
 			gitFixture(t, dir, "tag", "v0.1.0")
 			want := "format\nbuild\ntest\nrelease\n"
 			if kind == "bin" {
-				t.Setenv("PRODUCTS", "sample second")
+				setVar(t, "PRODUCTS", "sample second")
 				want += "bin-path\nsample --version\nsecond --version\n"
 			}
 			out := swiftRun(t, dir, true)
@@ -247,10 +247,11 @@ func TestSwiftBuild(t *testing.T) {
 }
 
 func TestSwiftVerbose(t *testing.T) {
+	t.Parallel()
 	for _, flag := range []string{"-v", "--verbose"} {
 		t.Run(flag, func(t *testing.T) {
 			dir := fakeSwift(t, "bin")
-			t.Setenv("PRODUCTS", "sample second")
+			setVar(t, "PRODUCTS", "sample second")
 			swiftRun(t, dir, true, flag)
 			want := "format\nbuild --verbose\ntest --verbose\nrelease --verbose\nbin-path --verbose\nsample --version\nsecond --version\n"
 			if swiftPhases(t) != want || !installedSwift(t, "sample") || !installedSwift(t, "second") {
@@ -261,11 +262,12 @@ func TestSwiftVerbose(t *testing.T) {
 }
 
 func TestSwiftVersionRefusals(t *testing.T) {
+	t.Parallel()
 	const valid = "let programVersion = \"2.3.4\"\n"
 	for _, fault := range []string{"name", "wrong", "newline", "stderr", "exit", "missing", "duplicate", "leading zero", "extra code", "NUL"} {
 		t.Run(fault, func(t *testing.T) {
 			dir := fakeSwift(t, "bin")
-			t.Setenv("PRODUCTS", "sample second")
+			setVar(t, "PRODUCTS", "sample second")
 			file := filepath.Join(dir, "Tools/Other CLI/ProgramVersion.swift")
 			want := "second --version"
 			switch fault {
@@ -282,9 +284,9 @@ func TestSwiftVersionRefusals(t *testing.T) {
 				writeBuildFixture(t, file, []byte(source[fault]), 0o644)
 				want = "must contain only a literal"
 			default:
-				t.Setenv("BAD_VERSION", fault)
+				setVar(t, "BAD_VERSION", fault)
 			}
-			bin := os.Getenv("SWIFT_BIN_HOME")
+			bin := getVar(t, "SWIFT_BIN_HOME")
 			writeBuildFixture(t, filepath.Join(bin, "sample"), []byte("previous\n"), 0o755)
 			before := pathSnapshot(t, bin)
 			out := swiftRun(t, dir, false)
@@ -297,7 +299,7 @@ func TestSwiftVersionRefusals(t *testing.T) {
 
 func checkSwiftBuildRefusal(t *testing.T, dir, want string, args ...string) {
 	t.Helper()
-	bin := filepath.Dir(os.Getenv("SWIFT_BIN_HOME"))
+	bin := filepath.Dir(getVar(t, "SWIFT_BIN_HOME"))
 	before, installed := pathSnapshot(t, dir), pathSnapshot(t, bin)
 	out, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...)
 	if buildExitCode(t, err) != 2 || !strings.Contains(out, want) {
@@ -318,15 +320,16 @@ func checkSwiftBuildRefusal(t *testing.T, dir, want string, args ...string) {
 }
 
 func TestSwiftRejectProductArguments(t *testing.T) {
+	t.Parallel()
 	const full = "run ./build.sh without product names"
 	const markdown = "run ./build.sh --markdown without product names"
 	dir := fakeSwift(t, "bin")
-	t.Setenv("PRODUCTS", "fit update")
+	setVar(t, "PRODUCTS", "fit update")
 	writeBuildFixture(t, filepath.Join(dir, "gavel/children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
 	child := filepath.Join(filepath.Dir(dir), "child")
 	writeBuildFixture(t, filepath.Join(child, "build.sh"), swiftMaster(t), 0o755)
 	gitCommitAll(t, child)
-	bin := os.Getenv("SWIFT_BIN_HOME")
+	bin := getVar(t, "SWIFT_BIN_HOME")
 	writeBuildFixture(t, filepath.Join(bin, "fit"), []byte("previous"), 0o755)
 	for _, args := range [][]string{
 		{"update"}, {"fit"}, {"fit", "update"}, {"fit", "release message"}, {"update", "fit"},
@@ -345,6 +348,7 @@ func TestSwiftRejectProductArguments(t *testing.T) {
 }
 
 func TestSwiftBuildHelp(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	for _, flag := range []string{"-h", "-?", "--help"} {
 		out := swiftRun(t, dir, true, flag)
@@ -371,6 +375,7 @@ func TestSwiftBuildHelp(t *testing.T) {
 }
 
 func TestSwiftMarkdown(t *testing.T) {
+	t.Parallel()
 	for _, flag := range []string{"-m", "--markdown"} {
 		t.Run(flag, func(t *testing.T) {
 			dir := fakeSwift(t, "bin")
@@ -398,6 +403,7 @@ func TestSwiftMarkdown(t *testing.T) {
 }
 
 func TestSwiftNoPackage(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "empty")
 	gitFixture(t, dir, "tag", "v0.1.0")
 	out := swiftRun(t, dir, true)
@@ -418,8 +424,9 @@ func TestSwiftNoPackage(t *testing.T) {
 }
 
 func TestSwiftSandbox(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
-	installed := filepath.Join(os.Getenv("SWIFT_BIN_HOME"), "sample")
+	installed := filepath.Join(getVar(t, "SWIFT_BIN_HOME"), "sample")
 	writeBuildFixture(t, installed, []byte("installed earlier"), 0o755)
 	installed, err := filepath.EvalSymlinks(installed)
 	if err != nil {
@@ -440,6 +447,7 @@ CODEX_SANDBOX=seatbelt main`)
 }
 
 func TestSwiftMessages(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	before := pathSnapshot(t, dir)
 	checkInvalidMessages(t, dir, "v1.0.0", "-B")
@@ -467,6 +475,7 @@ func TestSwiftMessages(t *testing.T) {
 }
 
 func TestSwiftPlans(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	for _, file := range []string{"ac3-parse.md", "ac12-mac.md"} {
 		writeBuildFixture(t, filepath.Join(dir, "gavel", file), []byte("plan"), 0o644)
@@ -507,6 +516,7 @@ func TestSwiftPlans(t *testing.T) {
 }
 
 func TestSwiftPlanCheck(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-one.md"), []byte("plan"), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(planHead(1)+"- IE1: "+strings.Repeat("word ", 20)+"endx\n"), 0o644)
@@ -523,6 +533,7 @@ func TestSwiftPlanCheck(t *testing.T) {
 }
 
 func TestSwiftNoBuild(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-one.md"), []byte("plan"), 0o644)
 	out := swiftRun(t, dir, true, "prep", "-B", "v1.0.0", "update AC1")
@@ -532,8 +543,9 @@ func TestSwiftNoBuild(t *testing.T) {
 }
 
 func TestSwiftResolution(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
-	t.Setenv("DEPS", "1")
+	setVar(t, "DEPS", "1")
 	before := pathSnapshot(t, dir, ".git")
 	if out := swiftRun(t, dir, false, "prep", "v1.0.0", "update"); !strings.Contains(out, "Package.resolved is required") ||
 		before != pathSnapshot(t, dir, ".git") {
@@ -541,8 +553,8 @@ func TestSwiftResolution(t *testing.T) {
 	}
 	swiftRun(t, dir, true, "prep", "-n", "v1.0.0", "update")
 	// The manifest check passes, then the dump for the dependency scan fails.
-	t.Setenv("FAIL_PHASE", "dump-package")
-	t.Setenv("FAIL_SKIP", "1")
+	setVar(t, "FAIL_PHASE", "dump-package")
+	setVar(t, "FAIL_SKIP", "1")
 	for _, flag := range []string{"-B", "--no-build"} {
 		clearSwiftTrace(t)
 		out := swiftRun(t, dir, false, "prep", flag, "v1.0.0", "update")
@@ -551,17 +563,17 @@ func TestSwiftResolution(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
-	t.Setenv("FAIL_SKIP", "0")
+	setVar(t, "FAIL_SKIP", "0")
 	writeBuildFixture(t, filepath.Join(dir, "Package.resolved"), []byte("{}\n"), 0o644)
 	gitFixture(t, dir, "add", ".")
 	gitFixture(t, dir, "commit", "-qm", "pin")
 	before = pathSnapshot(t, dir, ".git")
-	t.Setenv("FAIL_PHASE", "resolve")
+	setVar(t, "FAIL_PHASE", "resolve")
 	out := swiftRun(t, dir, false, "prep", "v1.0.0", "update")
 	if !strings.Contains(out, "Package.resolved is stale") || strings.Contains(out, "it overwrites them") || before != pathSnapshot(t, dir, ".git") {
 		t.Fatal(out)
 	}
-	t.Setenv("FAIL_PHASE", "")
+	setVar(t, "FAIL_PHASE", "")
 	clearSwiftTrace(t)
 	out = swiftRun(t, dir, true, "prep", "v1.0.0", "update")
 	const pass = "format\nbuild\ntest\nrelease\nbin-path\nsample --version\n"
@@ -572,18 +584,19 @@ func TestSwiftResolution(t *testing.T) {
 }
 
 func TestSwiftRestore(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-two words.md"), []byte("local plan"), 0o644)
 	appendFixtureLine(t, filepath.Join(dir, "CHANGELOG.md"), "| 0.9.0 | local row |")
 	writeBuildFixture(t, filepath.Join(dir, "notes"), []byte("unrelated"), 0o644)
 	before := pathSnapshot(t, dir, ".git")
-	t.Setenv("FAIL_PHASE", "test")
+	setVar(t, "FAIL_PHASE", "test")
 	out := swiftRun(t, dir, false, "prep", "v1.0.0", "update AC1")
 	if strings.Contains(out, "it overwrites them") || before != pathSnapshot(t, dir, ".git") {
 		t.Fatal("a failure before the writes changed files or printed a restore command", out)
 	}
-	t.Setenv("FAIL_PHASE", "probe")
-	t.Setenv("FAIL_SKIP", "1")
+	setVar(t, "FAIL_PHASE", "probe")
+	setVar(t, "FAIL_SKIP", "1")
 	clearSwiftTrace(t)
 	out = swiftRun(t, dir, false, "prep", "v1.0.0", "update AC1")
 	_, hint, found := strings.Cut(out, "it overwrites them:\n")
@@ -598,6 +611,7 @@ func TestSwiftRestore(t *testing.T) {
 // TestSwiftInterruptedPrep interrupts prep during the build after its writes,
 // and after that build, with and without the builds.
 func TestSwiftInterruptedPrep(t *testing.T) {
+	t.Parallel()
 	for name, script := range map[string]string{
 		"install":  `_install_products() { kill -TERM "$BASHPID"; }; main prep v1.0.0 'update AC1'`,
 		"verify":   `_prep_plan_verify() { kill -TERM "$BASHPID"; }; main prep v1.0.0 'update AC1'`,
@@ -627,6 +641,7 @@ func TestSwiftInterruptedPrep(t *testing.T) {
 }
 
 func TestSwiftDetached(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	gitFixture(t, dir, "checkout", "--detach", "-q")
 	before := pathSnapshot(t, dir, ".git")
@@ -646,11 +661,12 @@ func TestSwiftDetached(t *testing.T) {
 }
 
 func TestSwiftRelease(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"lib", "bin"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := fakeSwift(t, kind)
 			if kind == "bin" {
-				t.Setenv("PRODUCTS", "sample second")
+				setVar(t, "PRODUCTS", "sample second")
 			}
 			remote := filepath.Join(t.TempDir(), "origin.git")
 			gitFixture(t, dir, "init", "--bare", "-q", remote)
@@ -722,6 +738,7 @@ func TestSwiftRelease(t *testing.T) {
 }
 
 func TestSwiftCorruptRelease(t *testing.T) {
+	t.Parallel()
 	testCorruptedRelease(t, func(t *testing.T, dir, version, message string) string {
 		remote := prepareUnbornReleaseFixture(t, dir, version, message)
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), swiftMaster(t), 0o755)
@@ -730,6 +747,7 @@ func TestSwiftCorruptRelease(t *testing.T) {
 }
 
 func TestSwiftChildren(t *testing.T) {
+	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	child := filepath.Join(filepath.Dir(dir), "child")
 	second := filepath.Join(filepath.Dir(dir), "second")
@@ -819,6 +837,7 @@ func TestSwiftChildren(t *testing.T) {
 }
 
 func TestSwiftDocs(t *testing.T) {
+	t.Parallel()
 	readme := string(mustRead(t, "../README.md"))
 	_, move, found := strings.Cut(readme, "\n## Moving from Govna\n")
 	move, _, _ = strings.Cut(move, "\n## ")
@@ -844,7 +863,8 @@ func TestSwiftDocs(t *testing.T) {
 
 // TestSwiftOfflineSmoke uses the installed Swift toolchain only on an explicit opt-in.
 func TestSwiftOfflineSmoke(t *testing.T) {
-	if os.Getenv("GAVEL_SWIFT_SMOKE") != "1" {
+	t.Parallel()
+	if getVar(t, "GAVEL_SWIFT_SMOKE") != "1" {
 		t.Skip("opt in with GAVEL_SWIFT_SMOKE=1 for the real Swift check")
 	}
 	for _, kind := range []string{"bin", "lib"} {
@@ -872,7 +892,7 @@ func TestSwiftOfflineSmoke(t *testing.T) {
 			}
 			for name, version := range map[string]string{"sample": "1.2.3", "second": "2.3.4", "alias": "2.3.4"} {
 				for _, arg := range []string{"-v", "--version", "version"} {
-					cmd := exec.Command(filepath.Join(os.Getenv("SWIFT_BIN_HOME"), name), arg)
+					cmd := command(t, filepath.Join(getVar(t, "SWIFT_BIN_HOME"), name), arg)
 					cmd.Dir = t.TempDir()
 					if got, err := cmd.CombinedOutput(); err != nil || string(got) != name+" v"+version+"\n" {
 						t.Fatalf("%s %s: %q, %v", name, arg, got, err)

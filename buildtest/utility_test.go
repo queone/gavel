@@ -14,12 +14,12 @@ func sourceMaster(t *testing.T, dir, tmpRoot, extraPath, script string) (string,
 	t.Helper()
 	cmd := exec.Command(bash5, "-c", "source ./build.sh; _color_init; "+script)
 	cmd.Dir = dir
-	cmd.Env = append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb")
+	cmd.Env = append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb")
 	if tmpRoot != "" {
 		cmd.Env = append(cmd.Env, "TMPDIR="+tmpRoot)
 	}
 	if extraPath != "" {
-		cmd.Env = append(cmd.Env, "PATH="+extraPath+":"+os.Getenv("PATH"))
+		cmd.Env = append(cmd.Env, "PATH="+extraPath+":"+getVar(t, "PATH"))
 	}
 	out, err := cmd.CombinedOutput()
 	return string(out), err

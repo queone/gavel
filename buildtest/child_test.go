@@ -62,9 +62,9 @@ func TestParentBuildRunsChildFirst(t *testing.T) {
 			}
 			cmd := exec.Command(bash5, "./build.sh")
 			cmd.Dir = parent
-			cmd.Env = append(environWithout(sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS"), "NO_COLOR=1", "TERM=dumb", "GAVEL_FORCE_TTY=0",
+			cmd.Env = append(environWithout(t, sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS"), "NO_COLOR=1", "TERM=dumb", "GAVEL_FORCE_TTY=0",
 				"FAKE_GOPATH="+gopath, "FAKE_TRACE="+trace, "TMPDIR="+tmpRoot+"/",
-				"PATH="+fakeBinDir(t, map[string]string{"go": fakeGoScript})+":"+os.Getenv("PATH"))
+				"PATH="+fakeBinDir(t, map[string]string{"go": fakeGoScript})+":"+getVar(t, "PATH"))
 			raw, err := cmd.CombinedOutput()
 			out := string(raw)
 			tidies := 0

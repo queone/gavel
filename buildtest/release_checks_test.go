@@ -14,11 +14,15 @@ func eachMaster(t *testing.T, check func(*testing.T, string, []byte)) {
 	for name, master := range map[string]func(*testing.T) []byte{
 		"go": masterScript, "rust": rustMaster, "swift": swiftMaster, "doc": docMaster,
 	} {
-		t.Run(name, func(t *testing.T) { check(t, name, master(t)) })
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			check(t, name, master(t))
+		})
 	}
 }
 
 func TestSharedMasterSections(t *testing.T) {
+	t.Parallel()
 	base := rustMaster(t)
 	if !bytes.Equal(masterScript(t), mustRead(t, "../build.sh")) {
 		t.Fatal("root script differs from Go master")
@@ -57,9 +61,9 @@ func approvalFixture(t *testing.T, stack string, master []byte, state string) (s
 	remote := prepareUnbornReleaseFixture(t, dir, "1.2.3", "update")
 	writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0o755)
 	if stack == "go" {
-		t.Setenv("PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+os.Getenv("PATH"))
-		t.Setenv("FAKE_GOPATH", t.TempDir())
-		t.Setenv("FAKE_VERSION", "1.2.3")
+		setVar(t, "PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+getVar(t, "PATH"))
+		setVar(t, "FAKE_GOPATH", t.TempDir())
+		setVar(t, "FAKE_VERSION", "1.2.3")
 	}
 	if stack == "rust" {
 		writeBuildFixture(t, filepath.Join(dir, "Cargo.toml"), []byte(strings.Replace(crateManifest, "0.1.0", "1.2.3", 1)), 0o644)
@@ -129,15 +133,16 @@ exit "${rc:-0}"
 `
 
 func TestReleaseApproval(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		refuse := func(t *testing.T, state, action, phase, read, reason string, auto bool) {
 			t.Helper()
 			dir, remote := approvalFixture(t, stack, master, state)
 			saved := filepath.Join(t.TempDir(), "state")
-			t.Setenv("saved", saved)
-			t.Setenv("action", action)
-			t.Setenv("fail_phase", phase)
-			t.Setenv("fail_read", read)
+			setVar(t, "saved", saved)
+			setVar(t, "action", action)
+			setVar(t, "fail_phase", phase)
+			setVar(t, "fail_read", read)
 			args := []string{"-c", approvalHook, "fixture", "v1.2.3", "update", "--tree=" + preparedTree(t, dir)}
 			if auto {
 				args = append(args, "--yes")
@@ -163,6 +168,7 @@ func TestReleaseApproval(t *testing.T) {
 			{"retry", "retry", "branch", "not the release branch"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				refuse(t, tc.state, tc.action, "", "", tc.reason, tc.name == "automatic")
 			})
 		}
@@ -173,15 +179,18 @@ func TestReleaseApproval(t *testing.T) {
 						continue
 					}
 					t.Run(state+"/"+phase+"/"+read, func(t *testing.T) {
+						t.Parallel()
 						refuse(t, state, "", phase, read, "release: cannot read", false)
 					})
 				}
 			}
 		}
 		t.Run("retry status", func(t *testing.T) {
+			t.Parallel()
 			refuse(t, "retry", "", "after", "status", "release: cannot read", false)
 		})
 		t.Run("candidate uses checked commit", func(t *testing.T) {
+			t.Parallel()
 			dir, _ := approvalFixture(t, stack, master, "existing")
 			trace := filepath.Join(t.TempDir(), "trace")
 			head := revParse(t, dir, "HEAD")
@@ -202,6 +211,7 @@ main "$@"`, "_", trace, "v1.2.3", "update", "--tree="+preparedTree(t, dir), "--y
 			}
 		})
 		t.Run("commit status", func(t *testing.T) {
+			t.Parallel()
 			dir, remote := approvalFixture(t, stack, master, "existing")
 			out, err := run(t, dir, "", "-c", `source ./build.sh
 git() {
@@ -216,6 +226,7 @@ main "$@"`, "_", "v1.2.3", "update", "--tree="+preparedTree(t, dir), "--yes")
 		})
 		for _, state := range []string{"existing", "unborn", "retry"} {
 			t.Run("success/"+state, func(t *testing.T) {
+				t.Parallel()
 				dir, remote := approvalFixture(t, stack, master, state)
 				branch, prior := "main", ""
 				if state == "existing" {
@@ -288,9 +299,9 @@ func checkTagAccess(t *testing.T, dir, version, refusal, blocked string, flags .
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
 		trace := filepath.Join(t.TempDir(), "go-trace")
 		writeBuildFixture(t, trace, nil, 0o600)
-		t.Setenv("FAKE_TRACE", trace)
-		t.Setenv("TRACE", trace)
-		t.Setenv("PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+os.Getenv("PATH"))
+		setVar(t, "FAKE_TRACE", trace)
+		setVar(t, "TRACE", trace)
+		setVar(t, "PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+getVar(t, "PATH"))
 	}
 	snapshot := func() string {
 		state := pathSnapshot(t, dir)
@@ -313,7 +324,7 @@ func checkTagAccess(t *testing.T, dir, version, refusal, blocked string, flags .
 		args = append(args, version, "update")
 		before := snapshot()
 		trace := func() string {
-			if path := os.Getenv("TRACE"); path != "" {
+			if path := getVar(t, "TRACE"); path != "" {
 				return string(mustRead(t, path))
 			}
 			return ""
@@ -356,7 +367,7 @@ func checkTagAccess(t *testing.T, dir, version, refusal, blocked string, flags .
 			if strings.Contains(refusal, "nothing to release") && !strings.Contains("\n"+out, "\n"+refusal+"\n") {
 				t.Fatal("wrong clean-tag diagnostic", out)
 			}
-			if refusal == "cannot read tag" && blocked == "" && os.Getenv("FAULT_OP") == "" &&
+			if refusal == "cannot read tag" && blocked == "" && getVar(t, "FAULT_OP") == "" &&
 				(!strings.Contains(out, "refs/tags/nested/other") || !strings.Contains(out, "check the reference")) {
 				t.Fatal("missing broken reference or remedy", out)
 			}
@@ -417,9 +428,11 @@ func cleanTagMessage(tag string) string {
 }
 
 func TestCleanTagPrep(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, kind := range []string{"lightweight", "annotated", "packed", "multiple", "ignored", "linked", "trace", "global", "older", "non-release"} {
 			t.Run(kind, func(t *testing.T) {
+				t.Parallel()
 				dir := prepProject(t, stack)
 				tag := "v1.0.1"
 				if kind == "non-release" {
@@ -449,20 +462,21 @@ func TestCleanTagPrep(t *testing.T) {
 					gitFixture(t, dir, "worktree", "add", "-q", work, "main")
 					dir = work
 				case "trace":
-					t.Setenv("GIT_TRACE", "1")
+					setVar(t, "GIT_TRACE", "1")
 				case "global":
 					cfg := filepath.Join(t.TempDir(), "global")
 					writeBuildFixture(t, cfg, []byte("[trace2]\n normalTarget = 1\n perfTarget = 1\n eventTarget = 1\n"), 0o600)
-					t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+					setVar(t, "GIT_CONFIG_GLOBAL", cfg)
 				case "older":
-					t.Setenv("FAULT_OP", "format")
-					t.Setenv("FAULT_MODE", "older")
+					setVar(t, "FAULT_OP", "format")
+					setVar(t, "FAULT_MODE", "older")
 				}
 				checkTagPrep(t, dir, cleanTagVersion, cleanTagMessage(tag))
 			})
 		}
 		for _, kind := range []string{"new", "orphan", "first", "later", "empty", "other", "staged", "unstaged", "untracked", "trace", "unicode"} {
 			t.Run("allow/"+kind, func(t *testing.T) {
+				t.Parallel()
 				dir := prepProject(t, stack)
 				path := filepath.Join(dir, "notes.txt")
 				if kind != "new" && kind != "first" && kind != "trace" {
@@ -501,7 +515,7 @@ func TestCleanTagPrep(t *testing.T) {
 					gitFixture(t, dir, "config", "status.showUntrackedFiles", "no")
 					writeBuildFixture(t, path, []byte("pending"), 0o644)
 				case "trace":
-					t.Setenv("GIT_TRACE", "1")
+					setVar(t, "GIT_TRACE", "1")
 				}
 				if kind == "staged" || kind == "unstaged" || kind == "untracked" {
 					before := mustRead(t, path)
@@ -516,6 +530,7 @@ func TestCleanTagPrep(t *testing.T) {
 			})
 		}
 		t.Run("duplicate", func(t *testing.T) {
+			t.Parallel()
 			dir := prepProject(t, stack)
 			gitFixture(t, dir, "tag", cleanTagVersion)
 			for range 2 {
@@ -527,9 +542,11 @@ func TestCleanTagPrep(t *testing.T) {
 }
 
 func TestNonCommitTags(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, target := range []string{"HEAD^{tree}", "HEAD:plan.md"} {
 			t.Run(target, func(t *testing.T) {
+				t.Parallel()
 				dir := prepProject(t, stack)
 				gitFixture(t, dir, "tag", "light", target)
 				gitFixture(t, dir, "tag", "-a", "annotation", "-m", "object", target)
@@ -543,17 +560,19 @@ func TestNonCommitTags(t *testing.T) {
 }
 
 func TestCleanTagReadErrors(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		t.Run("capture", func(t *testing.T) {
+			t.Parallel()
 			dir := prepProject(t, stack)
 			gitFixture(t, dir, "tag", "earlier")
 			gitFixture(t, dir, "commit", "--allow-empty", "-qm", "later")
 			gitFixture(t, dir, "tag", "release")
 			gitFixture(t, dir, "pack-refs", "--all")
-			t.Setenv("FAULT_OP", "capture")
-			t.Setenv("FAULT_MODE", "failure")
+			setVar(t, "FAULT_OP", "capture")
+			setVar(t, "FAULT_MODE", "failure")
 			checkTagPrep(t, dir, cleanTagVersion, "cannot read tag listing")
-			t.Setenv("FAULT_MODE", "short")
+			setVar(t, "FAULT_MODE", "short")
 			checkTagPrep(t, dir, cleanTagVersion, "cannot read tag listing")
 		})
 		for _, tc := range []struct{ op, want string }{
@@ -564,8 +583,9 @@ func TestCleanTagReadErrors(t *testing.T) {
 			{"status", "cannot read working tree status"},
 		} {
 			t.Run(tc.op, func(t *testing.T) {
+				t.Parallel()
 				dir := prepProject(t, stack)
-				t.Setenv("FAULT_OP", tc.op)
+				setVar(t, "FAULT_OP", tc.op)
 				for _, tagged := range []bool{false, true} {
 					if tagged {
 						gitFixture(t, dir, "tag", "-a", "v1.0.1", "-m", "release")
@@ -580,10 +600,10 @@ func TestCleanTagReadErrors(t *testing.T) {
 							continue
 						}
 						t.Run(strconv.FormatBool(tagged)+"/"+fault, func(t *testing.T) {
-							t.Setenv("FAULT_MODE", fault)
+							setVar(t, "FAULT_MODE", fault)
 							if fault == "trace" {
-								t.Setenv("FAULT_MODE", "warning")
-								t.Setenv("GIT_TRACE", "1")
+								setVar(t, "FAULT_MODE", "warning")
+								setVar(t, "GIT_TRACE", "1")
 							}
 							checkTagPrep(t, dir, cleanTagVersion, tc.want)
 						})
@@ -595,6 +615,7 @@ func TestCleanTagReadErrors(t *testing.T) {
 }
 
 func TestCleanTagStorage(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, kind := range []string{"directory", "nested", "file", "missing object", "annotation", "broken"} {
 			t.Run(kind, func(t *testing.T) {
@@ -631,8 +652,8 @@ func TestCleanTagStorage(t *testing.T) {
 				dir := prepProject(t, stack)
 				older := strings.TrimSpace(string(gitFixtureOutput(t, dir, "rev-parse", "--show-ref-format"))) == "--show-ref-format"
 				if older {
-					t.Setenv("FAULT_OP", "format")
-					t.Setenv("FAULT_MODE", "reftable")
+					setVar(t, "FAULT_OP", "format")
+					setVar(t, "FAULT_MODE", "reftable")
 					if state == "unborn" {
 						gitFixture(t, dir, "checkout", "--orphan", "first", "-q")
 						gitFixture(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/first")
@@ -649,8 +670,8 @@ func TestCleanTagStorage(t *testing.T) {
 				}
 				if !older && state == "untagged" {
 					t.Run("warning", func(t *testing.T) {
-						t.Setenv("FAULT_OP", "fsck")
-						t.Setenv("FAULT_MODE", "warning")
+						setVar(t, "FAULT_OP", "fsck")
+						setVar(t, "FAULT_MODE", "warning")
 						checkTagPrep(t, dir, cleanTagVersion, "cannot read tag references")
 					})
 					gitFixture(t, dir, "symbolic-ref", "refs/tags/nested/other", "refs/heads/missing")
@@ -664,11 +685,11 @@ func TestCleanTagStorage(t *testing.T) {
 				want := ""
 				switch state {
 				case "unborn":
-					t.Setenv("TEST_FSCK_NOTICE", unborn+"\n"+noRefs)
+					setVar(t, "TEST_FSCK_NOTICE", unborn+"\n"+noRefs)
 				case "untagged":
 					for _, notice := range []string{unborn, noRefs} {
 						t.Run(notice, func(t *testing.T) {
-							t.Setenv("TEST_FSCK_NOTICE", notice)
+							setVar(t, "TEST_FSCK_NOTICE", notice)
 							checkTagPrep(t, dir, cleanTagVersion, "cannot read tag references")
 						})
 					}
@@ -676,13 +697,13 @@ func TestCleanTagStorage(t *testing.T) {
 					other := filepath.Join(t.TempDir(), "other")
 					gitFixture(t, dir, "worktree", "add", "-q", "--detach", other, "HEAD")
 					gitFixture(t, other, "checkout", "--orphan", "new", "-q")
-					t.Setenv("TEST_FSCK_NOTICE", "notice: worktrees/other/HEAD points to an unborn branch (new)")
+					setVar(t, "TEST_FSCK_NOTICE", "notice: worktrees/other/HEAD points to an unborn branch (new)")
 				case "main-unborn":
 					linked := filepath.Join(t.TempDir(), "linked")
 					gitFixture(t, dir, "checkout", "--orphan", "new", "-q")
 					gitFixture(t, dir, "worktree", "add", "-q", linked, "main")
 					dir = linked
-					t.Setenv("TEST_FSCK_NOTICE", "notice: main-worktree/HEAD points to an unborn branch (new)")
+					setVar(t, "TEST_FSCK_NOTICE", "notice: main-worktree/HEAD points to an unborn branch (new)")
 				case "tagged":
 					gitFixture(t, dir, "tag", "release")
 					want = cleanTagMessage("release")
@@ -694,6 +715,7 @@ func TestCleanTagStorage(t *testing.T) {
 }
 
 func TestCleanTagExceptions(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, kind := range []string{"plain", "tagged", "dirty", "failed"} {
 			t.Run("detached/"+kind, func(t *testing.T) {
@@ -711,8 +733,8 @@ func TestCleanTagExceptions(t *testing.T) {
 					case "tagged":
 						want = cleanTagMessage("v1.0.1")
 					case "failed":
-						t.Setenv("FAULT_OP", "list")
-						t.Setenv("FAULT_MODE", "partial")
+						setVar(t, "FAULT_OP", "list")
+						setVar(t, "FAULT_MODE", "partial")
 						want = "cannot read tags"
 					default:
 						want = ""
@@ -743,8 +765,8 @@ func TestCleanTagExceptions(t *testing.T) {
 		}
 		gitFixture(t, dir, "tag", "v1.0.1")
 		checkTagPrep(t, dir, cleanTagVersion, cleanTagMessage("v1.0.1"), flags...)
-		t.Setenv("FAULT_OP", "status")
-		t.Setenv("FAULT_MODE", "partial")
+		setVar(t, "FAULT_OP", "status")
+		setVar(t, "FAULT_MODE", "partial")
 		checkTagPrep(t, dir, cleanTagVersion, "cannot read working tree status", flags...)
 	})
 }
@@ -752,6 +774,7 @@ func TestCleanTagExceptions(t *testing.T) {
 // TestReleaseMessageBytes follows the command printed by prep through the
 // actual commit, tag and push. Only the toolchains and remotes are local fakes.
 func TestReleaseMessageBytes(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, tc := range []struct{ name, message string }{
 			{"spaces", "Publish Sam's guide to $HOME  "},
@@ -781,9 +804,9 @@ func TestReleaseMessageBytes(t *testing.T) {
 					t.Fatalf("prep changed the message: %q\n%s", cmd, out)
 				}
 				if stack == "go" {
-					t.Setenv("PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+os.Getenv("PATH"))
-					t.Setenv("FAKE_GOPATH", t.TempDir())
-					t.Setenv("FAKE_VERSION", tag[1:])
+					setVar(t, "PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+getVar(t, "PATH"))
+					setVar(t, "FAKE_GOPATH", t.TempDir())
+					setVar(t, "FAKE_VERSION", tag[1:])
 				}
 				base := revParse(t, dir, "HEAD")
 				cmd = append(cmd, "--yes")
@@ -862,6 +885,7 @@ main "$@"`
 }
 
 func TestHeadDetection(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		for _, fault := range []string{"empty", "empty-and-error", "empty-and-quiet-error"} {
 			t.Run(fault, func(t *testing.T) {
@@ -947,7 +971,7 @@ _checked_head prep branch_name tip && [[ -z $tip ]]`, "_", tc.lookup, tc.state)
 		}
 		t.Run("trace", func(t *testing.T) {
 			dir := prepProject(t, stack)
-			t.Setenv("GIT_TRACE", "1")
+			setVar(t, "GIT_TRACE", "1")
 			docRun(t, dir, true, "prep", "-n", "v1.2.3", "update")
 		})
 		t.Run("first prep", func(t *testing.T) {
@@ -973,6 +997,7 @@ _checked_head prep branch_name tip && [[ -z $tip ]]`, "_", tc.lookup, tc.state)
 }
 
 func TestPrepSnapshot(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		t.Run("branch read", func(t *testing.T) {
 			dir := prepProject(t, stack)
@@ -1026,6 +1051,7 @@ main prep v1.2.3 update`, "_", trace)
 }
 
 func TestPrepLinkedChangelog(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, kind := range []string{"tracked", "external", "dangling"} {
 			t.Run(kind, func(t *testing.T) {
@@ -1047,12 +1073,12 @@ func TestPrepLinkedChangelog(t *testing.T) {
 				gitFixture(t, dir, "add", "-A")
 				gitFixture(t, dir, "commit", "-qm", "link")
 				trace := filepath.Join(t.TempDir(), "trace")
-				t.Setenv("CHECK_TRACE", trace)
+				setVar(t, "CHECK_TRACE", trace)
 				tools := map[string]string{}
 				for _, name := range []string{"mktemp", "go", "cargo", "swift"} {
 					tools[name] = "#!/bin/sh\necho \"$0\" >>\"$CHECK_TRACE\"\nexit 91\n"
 				}
-				t.Setenv("PATH", fakeBinDir(t, tools)+":"+os.Getenv("PATH"))
+				setVar(t, "PATH", fakeBinDir(t, tools)+":"+getVar(t, "PATH"))
 				before := pathSnapshot(t, dir)
 				outside := pathSnapshot(t, filepath.Dir(target))
 				flags := []string{"", "-n", "--dry-run"}
@@ -1095,6 +1121,7 @@ main prep v1.2.3 update`, "_", target)
 }
 
 func TestPrepExactPaths(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, change := range []string{"lock", "rename", "extra"} {
 			t.Run("actual-prep-"+change, func(t *testing.T) {

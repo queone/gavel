@@ -66,6 +66,7 @@ func docOrigin(t *testing.T, dir string) string {
 // TestDocCheck covers build.sh with no arguments: both Markdown checks, no
 // write, and a usage error for any other argument.
 func TestDocCheck(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	before := pathSnapshot(t, dir)
 	out := docRun(t, dir, true)
@@ -109,6 +110,7 @@ func TestDocCheck(t *testing.T) {
 // TestDocChildSentence quotes the child pointer sentence below the heading of
 // AGENTS.md. The repository is no child, so plan.md may still hold an idea.
 func TestDocChildSentence(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	const pointer = "This repository is a gavel child repository.\n"
 	path := filepath.Join(dir, "AGENTS.md")
@@ -126,6 +128,7 @@ func TestDocChildSentence(t *testing.T) {
 
 // TestDocPrep prepares one release in each version form.
 func TestDocPrep(t *testing.T) {
+	t.Parallel()
 	const msg = "Add the guide (AC3)"
 	for version, class := range map[string]string{"v1.2.3": "first release", "v26.12.14a": "dated release"} {
 		t.Run(version, func(t *testing.T) {
@@ -165,6 +168,7 @@ func TestDocPrep(t *testing.T) {
 
 // TestDocPlans covers the word-bounded AC parse and the untouched plan.md.
 func TestDocPlans(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	for _, file := range []string{"ac3-a.md", "ac12-b.md"} {
 		writeBuildFixture(t, filepath.Join(dir, "gavel", file), []byte("plan"), 0o644)
@@ -187,6 +191,7 @@ func TestDocPlans(t *testing.T) {
 
 // TestDocVersions gives prep and release one version check for both forms.
 func TestDocVersions(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	writeBuildFixture(t, filepath.Join(dir, "notes.md"), []byte("pending\n"), 0o644)
 	before := pathSnapshot(t, dir)
@@ -215,6 +220,7 @@ func TestDocVersions(t *testing.T) {
 
 // TestDocMessages checks message rules and argument errors in prep and release.
 func TestDocMessages(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	writeBuildFixture(t, filepath.Join(dir, "notes.md"), []byte("pending\n"), 0o644)
 	before := pathSnapshot(t, dir)
@@ -232,6 +238,7 @@ func TestDocMessages(t *testing.T) {
 
 // TestDocPlanCheck runs the plan.md check before any write, in a dry run too.
 func TestDocPlanCheck(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	gitFixture(t, dir, "tag", "-a", "v0.9.0", "-m", "earlier release")
 	// Make git status refresh a clean file's index entry unless optional locks are off.
@@ -260,6 +267,7 @@ func TestDocPlanCheck(t *testing.T) {
 
 // TestDocRefusals lists what stops prep before any write.
 func TestDocRefusals(t *testing.T) {
+	t.Parallel()
 	refuse := func(t *testing.T, dir, want string, args ...string) {
 		t.Helper()
 		before := pathSnapshot(t, dir)
@@ -307,11 +315,12 @@ func docFailingRemove(t *testing.T) {
 		t.Skip("needs /bin/rm")
 	}
 	shim := "#!/bin/sh\ncase \"$*\" in *gavel/ac*) exit 1 ;; esac\nexec /bin/rm \"$@\"\n"
-	t.Setenv("PATH", fakeBinDir(t, map[string]string{"rm": shim})+":"+os.Getenv("PATH"))
+	setVar(t, "PATH", fakeBinDir(t, map[string]string{"rm": shim})+":"+getVar(t, "PATH"))
 }
 
 // TestDocRestore fails prep at the AC deletion, after the CHANGELOG write.
 func TestDocRestore(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-two words.md"), []byte("local plan"), 0o644)
 	appendFixtureLine(t, filepath.Join(dir, "CHANGELOG.md"), "| 0.9.0 | local row |")
@@ -333,6 +342,7 @@ func TestDocRestore(t *testing.T) {
 }
 
 func TestDocReportFailure(t *testing.T) {
+	t.Parallel()
 	dir := docFixture(t)
 	before := pathSnapshot(t, dir, ".git")
 	out, err := run(t, dir, "", "-c", "source ./build.sh\n_prep_emit_package_report() { return 1; }\nmain prep v1.0.0 update")
@@ -347,6 +357,7 @@ func TestDocReportFailure(t *testing.T) {
 
 // TestDocInterruptedPrep interrupts prep after its first write, at each later step.
 func TestDocInterruptedPrep(t *testing.T) {
+	t.Parallel()
 	for name, step := range map[string]string{"delete": "_prep_delete_ac_files", "verify": "_prep_plan_verify", "report": "_prep_emit_package_report"} {
 		t.Run(name, func(t *testing.T) {
 			dir := docFixture(t)
@@ -367,6 +378,7 @@ func TestDocInterruptedPrep(t *testing.T) {
 
 // TestDocRelease releases one prepared tree in each version form.
 func TestDocRelease(t *testing.T) {
+	t.Parallel()
 	for _, version := range []string{"v1.2.3", "v26.12.14a"} {
 		t.Run(version, func(t *testing.T) {
 			dir := docFixture(t)
@@ -429,6 +441,7 @@ func TestDocRelease(t *testing.T) {
 }
 
 func TestDocCorruptRelease(t *testing.T) {
+	t.Parallel()
 	testCorruptedRelease(t, func(t *testing.T, dir, version, message string) string {
 		remote := prepareUnbornReleaseFixture(t, dir, version, message)
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), docMaster(t), 0o755)
@@ -439,6 +452,7 @@ func TestDocCorruptRelease(t *testing.T) {
 // TestDocShared compares each shared part of the DOC master with the Rust
 // master's, between the same marker lines, and checks the DOC names.
 func TestDocShared(t *testing.T) {
+	t.Parallel()
 	part := func(master []byte, begin, end string) string {
 		t.Helper()
 		_, rest, found := strings.Cut(string(master), "\n"+begin)
@@ -476,6 +490,7 @@ func TestDocShared(t *testing.T) {
 }
 
 func TestDocDocs(t *testing.T) {
+	t.Parallel()
 	readme := string(mustRead(t, "../README.md"))
 	_, move, found := strings.Cut(readme, "\n## Moving from Govna\n")
 	move, _, _ = strings.Cut(move, "\n## ")

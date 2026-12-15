@@ -37,7 +37,7 @@ func toolchainFreePath(t *testing.T, toolchain []string) string {
 		return false
 	}
 	seen := map[string]bool{}
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+	for _, dir := range filepath.SplitList(getVar(t, "PATH")) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -84,7 +84,7 @@ func runNoPackageBuild(t *testing.T, dir, path string, args ...string) (string, 
 	}
 	cmd := exec.Command(bash5, append([]string{"./build.sh"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(environWithout("PATH", sandboxMarker), "NO_COLOR=1", "TERM=dumb", "LC_ALL=C", "TMPDIR="+tmpRoot, "PATH="+path)
+	cmd.Env = append(environWithout(t, "PATH", sandboxMarker), "NO_COLOR=1", "TERM=dumb", "LC_ALL=C", "TMPDIR="+tmpRoot, "PATH="+path)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

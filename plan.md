@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 20
+Highest IE number used: 23
 
 ### Deferred
 
@@ -35,6 +35,28 @@ Highest IE number used: 20
   no escape codes without a terminal; and a README Usage block that
   matches the help. The guides ask the same of all three stacks.
   Bring Rust and Swift to parity unless a technical limit prevents it.
+
+- IE21: Keep the Go cache warm when a build runs in a Codex sandbox.
+  There, build.sh moves GOCACHE and the staticcheck cache to a new
+  temporary folder when the normal cache is not writable, so every
+  build compiles from scratch. Find the Codex sandbox setting that
+  lets the build write the normal caches, and document it for
+  adopters. Keep the build.sh fallback.
+
+- IE22: Run child builds in parallel. A parent's build runs each
+  child's build.sh one at a time, so a parent with many children
+  waits for their sum. Decide how to run them in parallel while
+  keeping each child's output readable and each failure named, and
+  whether prep and release keep their order. Settle this before the
+  first repository with children adopts gavel.
+
+- IE23: Cut process starts in the build tests, to bring the full
+  build under 1 minute. With the build tests in parallel it takes
+  about 65 s and is CPU-bound: buildtest spends about 4.5 of its 7
+  CPU-minutes starting Bash and Git, and internal/gavel slows from
+  20 s to 32 s beside it.
+  Find where tests can share fixtures or start fewer processes,
+  without losing any check.
 
 - IE7: Decide how the four `build.sh` masters can share one source. Compare generating self-contained
   scripts with moving work into the `gavel` binary. Compare build and prep times, maintenance effort,

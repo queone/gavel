@@ -115,7 +115,7 @@ rel_run v1.0.0 'AC29 release'
 exit 99
 `)
 	cmd.Dir = dir
-	cmd.Env = append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb", "TMPDIR="+tmpRoot, "INSTALL_STAGING="+staging)
+	cmd.Env = append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb", "TMPDIR="+tmpRoot, "INSTALL_STAGING="+staging)
 	out, _ := cmd.CombinedOutput()
 	if exit := cmd.ProcessState.ExitCode(); exit != 143 {
 		t.Fatalf("release signal exit=%d want=143 output=%s", exit, out)

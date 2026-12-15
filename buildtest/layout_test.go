@@ -41,6 +41,7 @@ func newestTag(tags []string) string {
 }
 
 func TestNewestTag(t *testing.T) {
+	t.Parallel()
 	if got := newestTag([]string{"v0.2.0", "v0.10.0", "v0.9.0"}); got != "v0.10.0" {
 		t.Fatal(got)
 	}
@@ -75,6 +76,7 @@ func installGuides(t *testing.T, dir, stack string) {
 }
 
 func TestGovnaMove(t *testing.T) {
+	t.Parallel()
 	for _, stack := range []string{"go", "rust", "swift"} {
 		t.Run(stack, func(t *testing.T) {
 			var dir string
@@ -148,6 +150,7 @@ func TestGovnaMove(t *testing.T) {
 }
 
 func TestFormerChild(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	parent := filepath.Join(root, "parent")
 	dir := filepath.Join(root, "child")
@@ -188,6 +191,7 @@ func TestFormerChild(t *testing.T) {
 }
 
 func TestScriptNames(t *testing.T) {
+	t.Parallel()
 	for _, master := range [][]byte{masterScript(t), rustMaster(t), swiftMaster(t)} {
 		dir := t.TempDir()
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0755)
@@ -195,7 +199,7 @@ func TestScriptNames(t *testing.T) {
 		for _, key := range []string{"GOVNA_FORCE_TTY", "GAVEL_FORCE_TTY"} {
 			cmd := exec.Command(bash5, "./build.sh", "--markdown")
 			cmd.Dir = dir
-			cmd.Env = append(environWithout("NO_COLOR", "TERM", "GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"), "TERM=xterm-256color", key+"=1")
+			cmd.Env = append(environWithout(t, "NO_COLOR", "TERM", "GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"), "TERM=xterm-256color", key+"=1")
 			out, err := cmd.CombinedOutput()
 			if err != nil || bytes.Contains(out, []byte("\033[")) != (key == "GAVEL_FORCE_TTY") {
 				t.Fatalf("%s %v %q", key, err, out)
@@ -203,9 +207,9 @@ func TestScriptNames(t *testing.T) {
 		}
 	}
 	dir := fakeRust(t, "lib")
-	t.Setenv("GOVNA_PREP_CARGO_TARGET_DIR", "invalid")
+	setVar(t, "GOVNA_PREP_CARGO_TARGET_DIR", "invalid")
 	rustRun(t, dir, true)
-	t.Setenv("GAVEL_PREP_CARGO_TARGET_DIR", "invalid")
+	setVar(t, "GAVEL_PREP_CARGO_TARGET_DIR", "invalid")
 	if out := rustRun(t, dir, false); !strings.Contains(out, "shared Cargo target must be an absolute path") {
 		t.Fatal(out)
 	}

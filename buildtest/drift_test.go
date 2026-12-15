@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,7 +14,7 @@ import (
 
 func gavelCommand(t *testing.T, dir, bin string, want int, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(bin, args...)
+	cmd := command(t, bin, args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want {
@@ -25,6 +24,7 @@ func gavelCommand(t *testing.T, dir, bin string, want int, args ...string) strin
 }
 
 func TestGavelInstall(t *testing.T) {
+	t.Parallel()
 	const module = "github.com/queone/gavel"
 	dir := t.TempDir()
 	version := shippingVersion(t)
@@ -78,16 +78,16 @@ func TestGavelInstall(t *testing.T) {
 	}
 	writeBuildFixture(t, base+".zip", buf.Bytes(), 0644)
 	bin := t.TempDir()
-	t.Setenv("GOFLAGS", "-modcacherw")
-	t.Setenv("GOBIN", bin)
-	t.Setenv("GOMODCACHE", t.TempDir())
-	t.Setenv("GOPROXY", "file://"+proxy)
-	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOWORK", "off")
-	t.Setenv("GOTOOLCHAIN", "local")
+	setVar(t, "GOFLAGS", "-modcacherw")
+	setVar(t, "GOBIN", bin)
+	setVar(t, "GOMODCACHE", t.TempDir())
+	setVar(t, "GOPROXY", "file://"+proxy)
+	setVar(t, "GOSUMDB", "off")
+	setVar(t, "GOWORK", "off")
+	setVar(t, "GOTOOLCHAIN", "local")
 	dst := t.TempDir()
 	gavelCommand(t, dst, "go", 0, "install", module+"/cmd/gavel@"+version)
-	t.Setenv("GOPROXY", "off")
+	setVar(t, "GOPROXY", "off")
 	exe := filepath.Join(bin, "gavel")
 	for _, flag := range []string{"-v", "--version", "version"} {
 		if got := gavelCommand(t, dst, exe, 0, flag); got != "gavel "+version+"\n" {
@@ -146,6 +146,7 @@ func TestGavelInstall(t *testing.T) {
 }
 
 func TestDriftScriptRetired(t *testing.T) {
+	t.Parallel()
 	legacy := "drift" + ".sh"
 	if _, err := os.Stat("../" + legacy); !os.IsNotExist(err) {
 		t.Fatal(legacy)
@@ -158,6 +159,7 @@ func TestDriftScriptRetired(t *testing.T) {
 }
 
 func TestUpdateRules(t *testing.T) {
+	t.Parallel()
 	text := func(path string) string { return strings.Join(strings.Fields(string(mustRead(t, "../"+path))), " ") }
 	agreement := text("AGENTS.md")
 	const rule = "- After a canon release, run `gavel drift --all`. For each drifted adopter, write an AC in that adopter that runs `gavel update`, and take it through its own stops and release. - Never name an adopter in a tracked file."

@@ -146,9 +146,9 @@ exit "$rc"
 `)
 		cmd.Dir = dir
 		// Release ignores the Codex sandbox marker, so it installs into the bin folder.
-		cmd.Env = append(append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb", sandboxMarker+"=seatbelt",
+		cmd.Env = append(append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb", sandboxMarker+"=seatbelt",
 			"FAKE_TRACE="+trace, "FAKE_GOPATH="+gopath, "FAKE_VERSION=1.2.3", "TMPDIR="+tmpRoot,
-			"PATH="+fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+os.Getenv("PATH")), extra...)
+			"PATH="+fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+getVar(t, "PATH")), extra...)
 		out, err := cmd.CombinedOutput()
 		assertEmptyDir(t, tmpRoot)
 		return string(out), filepath.Join(gopath, "bin"), string(mustRead(t, trace)), err
@@ -348,7 +348,7 @@ func TestGoLibraryReleasesFromItsTagAlone(t *testing.T) {
 		}
 		cmd := exec.Command(bash5, append([]string{"./build.sh"}, args...)...)
 		cmd.Dir = dir
-		cmd.Env = append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb", "FAKE_TRACE="+trace, "PATH="+bin+":"+os.Getenv("PATH"))
+		cmd.Env = append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb", "FAKE_TRACE="+trace, "PATH="+bin+":"+getVar(t, "PATH"))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %v:\n%s", args, err, out)

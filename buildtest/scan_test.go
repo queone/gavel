@@ -73,16 +73,17 @@ func stubMarkdownList(t *testing.T, target, mode string, tools map[string]string
 		t.Fatal(err)
 	}
 	trace := filepath.Join(t.TempDir(), "calls")
-	t.Setenv("LIST_TRACE", trace)
-	t.Setenv("LIST_MODE", mode)
-	t.Setenv("LIST_TARGET", target)
-	t.Setenv("REAL_GIT", gitPath)
+	setVar(t, "LIST_TRACE", trace)
+	setVar(t, "LIST_MODE", mode)
+	setVar(t, "LIST_TARGET", target)
+	setVar(t, "REAL_GIT", gitPath)
 	tools["git"] = markdownListGit
-	t.Setenv("PATH", fakeBinDir(t, tools)+":"+os.Getenv("PATH"))
+	setVar(t, "PATH", fakeBinDir(t, tools)+":"+getVar(t, "PATH"))
 	return trace
 }
 
 func TestMarkdownListing(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		check := []string{"--markdown"}
 		if stack == "doc" {
@@ -99,6 +100,7 @@ func TestMarkdownListing(t *testing.T) {
 		for _, mode := range []string{"failed", "partial", "warn", "empty"} {
 			for name, args := range cases {
 				t.Run(mode+"/"+name, func(t *testing.T) {
+					t.Parallel()
 					dir := prepProject(t, stack)
 					writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte("# Clean\n"), 0o644)
 					writeBuildFixture(t, filepath.Join(dir, "gavel/ac3-guide.md"), []byte("plan\n"), 0o644)
@@ -107,8 +109,8 @@ func TestMarkdownListing(t *testing.T) {
 					}
 					tools := map[string]string{}
 					if stack == "go" {
-						t.Setenv("FAKE_GOPATH", t.TempDir())
-						t.Setenv("FAKE_TRACE", filepath.Join(t.TempDir(), "go.trace"))
+						setVar(t, "FAKE_GOPATH", t.TempDir())
+						setVar(t, "FAKE_TRACE", filepath.Join(t.TempDir(), "go.trace"))
 						tools["go"] = fakeGoScript
 						if name == "build" {
 							// The build toolchain fixture reports widget v1.2.3.
@@ -152,7 +154,7 @@ func TestMarkdownListing(t *testing.T) {
 			}
 			dir := prepProject(t, stack)
 			// Hide the fixture repository so the scan uses find.
-			t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "absent"))
+			setVar(t, "GIT_DIR", filepath.Join(t.TempDir(), "absent"))
 			locked := filepath.Join(dir, "locked")
 			if err := os.Mkdir(locked, 0); err != nil {
 				t.Fatal(err)
@@ -218,6 +220,7 @@ func denyListing(t *testing.T, dir string) {
 }
 
 func TestMarkdownPermissions(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		for _, kind := range []string{"untracked", "ignored", "tracked under ignored parent"} {
 			t.Run(kind, func(t *testing.T) {
@@ -287,6 +290,7 @@ func TestMarkdownPermissions(t *testing.T) {
 }
 
 func TestMarkdownGitDiagnostics(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		dir := scanFixture(t, master)
 		const name = "gavel/sub/a guide\nmore.md"
@@ -304,7 +308,7 @@ func TestMarkdownGitDiagnostics(t *testing.T) {
 		for _, mode := range []string{"warning", "error", "fatal", "truncated", "real"} {
 			t.Run(mode, func(t *testing.T) {
 				audit := filepath.Join(t.TempDir(), "commands")
-				t.Setenv("AUDIT_SCAN", audit)
+				setVar(t, "AUDIT_SCAN", audit)
 				trace := stubMarkdownList(t, "scan", mode, map[string]string{"find": "#!/bin/sh\necho find >>\"$AUDIT_SCAN\"\nexit 1\n"})
 				out, err := run(t, dir, "", "-c", scanMarkdown)
 				if commands := string(mustRead(t, audit)); commands != "ls-files\n" {
@@ -327,7 +331,7 @@ func TestMarkdownGitDiagnostics(t *testing.T) {
 		writeBuildFixture(t, filepath.Join(dir, mixed), []byte("AC7\n"), 0o644)
 		for _, key := range []string{"GIT_LITERAL_PATHSPECS", "GIT_ICASE_PATHSPECS"} {
 			t.Run(key, func(t *testing.T) {
-				t.Setenv(key, "1")
+				setVar(t, key, "1")
 				if out, err := run(t, dir, "", "-c", scanMarkdown); err == nil || !strings.Contains(out, bareIDFinding(mixed, 1, "AC7")) {
 					t.Fatal(err, out)
 				}
@@ -337,6 +341,7 @@ func TestMarkdownGitDiagnostics(t *testing.T) {
 }
 
 func TestMarkdownGitTrace(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		dir := scanFixture(t, master)
 		before := pathSnapshot(t, dir)
@@ -348,11 +353,11 @@ func TestMarkdownGitTrace(t *testing.T) {
 					if dest == "file" {
 						target = path
 					}
-					t.Setenv(key, target)
-					t.Setenv("GIT_TRACE2_BRIEF", "1")
+					setVar(t, key, target)
+					setVar(t, "GIT_TRACE2_BRIEF", "1")
 					trace := stubMarkdownList(t, "scan", "real", map[string]string{})
 					for _, mode := range []string{"real", "warning", "warn"} {
-						t.Setenv("LIST_MODE", mode)
+						setVar(t, "LIST_MODE", mode)
 						writeBuildFixture(t, path, nil, 0o600)
 						out, err := run(t, dir, "", "-c", `exec 3>>"$1"; `+scanMarkdown, "scan", path)
 						pass := mode == "real"
@@ -377,6 +382,7 @@ func TestMarkdownGitTrace(t *testing.T) {
 }
 
 func TestMarkdownChangeLists(t *testing.T) {
+	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		if stack == "doc" {
 			return
@@ -454,7 +460,7 @@ func TestMarkdownChangeLists(t *testing.T) {
 					data = "Changed\r\n"
 				}
 				writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte(data), 0o644)
-				t.Setenv("LC_ALL", "C")
+				setVar(t, "LC_ALL", "C")
 				plain := gitFixtureOutput(t, dir, "diff", "--name-only", "--no-renames", "HEAD", "--")
 				if !strings.Contains(string(plain), "warning:") || !strings.Contains(string(plain), "CRLF") {
 					t.Fatalf("missing Git line-ending warning: %s", plain)
@@ -480,6 +486,7 @@ func TestMarkdownChangeLists(t *testing.T) {
 }
 
 func TestMarkdownGoDiscovery(t *testing.T) {
+	t.Parallel()
 	dir := scanFixture(t, masterScript(t))
 	badName := []byte("func Test_" + "AC7() {}\n")
 	writeBuildFixture(t, filepath.Join(dir, "pkg/first_test.go"), badName, 0o644)
@@ -730,7 +737,7 @@ func TestPlanCheck(t *testing.T) {
 		cmd := exec.Command(bash5, "-c", "source ./build.sh\n_color_init\n_plan_check\n")
 		cmd.Dir = dir
 		// The ceiling keeps Git from finding a repository above the fixture.
-		cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
+		cmd.Env = append(environWithout(t), "NO_COLOR=1", "TERM=dumb", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 		out, err := cmd.CombinedOutput()
 		if err != nil || !strings.Contains(string(out), planCheckPassLine) || strings.Contains(string(out), "fatal:") {
 			t.Errorf("plan check outside Git: %v, want a pass with no Git error:\n%s", err, out)

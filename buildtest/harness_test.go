@@ -4,14 +4,18 @@
 package buildtest
 
 import (
+	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 const sandboxMarker = "CODEX_SANDBOX"
@@ -43,9 +47,101 @@ func TestMain(m *testing.M) {
 		"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultBranch", "GIT_CONFIG_VALUE_0": "main"} {
 		os.Setenv(name, value)
 	}
+	start := time.Now()
 	code := m.Run()
+	if err := timeLimit(time.Since(start), runCount()); code == 0 && err != nil {
+		fmt.Fprintln(os.Stderr, "buildtest:", err)
+		code = 1
+	}
 	os.RemoveAll(home)
 	os.Exit(code)
+}
+
+// runLimit is the longest one run of the package may take before the
+// build fails, so a test that stops running in parallel is noticed.
+const runLimit = 90 * time.Second
+
+// timeLimit fails a package run that took longer than runLimit for each of
+// its count runs.
+func timeLimit(elapsed time.Duration, count int) error {
+	if limit := runLimit * time.Duration(max(count, 1)); elapsed > limit {
+		return fmt.Errorf("tests took %s, over the %s limit for %d run(s); keep build tests parallel", elapsed.Round(time.Millisecond), limit, max(count, 1))
+	}
+	return nil
+}
+
+// runCount is how many runs this test binary makes: its -count times the
+// number of -cpu settings.
+func runCount() int {
+	value := func(name string) string {
+		if f := flag.Lookup(name); f != nil {
+			return f.Value.String()
+		}
+		return ""
+	}
+	return runs(value("test.count"), value("test.cpu"))
+}
+
+func runs(count, cpu string) int {
+	n, err := strconv.Atoi(count)
+	if err != nil || n < 1 {
+		n = 1
+	}
+	settings := 0
+	for value := range strings.SplitSeq(cpu, ",") {
+		if strings.TrimSpace(value) != "" {
+			settings++
+		}
+	}
+	return n * max(settings, 1)
+}
+
+// Each test's variables for the commands it starts, by test name. A subtest
+// sees its parents' variables, as with t.Setenv, but parallel tests can set
+// their own without touching the process environment.
+var (
+	varsMu sync.Mutex
+	vars   = map[string]map[string]string{}
+)
+
+// setVar sets key for the commands t and its subtests start, until t ends.
+func setVar(t *testing.T, key, value string) {
+	t.Helper()
+	name := t.Name()
+	varsMu.Lock()
+	defer varsMu.Unlock()
+	if vars[name] == nil {
+		vars[name] = map[string]string{}
+		t.Cleanup(func() {
+			varsMu.Lock()
+			delete(vars, name)
+			varsMu.Unlock()
+		})
+	}
+	vars[name][key] = value
+}
+
+// testVars returns the variables t and its parents set, the nearest winning.
+func testVars(t *testing.T) map[string]string {
+	result := map[string]string{}
+	parts := strings.Split(t.Name(), "/")
+	varsMu.Lock()
+	defer varsMu.Unlock()
+	for i := range parts {
+		maps.Copy(result, vars[strings.Join(parts[:i+1], "/")])
+	}
+	return result
+}
+
+// getVar returns key as the commands t starts see it.
+func getVar(t *testing.T, key string) string {
+	t.Helper()
+	for _, entry := range environWithout(t) {
+		if k, v, _ := strings.Cut(entry, "="); k == key {
+			return v
+		}
+	}
+	return ""
 }
 
 // canonPath returns the path of a canon/ file from its canon-relative path.
@@ -66,25 +162,55 @@ func run(t *testing.T, dir string, input string, args ...string) (string, error)
 	cmd := exec.Command(bash5, args...)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(input)
-	cmd.Env = append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb")
+	cmd.Env = append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb")
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
-// environWithout returns the environment minus the named variables.
-func environWithout(names ...string) []string {
+// environWithout returns the environment of the commands t starts, the
+// variables t and its parents set included, minus the named variables.
+func environWithout(t *testing.T, names ...string) []string {
 	skip := map[string]bool{}
 	for _, name := range names {
 		skip[name] = true
 	}
+	set := testVars(t)
 	environ := []string{}
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if !skip[key] {
+		if _, ok := set[key]; !ok && !skip[key] {
 			environ = append(environ, entry)
 		}
 	}
+	for _, key := range slices.Sorted(maps.Keys(set)) {
+		if !skip[key] {
+			environ = append(environ, key+"="+set[key])
+		}
+	}
 	return environ
+}
+
+// command returns a command that runs with the environment of t's commands.
+// A bare name is found on their PATH, so a fake tool a test adds is used, as
+// it was when tests set the process PATH. Relative entries are skipped, and a
+// name that is not found fails to start.
+func command(t *testing.T, name string, args ...string) *exec.Cmd {
+	t.Helper()
+	path, found := name, strings.Contains(name, "/")
+	for _, dir := range filepath.SplitList(getVar(t, "PATH")) {
+		if found || !filepath.IsAbs(dir) {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 {
+			path, found = filepath.Join(dir, name), true
+		}
+	}
+	cmd := exec.Command(path, args...)
+	if !found {
+		cmd.Err = fmt.Errorf("%s: not found on the test's PATH", name)
+	}
+	cmd.Env = environWithout(t)
+	return cmd
 }
 
 func writeBuildFixture(t *testing.T, path string, content []byte, mode os.FileMode) {
@@ -121,7 +247,7 @@ func appendFixtureLine(t *testing.T, path, line string) {
 func gitFixture(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	// Keep fixture setup from leaving background writes in object-store snapshots.
-	cmd := exec.Command("git", append([]string{"-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", dir}, args...)...)
+	cmd := command(t, "git", append([]string{"-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", dir}, args...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v: %s", args, err, out)
 	}
@@ -129,7 +255,7 @@ func gitFixture(t *testing.T, dir string, args ...string) {
 
 func gitFixtureOutput(t *testing.T, dir string, args ...string) []byte {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	out, err := command(t, "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
 	}
@@ -269,9 +395,9 @@ func preparedTree(t *testing.T, dir string) string {
 	t.Helper()
 	index := filepath.Join(t.TempDir(), "index")
 	git := func(args ...string) (string, error) {
-		cmd := exec.Command("git", args...)
+		cmd := command(t, "git", args...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+index)
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
 		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err
 	}
@@ -321,13 +447,13 @@ func runRelease(t *testing.T, dir, version string, args ...string) (string, erro
 	}
 	cmd := exec.Command(bash5, append([]string{"./build.sh"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(environWithout(sandboxMarker),
+	cmd.Env = append(environWithout(t, sandboxMarker),
 		"NO_COLOR=1",
 		"TERM=dumb",
 		"FAKE_GOPATH="+filepath.Join(external, "gopath"),
 		"FAKE_VERSION="+version,
 		"TMPDIR="+tmpRoot,
-		"PATH="+fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+os.Getenv("PATH"),
+		"PATH="+fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+getVar(t, "PATH"),
 	)
 	out, err := cmd.CombinedOutput()
 	return string(out), err

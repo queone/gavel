@@ -33,8 +33,8 @@ func TestPrepIsBookkeepingOnly(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "go.trace")
 	cmd := exec.Command(bash5, "./build.sh", "prep", "v1.2.3", message)
 	cmd.Dir = dir
-	cmd.Env = append(environWithout(sandboxMarker), "NO_COLOR=1", "TERM=dumb", "FAKE_TRACE="+trace,
-		"PATH="+fakeBinDir(t, map[string]string{"go": "#!/bin/bash\nprintf '%s\\n' \"$*\" >>\"$FAKE_TRACE\"\nexit 97\n"})+":"+os.Getenv("PATH"))
+	cmd.Env = append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb", "FAKE_TRACE="+trace,
+		"PATH="+fakeBinDir(t, map[string]string{"go": "#!/bin/bash\nprintf '%s\\n' \"$*\" >>\"$FAKE_TRACE\"\nexit 97\n"})+":"+getVar(t, "PATH"))
 	raw, err := cmd.CombinedOutput()
 	out := string(raw)
 	if err != nil {
@@ -65,7 +65,7 @@ func TestPrepIsBookkeepingOnly(t *testing.T) {
 		}
 	}
 	probe := exec.Command(bash5, "-c", `eval "set -- $REPRO"; printf '%s\n%s\n%s\n%s\n' "$#" "$1" "$2" "$3"`)
-	probe.Env = append(os.Environ(), "REPRO="+command)
+	probe.Env = append(environWithout(t), "REPRO="+command)
 	if decoded, err := probe.CombinedOutput(); err != nil || string(decoded) != "3\nv1.2.3\n"+message+"\n--tree="+preparedTree(t, dir)+"\n" {
 		t.Fatalf("release command %q decoded=%q err=%v", command, decoded, err)
 	}

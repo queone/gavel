@@ -36,6 +36,7 @@ wait "$child"
 `
 
 func TestVersionProbeOutput(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		stack, call, exit, wrong, noisy string
 	}{
@@ -75,7 +76,7 @@ status=0
 exit "$status"`
 					cmd := exec.CommandContext(ctx, bash5, "-c", script)
 					cmd.Dir = dir
-					cmd.Env = append(environWithout(sandboxMarker), "BEHAVIOR="+result.behavior, "NO_COLOR=1")
+					cmd.Env = append(environWithout(t, sandboxMarker), "BEHAVIOR="+result.behavior, "NO_COLOR=1")
 					cmd.Stdin = strings.NewReader("piped input\n")
 					cmd.WaitDelay = time.Second
 					out, err := cmd.CombinedOutput()
@@ -89,29 +90,41 @@ exit "$status"`
 	}
 }
 
+// TestVersionProbeDeadline runs before the parallel tests and alone, so its
+// timing checks hold; each case has its own fixture and runs in parallel.
 func TestVersionProbeDeadline(t *testing.T) {
 	for _, stack := range []string{"go", "rust", "swift"} {
 		for _, phase := range []string{"build", "shipping"} {
 			t.Run(stack+"/"+phase, func(t *testing.T) {
+				t.Parallel()
 				testHangingVersion(t, stack, phase, 0)
 			})
 		}
 		for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM} {
 			t.Run(stack+"/interrupt/"+sig.String(), func(t *testing.T) {
+				t.Parallel()
 				testHangingVersion(t, stack, "interrupt", sig)
 			})
 		}
 		if stack != "go" {
 			t.Run(stack+"/prep-interrupt", func(t *testing.T) {
+				t.Parallel()
 				testHangingVersion(t, stack, "prep-interrupt", syscall.SIGTERM)
 			})
 		}
 	}
-	t.Run("build group killed", func(t *testing.T) { testHangingVersion(t, "go", "kill", 0) })
-	t.Run("completed group retired", func(t *testing.T) { testHangingVersion(t, "swift", "finish", 0) })
+	t.Run("build group killed", func(t *testing.T) {
+		t.Parallel()
+		testHangingVersion(t, "go", "kill", 0)
+	})
+	t.Run("completed group retired", func(t *testing.T) {
+		t.Parallel()
+		testHangingVersion(t, "swift", "finish", 0)
+	})
 }
 
 func TestSignalAfterSuccessfulVersionProbe(t *testing.T) {
+	t.Parallel()
 	f := newGoBuildFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -159,8 +172,8 @@ func testHangingVersion(t *testing.T, stack, phase string, signal syscall.Signal
 			name = "widget"
 			installed = filepath.Join(scratch, "bin", name)
 			bin := fakeBinDir(t, map[string]string{"go": fakeReleaseGo})
-			env = append(environWithout(sandboxMarker, "PATH", "GOBIN"), "FAKE_VERSION=1.2.3",
-				"FAKE_GOPATH="+scratch, "PATH="+bin+":"+os.Getenv("PATH"))
+			env = append(environWithout(t, sandboxMarker, "PATH", "GOBIN"), "FAKE_VERSION=1.2.3",
+				"FAKE_GOPATH="+scratch, "PATH="+bin+":"+getVar(t, "PATH"))
 		} else {
 			f := newGoBuildFixture(t)
 			dir, env, name = f.dir, f.env, "alpha"
@@ -168,14 +181,14 @@ func testHangingVersion(t *testing.T, stack, phase string, signal syscall.Signal
 		}
 	case "rust":
 		dir = fakeRust(t, "bin")
-		t.Setenv("CARGO_INSTALL_ROOT", scratch)
+		setVar(t, "CARGO_INSTALL_ROOT", scratch)
 		installed = filepath.Join(scratch, "bin", name)
 	case "swift":
 		dir = fakeSwift(t, "bin")
-		installed = filepath.Join(os.Getenv("SWIFT_BIN_HOME"), name)
+		installed = filepath.Join(getVar(t, "SWIFT_BIN_HOME"), name)
 	}
 	if env == nil {
-		env = environWithout(sandboxMarker)
+		env = environWithout(t, sandboxMarker)
 	}
 	prep := stack != "go" && (phase == "shipping" || phase == "prep-interrupt")
 	if prep {

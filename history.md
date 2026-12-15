@@ -2,6 +2,27 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.33.1
+
+Changed:
+- The build tests run in parallel. The full build drops from about 6 minutes to about 65 seconds. Each
+  test keeps what it checks: the same tests pass by name, with no skip added.
+- Tests no longer change the process environment. Each command a test starts gets that test's variables,
+  and a subtest sees its parents' variables.
+- A guard test fails when a top-level build test does not start with `t.Parallel()` and is not on its
+  named list, and on any test code that reads or changes the process environment.
+- The build tests fail when one run takes over 90 seconds, scaled by `-count` and `-cpu`.
+- The plan gained ideas for a warm Go cache in a Codex sandbox, parallel child builds, and fewer process
+  starts in the build tests.
+
+Decisions:
+- The version-probe deadline test runs alone, before the parallel tests, so its timing checks hold. Its
+  cases run in parallel with one another.
+- An inner case runs in parallel only when it builds its own fixture.
+- The release approval test gets no copied fixtures: its longest case takes 1.2 seconds.
+- Under 1 minute is out of reach for now. The build is CPU-bound, and most of that time goes to starting
+  Bash and Git.
+
 ## v0.33.0
 
 Changed:

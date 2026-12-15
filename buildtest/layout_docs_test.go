@@ -11,6 +11,7 @@ import (
 )
 
 func TestSharedNames(t *testing.T) {
+	t.Parallel()
 	const old = "govna"
 	err := filepath.WalkDir("../canon", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -60,6 +61,7 @@ func TestSharedNames(t *testing.T) {
 }
 
 func TestCurrentNames(t *testing.T) {
+	t.Parallel()
 	paths := gitFixtureOutput(t, "..", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	stale := regexp.MustCompile("(?i)govna/|govna_|govna-children|## govna files|govna child repository")
 	for path := range strings.SplitSeq(string(paths), "\x00") {
@@ -92,6 +94,7 @@ func TestCurrentNames(t *testing.T) {
 }
 
 func TestJobMap(t *testing.T) {
+	t.Parallel()
 	doc := string(mustRead(t, "../arch.md"))
 	// Pin the two independent groupings. Only the first job in an original
 	// group carries the group name. The current rows use inclusive ranges.
@@ -197,6 +200,7 @@ Parents and children | 63 64`
 }
 
 func TestDocumentationLinks(t *testing.T) {
+	t.Parallel()
 	if _, err := os.Lstat("../next-steps.md"); !os.IsNotExist(err) {
 		t.Fatal("old trial notes remain")
 	}
@@ -261,6 +265,7 @@ const migratedIdeas = `### Deferred
 `
 
 func TestMigrationExamples(t *testing.T) {
+	t.Parallel()
 	doc := string(mustRead(t, "../README.md"))
 	step := func(heading, start, end string) string {
 		_, route, _ := strings.Cut(doc, "\n## "+heading+"\n")
@@ -321,6 +326,7 @@ func checkMigratedPlan(t *testing.T, dir string) {
 }
 
 func TestActivePlanMove(t *testing.T) {
+	t.Parallel()
 	f := newGoBuildFixture(t)
 	for _, name := range []string{"AGENTS.md", "govna/ac-template.md", "govna/build-release.md", "govna/development-guidelines.md", "build.sh"} {
 		src := "canon/" + name
