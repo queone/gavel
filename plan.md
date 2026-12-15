@@ -29,10 +29,7 @@ Highest IE number used: 17
 
 ### Open
 
-- IE15: Resolve the two remaining trial audit decisions.
-  - **Decisions to clarify**
-    - Should migration remove old plan links or rewrite them as the README instructs?
-    - Does DOC still need its printed-command rule and plan example alongside the checks?
+- IE15: Does DOC still need its printed-command rule and plan example alongside the checks?
 
 - IE16: Stop publication if the embedded fingerprint index lacks the shipping version.
   Without that entry, `gavel init` and `gavel update` fail (see [v0.18.1](history.md#v0181)).

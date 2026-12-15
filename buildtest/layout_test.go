@@ -101,11 +101,11 @@ func TestGovnaMove(t *testing.T) {
 			write := func(path, text string) { writeBuildFixture(t, filepath.Join(dir, path), []byte(text), 0644) }
 			write("AGENTS.md", "Govna-only agreement\n## Project Rules\nkeep local\n")
 			write("govna/development-guidelines.md", "old\n## Project Practices\nkeep practices\n")
-			write("govna/ac2-plan.md", "# AC2 Keep me\n")
+			write("govna/"+migrationAC, migrationACText)
 			write("govna/canon-baseline.txt", "obsolete")
 			write("govna/children.txt", "govna-children-v1\n../child\n")
 			write("README.md", "local starter")
-			write("plan.md", planHead(1)+"- IE1: → govna/ac2-plan.md\n")
+			write("plan.md", migrationPlanHeader+oldMigrationIdeas)
 			gitCommitAll(t, dir)
 			before := gitState(t, dir)
 			checkProject(t, dir, "update", 2)
@@ -120,7 +120,7 @@ func TestGovnaMove(t *testing.T) {
 				t.Fatal(err)
 			}
 			write("gavel/children.txt", "gavel-children-v1\n../child\n")
-			write("plan.md", planHead(1)+"- IE1: → gavel/ac2-plan.md\n")
+			applyMigrationExample(t, dir)
 			writeBuildFixture(t, filepath.Join(dir, "gavel/children.md"), mustRead(t, canonPath("gavel/children.md")), 0644)
 			writeBuildFixture(t, filepath.Join(child, "build.sh"), mustRead(t, filepath.Join(dir, "build.sh")), 0755)
 			writeBuildFixture(t, filepath.Join(child, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0644)
@@ -131,7 +131,7 @@ func TestGovnaMove(t *testing.T) {
 					t.Fatal(path)
 				}
 			}
-			for path, want := range map[string]string{"AGENTS.md": "keep local", "gavel/development-guidelines.md": "keep practices", "gavel/ac2-plan.md": "Keep me", "README.md": "local starter"} {
+			for path, want := range map[string]string{"AGENTS.md": "keep local", "gavel/development-guidelines.md": "keep practices", "README.md": "local starter"} {
 				if !bytes.Contains(mustRead(t, filepath.Join(dir, path)), []byte(want)) {
 					t.Fatal(path)
 				}
@@ -142,6 +142,7 @@ func TestGovnaMove(t *testing.T) {
 			if gitState(t, dir) != before {
 				t.Fatal("expected no update")
 			}
+			checkMigratedPlan(t, dir)
 		})
 	}
 }

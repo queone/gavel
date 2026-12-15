@@ -79,8 +79,39 @@ For a Govna project use the [hand steps](#moving-from-govna) instead.
 3. Continue the active AC at the same filename under `gavel/`. The whole directory moves,
    including untracked plans and hidden files. Review the diff and check untracked files too.
    Keep local sections intact. Resolve any refusal with the owner before retrying.
-4. Before building, search local docs and settings for old paths, including `plan.md` links
-   such as `→ govna/ac<N>-<slug>.md`. Change those links to `→ gavel/ac<N>-<slug>.md` by hand.
+4. Remove old AC pointers from `plan.md` by hand once, including any pointer to the active AC.
+   Keep each idea in its original section with its number and wording. Remove the arrow or Markdown
+   link and any link definition it alone uses. Keep descriptive link text as plain words.
+   If the pointer is the whole entry, read the moved AC or its Git history and write the idea in
+   its place. If the meaning is unclear, ask the owner before removing the pointer.
+
+   Before the hand edit:
+
+   ```markdown
+   ### Deferred
+
+   - IE<A>: Export the [list of skipped files][export].
+
+   [export]: govna/ac3-export.md
+
+   ### Open
+
+   - IE<B>: → govna/ac7-report.md
+   ```
+
+   After the hand edit, using the summary in `gavel/ac7-report.md`:
+
+   ```markdown
+   ### Deferred
+
+   - IE<A>: Export the list of skipped files.
+
+   ### Open
+
+   - IE<B>: Show skipped files in the import report.
+   ```
+
+   Before building, check other local docs and settings for old paths.
    Check ignore rules for the new directory and scratch names. Replace `GOVNA_FORCE_TTY`,
    `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR` with `GAVEL_FORCE_TTY`,
    `GAVEL_PREP_VALIDATION_TOKEN` and `GAVEL_PREP_CARGO_TARGET_DIR` wherever configured.
@@ -137,8 +168,9 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
    - `gavel/roles.md`
 
 5. Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.
-6. Review local paths, plan links, environment variables and ignore rules as in
+6. Remove old AC pointers from `plan.md` by hand as shown in step 4 of
    [Updating an earlier gavel project](#updating-an-earlier-gavel-project).
+   Follow that step for other local paths, environment variables and ignore rules too.
    Fix references to removed files in the root `arch.md` and `README.md`. The build rejects bare
    change plan (AC) numbers in these docs. Replace old AC references with the release numbers
    that shipped the work.

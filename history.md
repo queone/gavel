@@ -2,6 +2,13 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.29.0
+
+Changed:
+- Both migration routes now explain how to remove old plan pointers by hand. Keep each idea's number,
+  wording and section. Recover a pointer-only idea's meaning before removing its link.
+  Continue the active change plan at its moved path under `gavel/`.
+
 ## v0.28.0
 
 Changed:

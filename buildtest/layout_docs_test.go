@@ -237,9 +237,91 @@ func TestDocumentationLinks(t *testing.T) {
 	}
 }
 
+// These are the fixture owner's plan entries and the original active AC.
+const migrationPlanHeader = "# widget Plan\n\n## Ideas To Explore\n\nHighest IE number used: 8\n\n"
+const migrationAC = "ac7-report.md"
+const migrationACText = "# AC7 Import report\n\n## Summary\n\nShow skipped files in the import report.\n"
+const oldMigrationIdeas = `### Deferred
+
+- IE3: Export the [list of skipped files][export].
+
+[export]: govna/ac3-export.md
+
+### Open
+
+- IE8: → govna/ac7-report.md
+`
+const migratedIdeas = `### Deferred
+
+- IE3: Export the list of skipped files.
+
+### Open
+
+- IE8: Show skipped files in the import report.
+`
+
+func TestMigrationExamples(t *testing.T) {
+	doc := string(mustRead(t, "../README.md"))
+	step := func(heading, start, end string) string {
+		_, route, _ := strings.Cut(doc, "\n## "+heading+"\n")
+		route, _, _ = strings.Cut(route, "\n## ")
+		_, body, _ := strings.Cut(route, "\n"+start+". ")
+		body, _, _ = strings.Cut(body, "\n"+end+". ")
+		return strings.ReplaceAll(body, "\n   ", "\n")
+	}
+	update := step("Updating an earlier gavel project", "4", "5")
+	const handStep = "Remove old AC pointers from `plan.md` by hand"
+	if !strings.Contains(update, handStep) || strings.Contains(update, "→ gavel/") || strings.Contains(update, "gavel/ac<N>") {
+		t.Fatal("README step 4 must tell the owner to remove old plan pointers by hand")
+	}
+	prose := strings.Join(strings.Fields(update), " ")
+	if !strings.Contains(prose, "read the moved AC or its Git history and write the idea in its place") ||
+		!strings.Contains(prose, "ask the owner before removing the pointer") {
+		t.Fatal("README step 4 must explain how to recover a pointer-only idea before removing the link")
+	}
+	numbers := strings.NewReplacer("IE<A>", "IE3", "IE<B>", "IE8")
+	remaining := numbers.Replace(update)
+	for _, ideas := range []string{oldMigrationIdeas, migratedIdeas} {
+		var found bool
+		_, remaining, found = strings.Cut(remaining, "```markdown\n"+ideas+"```")
+		if !found {
+			t.Fatalf("missing or incorrect README example:\n%s", ideas)
+		}
+	}
+	govna := step("Moving from Govna", "6", "7")
+	if !strings.Contains(govna, handStep) || !strings.Contains(govna, "step 4") ||
+		!strings.Contains(govna, "](#updating-an-earlier-gavel-project)") {
+		t.Fatal("README step 6 must direct Govna projects to the shared hand step")
+	}
+}
+
+// Make the two hand edits in the worked example, using the AC that actually moved.
+func applyMigrationExample(t *testing.T, dir string) {
+	t.Helper()
+	ac := string(mustRead(t, filepath.Join(dir, "gavel", migrationAC)))
+	_, summary, ok := strings.Cut(ac, "## Summary\n\n")
+	if !ok || strings.TrimSpace(summary) == "" {
+		t.Fatal("missing description for pointer-only idea")
+	}
+	path := filepath.Join(dir, "plan.md")
+	plan := string(mustRead(t, path))
+	plan = strings.Replace(plan, "[list of skipped files][export].\n\n[export]: govna/ac3-export.md", "list of skipped files.", 1)
+	plan = strings.Replace(plan, "→ govna/"+migrationAC, strings.TrimSpace(summary), 1)
+	writeBuildFixture(t, path, []byte(plan), 0644)
+}
+
+func checkMigratedPlan(t *testing.T, dir string) {
+	t.Helper()
+	if got := string(mustRead(t, filepath.Join(dir, "plan.md"))); got != migrationPlanHeader+migratedIdeas {
+		t.Errorf("unexpected migrated plan:\n%s", got)
+	}
+	if got := string(mustRead(t, filepath.Join(dir, "gavel", migrationAC))); got != migrationACText {
+		t.Errorf("changed active AC at its migrated path:\n%s", got)
+	}
+}
+
 func TestActivePlanMove(t *testing.T) {
 	f := newGoBuildFixture(t)
-	const plan = "ac7-local.md"
 	for _, name := range []string{"AGENTS.md", "govna/ac-template.md", "govna/build-release.md", "govna/development-guidelines.md", "build.sh"} {
 		src := "canon/" + name
 		mode := os.FileMode(0644)
@@ -253,10 +335,10 @@ func TestActivePlanMove(t *testing.T) {
 		}
 		writeBuildFixture(t, filepath.Join(f.dir, name), data, mode)
 	}
-	old := planHead(1) + "- IE1: → govna/" + plan + "\n"
+	old := migrationPlanHeader + oldMigrationIdeas
 	writeBuildFixture(t, filepath.Join(f.dir, "plan.md"), []byte(old), 0644)
 	gitCommitAll(t, f.dir)
-	writeBuildFixture(t, filepath.Join(f.dir, "govna", plan), []byte("# AC7 Local\n"), 0644)
+	writeBuildFixture(t, filepath.Join(f.dir, "govna", migrationAC), []byte(migrationACText), 0644)
 	checkProject(t, f.dir, "update", 0)
 	if string(mustRead(t, filepath.Join(f.dir, "plan.md"))) != old {
 		t.Fatal("update edited the local plan")
@@ -264,15 +346,12 @@ func TestActivePlanMove(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(f.dir, "govna")); !os.IsNotExist(err) {
 		t.Fatal("old plan directory remains")
 	}
-	fixed := strings.Replace(old, "govna/", "gavel/", 1)
-	writeBuildFixture(t, filepath.Join(f.dir, "plan.md"), []byte(fixed), 0644)
-	if _, err := os.Stat(filepath.Join(f.dir, "gavel", plan)); err != nil {
-		t.Fatal(err)
-	}
+	applyMigrationExample(t, f.dir)
 	if out, err := f.build(t, nil); err != nil {
 		t.Fatalf("migrated build: %v %s", err, out)
 	}
 	f.assertNoArtifacts(t)
+	checkMigratedPlan(t, f.dir)
 	status := string(gitFixtureOutput(t, f.dir, "status", "--porcelain", "--untracked-files=all"))
 	if strings.Contains(status, ".gavel-") || strings.Contains(status, "gavel-go-build.") {
 		t.Fatal(status)
