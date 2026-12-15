@@ -2287,7 +2287,7 @@ _release_core_run() { # $1=tag $2=message; needs _release_core_dir
   fi
   _release_stack_sequence
   if [ "$_rel_tag_annotate" -eq 1 ]; then
-    printf -- '- git tag -a %s -m %s\n' "$tag" "$(_go_quote "$message")"
+    printf -- '- git tag -a %s -m %s --cleanup=verbatim\n' "$tag" "$(_shell_quote "$message")"
   else
     printf '%s\n' "- git tag $tag"
   fi

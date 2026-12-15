@@ -29,10 +29,7 @@ Highest IE number used: 16
 
 ### Open
 
-- IE15: Resolve the four remaining trial audit findings and one [earlier risk](history.md#v0210).
-  - **Confirmed defects**
-    - Go promises a second version check after installation that it no longer runs.
-    - The DOC tag preview omits the actual command's `--cleanup=verbatim` flag.
+- IE15: Resolve the three remaining trial audit decisions.
   - **Decisions to clarify**
     - Does the Swift version exemption cover command-line flags and output?
     - Should migration remove old plan links or rewrite them as the README instructs?

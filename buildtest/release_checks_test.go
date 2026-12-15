@@ -751,7 +751,7 @@ func TestCleanTagExceptions(t *testing.T) {
 func TestReleaseMessageBytes(t *testing.T) {
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, tc := range []struct{ name, message string }{
-			{"spaces", "Publish the guide  "},
+			{"spaces", "Publish Sam's guide to $HOME  "},
 			{"strip", "#123 Publish the guide\t"},
 			{"limit", strings.Repeat("x", 76) + "'é "},
 			{"retry", "Retry the guide  "},
@@ -812,8 +812,33 @@ main "$@"`
 					}
 				}
 				out = docRun(t, dir, true, cmd...)
-				if retry == "" && !strings.Contains(approvalView(t, out), "git commit --cleanup=verbatim -m "+strconv.Quote(msg)) {
+				view := approvalView(t, out)
+				commitLine := "- git commit --cleanup=verbatim -m " + strconv.Quote(msg) + " and verify the committed tree\n"
+				if retry == "" && !strings.Contains(view, commitLine) {
 					t.Fatal("wrong commit preview", out)
+				}
+				if stack == "go" && retry == "" {
+					const steps = "- validate every utility declaration\n" +
+						"- compile each utility once from clean committed HEAD\n" +
+						"- validate version, help and provenance for every compiled utility\n" +
+						"- atomically install every validated utility\n"
+					if !strings.Contains(view, commitLine+steps+"- git tag "+tag+"\n") {
+						t.Errorf("wrong Go utility sequence before approval:\n%s", view)
+					}
+				}
+				if stack == "doc" {
+					_, tail, found := strings.Cut(view, "\n- git tag ")
+					if !found {
+						t.Fatal("missing tag preview", view)
+					}
+					args, _, _ := strings.Cut(tail, "\n")
+					got, err := run(t, dir, "", "-c", `git() { printf '%s\0' "$@"; }; git tag `+args)
+					want := strings.Join([]string{"tag", "-a", tag, "-m", msg, "--cleanup=verbatim", ""}, "\x00")
+					if err != nil || got != want {
+						t.Fatalf("tag preview arguments %q, want %q (err %v)", got, want, err)
+					}
+				} else if !strings.Contains(view, "\n- git tag "+tag+"\n") {
+					t.Fatal("wrong lightweight tag preview", view)
 				}
 				head := revParse(t, dir, "HEAD")
 				if head == base || (retry != "" && head != retry) || revParse(t, remote, "refs/heads/main") != head ||

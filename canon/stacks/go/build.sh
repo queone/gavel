@@ -872,8 +872,8 @@ _release_stack_sequence() {
   if _release_has_utilities; then
     printf '%s\n' '- validate every utility declaration'
     printf '%s\n' '- compile each utility once from clean committed HEAD'
-    printf '%s\n' '- validate every compiled utility version and provenance'
-    printf '%s\n' '- atomically install every validated utility and recheck it'
+    printf '%s\n' '- validate version, help and provenance for every compiled utility'
+    printf '%s\n' '- atomically install every validated utility'
   else
     printf '%s\n' '- release the library from its tag; compile and install no utility'
   fi
@@ -2751,7 +2751,7 @@ _release_core_run() { # $1=tag $2=message; needs _release_core_dir
   fi
   _release_stack_sequence
   if [ "$_rel_tag_annotate" -eq 1 ]; then
-    printf -- '- git tag -a %s -m %s\n' "$tag" "$(_go_quote "$message")"
+    printf -- '- git tag -a %s -m %s --cleanup=verbatim\n' "$tag" "$(_shell_quote "$message")"
   else
     printf '%s\n' "- git tag $tag"
   fi

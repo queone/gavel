@@ -2,6 +2,14 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.27.0
+
+Changed:
+- The Go release preview shows version, help and provenance checks on compiled
+  utilities, followed by atomic installation.
+- The DOC preview shows `--cleanup=verbatim` on the annotated-tag command.
+  Its shell quoting preserves literal dollar signs and tabs in the message.
+
 ## v0.26.0
 
 Changed:
