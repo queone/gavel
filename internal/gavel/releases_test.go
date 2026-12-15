@@ -171,7 +171,10 @@ func TestReleaseIndex(t *testing.T) {
 	}
 }
 
-func TestInstalledDowngrade(t *testing.T) {
+// cliFixture copies the module's non-test sources to a new folder, so a test
+// can build the command with its own canon, index and version.
+func cliFixture(t *testing.T) string {
+	t.Helper()
 	fixture := t.TempDir()
 	put(t, fixture, "go.mod", get(t, "../..", "go.mod"))
 	must(t, os.CopyFS(filepath.Join(fixture, "canon"), masters))
@@ -186,26 +189,120 @@ func TestInstalledDowngrade(t *testing.T) {
 	}
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOWORK", "off")
+	return fixture
+}
+
+// buildCLI builds the fixture's command with index c at version tag.
+func buildCLI(t *testing.T, fixture string, c catalog, tag string) string {
+	t.Helper()
+	data, err := json.Marshal(c)
+	must(t, err)
+	put(t, fixture, "internal/gavel/releases/index.json", string(data))
+	src := get(t, "../../cmd/gavel", "main.go")
+	decl := regexp.MustCompile(`const programVersion = "[0-9.]+"`)
+	put(t, fixture, "cmd/gavel/main.go", decl.ReplaceAllString(src, `const programVersion = "`+tag[1:]+`"`))
+	bin := filepath.Join(t.TempDir(), "gavel")
+	cmd := exec.Command("go", "build", "-o", bin, "./cmd/gavel")
+	cmd.Dir = fixture
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v %s", tag, err, out)
+	}
+	return bin
+}
+
+// runCLI runs bin in dir and returns its exit status, stdout and stderr.
+func runCLI(t *testing.T, bin, dir string, args ...string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); cmd.ProcessState == nil {
+		t.Fatal(args, err)
+	}
+	return cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()
+}
+
+var versionAliases = []string{"-v", "--version", "version"}
+
+// A release probes --version, so a binary without its own index entry must
+// fail there before install, tag and push.
+func TestVersionNeedsIndex(t *testing.T) {
+	fixture := cliFixture(t)
+	v := current(t)
+	c := releases()
+	c["v99.0.0"] = c[v]
+	c["v97.0.0"] = nil
+	c["v98.0.0"] = hashes{}
+	outside := t.TempDir()
+	// A release ships a version above every entry, so v100.0.0 is the case that matters most.
+	for _, tag := range []string{"v100.0.0", "v96.0.0", "v97.0.0", "v98.0.0", v} {
+		bin := buildCLI(t, fixture, c, tag)
+		for _, alias := range versionAliases {
+			code, stdout, stderr := runCLI(t, bin, outside, alias)
+			if tag == v {
+				if code != 0 || stdout != "gavel "+tag+"\n" || stderr != "" {
+					t.Fatalf("%s %s: %d %q %q", tag, alias, code, stdout, stderr)
+				}
+				continue
+			}
+			if code == 0 || stdout != "" || !strings.Contains(stderr, "fingerprints for "+tag) ||
+				!strings.Contains(stderr, "GAVEL_INDEX="+tag+" go test ./internal/gavel -run '^TestReleaseIndex$'") {
+				t.Fatalf("%s %s: %d %q %q", tag, alias, code, stdout, stderr)
+			}
+		}
+	}
+}
+
+// A development build with changed canon still reports its indexed version,
+// and init and update still refuse to write with it.
+func TestDevelopmentBuild(t *testing.T) {
+	fixture := cliFixture(t)
+	template := "canon/gavel/ac-template.md"
+	put(t, fixture, template, get(t, fixture, template)+"\nUnreleased text.\n")
+	v := current(t)
+	// The refusal must come from a real mismatch, not from a failed fingerprint calculation.
+	h, err := fingerprints(os.DirFS(filepath.Join(fixture, "canon")), v)
+	must(t, err)
+	if maps.Equal(h, releases()[v]) {
+		t.Fatal("changed canon kept the released fingerprints")
+	}
+	bin := buildCLI(t, fixture, releases(), v)
+	for _, alias := range versionAliases {
+		if code, stdout, stderr := runCLI(t, bin, t.TempDir(), alias); code != 0 || stdout != "gavel "+v+"\n" || stderr != "" {
+			t.Fatalf("%s: %d %q %q", alias, code, stdout, stderr)
+		}
+	}
+	empty := repo(t, t.TempDir())
+	before := snapshot(t, empty)
+	if code, _, stderr := runCLI(t, bin, empty, "init", "go"); code != 2 || !strings.Contains(stderr, "do not match "+v) {
+		t.Fatal("init", code, stderr)
+	}
+	unchanged(t, empty, before)
+	dir := fresh(t, t.TempDir(), "go")
+	must(t, os.Chmod(filepath.Join(dir, script), 0644))
+	baseline(t, dir)
+	before = snapshot(t, dir)
+	if code, _, stderr := runCLI(t, bin, dir, "update"); code != 2 || !strings.Contains(stderr, "do not match "+v) {
+		t.Fatal("update", code, stderr)
+	}
+	unchanged(t, dir, before)
+	// The released build writes this target, so the refusal is what kept it unchanged.
+	invoke(t, 0, "update", dir)
+	if info, err := os.Stat(filepath.Join(dir, script)); err != nil || info.Mode().Perm()&0100 == 0 {
+		t.Fatal("update did not restore the script mode", err)
+	}
+}
+
+func TestInstalledDowngrade(t *testing.T) {
+	fixture := cliFixture(t)
 	c := releases()
 	install := func(tag string) string {
 		t.Helper()
 		h, err := fingerprints(os.DirFS(filepath.Join(fixture, "canon")), tag)
 		must(t, err)
 		c[tag] = h
-		data, err := json.Marshal(c)
-		must(t, err)
-		put(t, fixture, "internal/gavel/releases/index.json", string(data))
-		src := get(t, "../../cmd/gavel", "main.go")
-		decl := regexp.MustCompile(`const programVersion = "[0-9.]+"`)
-		put(t, fixture, "cmd/gavel/main.go", decl.ReplaceAllString(src, `const programVersion = "`+tag[1:]+`"`))
-		bin := t.TempDir()
-		t.Setenv("GOBIN", bin)
-		cmd := exec.Command("go", "install", "./cmd/gavel")
-		cmd.Dir = fixture
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("install %s: %v %s", tag, err, out)
-		}
-		return filepath.Join(bin, "gavel")
+		return buildCLI(t, fixture, c, tag)
 	}
 	older := install(current(t))
 	template := "canon/gavel/ac-template.md"

@@ -225,6 +225,14 @@ Each entry in the last commit is a released one. The command keeps those as they
 if the tag is not `vX.Y.Z`, would change a released entry or is below one. It replaces an uncommitted entry, so run it again
 after a later change to a master or to the tag. A test run without `GAVEL_INDEX` writes nothing.
 
+`gavel --version` fails when its version has no entry, so a release without one stops after the
+local commit, with `--version failed with exit status`. Roll forward; a rerun fails the same way.
+Check that `go run ./cmd/gavel --version` names the missing version and that `HEAD` holds the release
+message. Leave that commit in place. Run the command above with a patch version above the failed
+version and every entry, then prep that version with a message that names no AC. For this recovery
+only, run the full build after prep, because before prep it fails on the failed version. Then run the
+printed release command. The failed version never gets a tag.
+
 The version in the root agreement changes only when the release changes the root's shared text:
 the text above `## Project Rules` in `AGENTS.md`, the text above `## Project Practices` in the
 guides, or any of `build.sh` and `gavel/ac-template.md`. Set it to the shipping tag then, and

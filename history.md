@@ -2,6 +2,25 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.32.0
+
+Changed:
+- `gavel --version` and its aliases fail when the binary's version has no fingerprint entry. A release
+  then stops after its local commit, before install, tag and push. The check reads only the embedded
+  index, so a development build at the last released version still passes.
+
+Decisions:
+- Recover by rolling forward: leave the failed commit, index a higher patch version, prep it, then run
+  the full build and the release. The failed version never gets a tag. No step is added before prep.
+- The full build runs after prep only in this recovery, because before prep it fails on the failed
+  version. The `AGENTS.md` build rule stays as it is.
+- The recovery was proven once by hand in a scratch clone. No test nests full builds.
+
+Risks:
+- The index writer accepts any version above the newest entry. A committed entry far above the next
+  version, such as `v2.0.0` in a module without `/v2`, blocks roll-forward, because prep refuses the
+  patch. A `plan.md` idea tracks the fix.
+
 ## v0.31.0
 
 Changed:

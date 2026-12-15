@@ -174,6 +174,10 @@ func releases() catalog {
 	return c
 }
 
+// Indexed reports whether the embedded index holds fingerprints for version.
+// It reads only the index, so it neither hashes the canon nor needs a checkout.
+func Indexed(version string) bool { return len(releases()[version]) > 0 }
+
 func (c catalog) known(version, before, key, s string) bool {
 	digest := hash(s)
 	if version != "" {

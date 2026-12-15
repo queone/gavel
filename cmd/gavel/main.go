@@ -9,7 +9,7 @@ import (
 	"github.com/queone/gavel/internal/gavel"
 )
 
-const programVersion = "0.31.0"
+const programVersion = "0.32.0"
 
 const description = `Install, update and check shared project files
 github.com/queone/gavel
@@ -67,6 +67,11 @@ func main() {
 	if len(args) == 1 {
 		switch args[0] {
 		case "-v", "--version", "version":
+			// A release probes this, so a missing index entry stops it before install, tag and push.
+			if !gavel.Indexed(version) {
+				fmt.Fprintf(os.Stderr, "gavel: no fingerprints for %s; before prep, run GAVEL_INDEX=%s go test ./internal/gavel -run '^TestReleaseIndex$' -count=1; after a failed release, roll forward as README.md says\n", version, version)
+				os.Exit(2)
+			}
 			fmt.Println("gavel", version)
 			return
 		case "-h", "-?", "--help", "help":

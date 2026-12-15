@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 17
+Highest IE number used: 18
 
 ### Deferred
 
@@ -29,11 +29,9 @@ Highest IE number used: 17
 
 ### Open
 
-- IE16: Stop publication if the embedded fingerprint index lacks the shipping version.
-  Without that entry, `gavel init` and `gavel update` fail (see [v0.18.1](history.md#v0181)).
-  In a separate AC independent of IE7, evaluate checking for the entry when the release runs
-  `gavel --version`. This could stop installation, tagging and pushing without changing the shared
-  `build.sh`. Preserve development builds and test recovery after the local release commit.
+- IE18: Make the index writer accept only the next patch, minor or major version after the newest
+  index entry. Today a mistyped high entry, once committed, blocks roll-forward recovery
+  (see [v0.32.0](history.md#v0320)).
 
 - IE7: Decide how the four `build.sh` masters can share one source. Compare generating self-contained
   scripts with moving work into the `gavel` binary. Compare build and prep times, maintenance effort,
