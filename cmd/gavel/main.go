@@ -9,7 +9,7 @@ import (
 	"github.com/queone/gavel/internal/gavel"
 )
 
-const programVersion = "0.32.0"
+const programVersion = "0.32.1"
 
 const description = `Install, update and check shared project files
 github.com/queone/gavel

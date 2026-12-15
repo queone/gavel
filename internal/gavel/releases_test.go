@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -47,22 +48,44 @@ func tagFiles(t *testing.T, tag string) fs.FS {
 
 const indexPath = "releases/index.json"
 
-// writeIndex stores the fingerprints of one unreleased version. Each entry in
-// released stays as it is, and any other unreleased entry goes.
-func writeIndex(path string, released catalog, tag string, h hashes) error {
-	if !regexp.MustCompile("^v[0-9]+[.][0-9]+[.][0-9]+$").MatchString(tag) {
-		return fmt.Errorf("%s is not vX.Y.Z", tag)
+var programVersionLine = regexp.MustCompile(`(?m)^const programVersion = "([0-9]+[.][0-9]+[.][0-9]+)"`)
+
+// nextVersions lists the patch, minor and major versions after base vX.Y.Z.
+func nextVersions(base string) []string {
+	var major, minor, patch int
+	if n, err := fmt.Sscanf(base, "v%d.%d.%d", &major, &minor, &patch); n != 3 || err != nil {
+		return nil
 	}
-	if old, ok := released[tag]; ok && !maps.Equal(old, h) {
-		return fmt.Errorf("cannot replace released %s", tag)
+	return []string{
+		fmt.Sprintf("v%d.%d.%d", major, minor, patch+1),
+		fmt.Sprintf("v%d.%d.0", major, minor+1),
+		fmt.Sprintf("v%d.0.0", major+1),
 	}
-	c := catalog{tag: h}
-	for version, files := range released {
-		if versionBefore(tag, version) {
-			return fmt.Errorf("%s is below released %s", tag, version)
-		}
-		c[version] = files
+}
+
+// writeIndex stores the fingerprints of one unreleased version. The version
+// must come next after the newest released entry or the programVersion in
+// lastMain, the last commit's cmd/gavel/main.go, whichever is higher. After a
+// failed release the last commit holds the failed version, so the roll-forward
+// patch passes. Each entry in released stays as it is, and any other unreleased
+// entry goes.
+func writeIndex(path string, released catalog, lastMain, tag string, h hashes) error {
+	m := programVersionLine.FindStringSubmatch(lastMain)
+	if m == nil {
+		return fmt.Errorf("the last commit's cmd/gavel/main.go has no programVersion")
 	}
+	base := "v" + m[1]
+	if top := newest(released); top != "" && versionBefore(base, top) {
+		base = top
+	}
+	if next := nextVersions(base); !slices.Contains(next, tag) {
+		return fmt.Errorf("%s is not the next version after %s; use one of %s", tag, base, strings.Join(next, ", "))
+	}
+	c := maps.Clone(released)
+	if c == nil {
+		c = catalog{}
+	}
+	c[tag] = h
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
@@ -86,41 +109,108 @@ func writeIndex(path string, released catalog, tag string, h hashes) error {
 	return os.Rename(f.Name(), path)
 }
 
-func TestIndexWriter(t *testing.T) {
-	released := releases()
+// mainAt is a cmd/gavel/main.go that declares version tag.
+func mainAt(tag string) string {
+	return "package main\n\nconst programVersion = \"" + tag[1:] + "\"\n"
+}
+
+// indexFile writes c as an index file and returns its path and bytes.
+func indexFile(t *testing.T, c catalog) (string, string) {
+	t.Helper()
+	data, err := json.MarshalIndent(c, "", "  ")
+	must(t, err)
 	path := filepath.Join(t.TempDir(), "index.json")
-	must(t, os.WriteFile(path, index, 0644))
-	read := func() catalog {
-		t.Helper()
-		var c catalog
-		must(t, json.Unmarshal([]byte(get(t, filepath.Dir(path), "index.json")), &c))
-		return c
-	}
-	// The newest release is below no other, so only the changed hash can refuse it.
-	// A malformed version that would sort above every release must not pass as one.
-	for tag, h := range map[string]hashes{newest(released): {"AGENTS.md": "changed"}, "v0.0.1": {"AGENTS.md": "new"}, "x99.0.0": {"AGENTS.md": "new"}} {
-		if err := writeIndex(path, released, tag, h); err == nil || get(t, filepath.Dir(path), "index.json") != string(index) {
-			t.Fatal("changed a release, wrote below one or took a malformed version", tag, err)
+	must(t, os.WriteFile(path, append(data, '\n'), 0644))
+	return path, get(t, filepath.Dir(path), "index.json")
+}
+
+func readIndex(t *testing.T, path string) catalog {
+	t.Helper()
+	var c catalog
+	must(t, json.Unmarshal([]byte(get(t, filepath.Dir(path), "index.json")), &c))
+	return c
+}
+
+func sameCatalog(a, b catalog) bool {
+	return maps.EqualFunc(a, b, func(x, y hashes) bool { return maps.Equal(x, y) })
+}
+
+// refuses checks that each tag is refused and leaves the index file's bytes unchanged.
+func refuses(t *testing.T, released catalog, lastMain string, tags ...string) {
+	t.Helper()
+	path, before := indexFile(t, released)
+	for _, tag := range tags {
+		if err := writeIndex(path, released, lastMain, tag, hashes{"AGENTS.md": "new"}); err == nil || get(t, filepath.Dir(path), "index.json") != before {
+			t.Fatal("wrote", tag, err)
 		}
 	}
-	must(t, writeIndex(path, released, "v99.0.0", hashes{"AGENTS.md": "first"}))
-	kept := strings.TrimSuffix(string(index), "\n}\n") + ",\n"
-	if got := get(t, filepath.Dir(path), "index.json"); !strings.HasPrefix(got, kept) || read()["v99.0.0"]["AGENTS.md"] != "first" {
-		t.Fatal("new entry or earlier lines differ")
+}
+
+// withEntry returns a deep copy of released plus tag with hashes h, so a
+// writer that changes released in place cannot change the expectation too.
+func withEntry(released catalog, tag string, h hashes) catalog {
+	c := catalog{tag: maps.Clone(h)}
+	for version, files := range released {
+		c[version] = maps.Clone(files)
 	}
-	must(t, writeIndex(path, released, "v99.0.0", hashes{"AGENTS.md": "second"}))
-	if read()["v99.0.0"]["AGENTS.md"] != "second" {
-		t.Fatal("unreleased entry not replaced")
+	return c
+}
+
+// accepts checks that tag is written beside every released entry.
+func accepts(t *testing.T, released catalog, lastMain, tag string) {
+	t.Helper()
+	want := withEntry(released, tag, hashes{"AGENTS.md": tag})
+	path, _ := indexFile(t, released)
+	must(t, writeIndex(path, released, lastMain, tag, hashes{"AGENTS.md": tag}))
+	if !sameCatalog(readIndex(t, path), want) {
+		t.Fatal("wrong index after", tag)
 	}
-	must(t, writeIndex(path, released, "v99.1.0", hashes{"AGENTS.md": "third"}))
-	want := maps.Clone(released)
-	want["v99.1.0"] = hashes{"AGENTS.md": "third"}
-	if got := read(); !maps.EqualFunc(got, want, func(a, b hashes) bool { return maps.Equal(a, b) }) {
+}
+
+func TestIndexWriter(t *testing.T) {
+	released := catalog{"v0.30.0": {"AGENTS.md": "a"}, "v0.31.0": {"AGENTS.md": "b"}}
+	normal := mainAt("v0.31.0")
+	// A normal release: the newest entry and the last commit agree.
+	for _, tag := range []string{"v0.31.1", "v0.32.0", "v1.0.0"} {
+		accepts(t, released, normal, tag)
+	}
+	replaced := withEntry(released, "v0.31.1", hashes{"AGENTS.md": "second"})
+	moved := withEntry(released, "v0.32.0", hashes{"AGENTS.md": "third"})
+	path, _ := indexFile(t, released)
+	must(t, writeIndex(path, released, normal, "v0.31.1", hashes{"AGENTS.md": "first"}))
+	must(t, writeIndex(path, released, normal, "v0.31.1", hashes{"AGENTS.md": "second"}))
+	if !sameCatalog(readIndex(t, path), replaced) {
+		t.Fatal("unreleased entry not replaced, or a release changed")
+	}
+	must(t, writeIndex(path, released, normal, "v0.32.0", hashes{"AGENTS.md": "third"}))
+	if !sameCatalog(readIndex(t, path), moved) {
 		t.Fatal("stray unreleased entry or changed release")
 	}
+	// Too far, skipped, released and malformed versions.
+	refuses(t, released, normal, "v2.0.0", "v0.31.2", "v0.33.0", "v0.30.0", "v0.31.0", "x99.0.0", "v0.31.1-rc.1")
+	path, before := indexFile(t, released)
+	if err := writeIndex(path, released, normal, "v0.31.0", released["v0.31.0"]); err == nil || get(t, filepath.Dir(path), "index.json") != before {
+		t.Fatal("rewrote an unchanged release", err)
+	}
+	// The version line may carry a comment; a file without one refuses every tag.
+	accepts(t, released, "package main\n\nconst programVersion = \"0.31.0\" // released\n", "v0.31.1")
+	refuses(t, released, "package main\n", "v0.31.1")
 	if c := (catalog{"v0.2.0": nil, "v0.9.0": nil, "v0.10.0": nil}); newest(c) != "v0.10.0" {
 		t.Fatal(newest(c))
 	}
+}
+
+// After a failed v0.32.0 release the newest entry is v0.31.0, but the last
+// commit holds v0.32.0, so roll-forward needs v0.32.1.
+func TestIndexWriterRollForward(t *testing.T) {
+	failed := mainAt("v0.32.0")
+	released := catalog{"v0.31.0": {"AGENTS.md": "a"}}
+	accepts(t, released, failed, "v0.32.1")
+	refuses(t, released, failed, "v0.31.1", "v0.32.0")
+	// An entry above the last commit's version sets the base instead.
+	released["v0.33.0"] = hashes{"AGENTS.md": "b"}
+	accepts(t, released, failed, "v0.33.1")
+	refuses(t, released, failed, "v0.32.1")
 }
 
 func TestReleaseIndex(t *testing.T) {
@@ -129,9 +219,11 @@ func TestReleaseIndex(t *testing.T) {
 		must(t, err)
 		var released catalog
 		must(t, json.Unmarshal(old, &released))
+		last, err := exec.Command("git", "-C", "../..", "show", "HEAD:cmd/gavel/main.go").Output()
+		must(t, err)
 		h, err := fingerprints(masters, tag)
 		must(t, err)
-		must(t, writeIndex(indexPath, released, tag, h))
+		must(t, writeIndex(indexPath, released, string(last), tag, h))
 		return
 	}
 	tags, err := exec.Command("git", "tag", "--list", "v[0-9]*").Output()

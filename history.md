@@ -2,6 +2,18 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.32.1
+
+Changed:
+- The fingerprint index writer accepts only the next patch, minor or major version after the higher
+  of the newest entry and the `programVersion` in the last commit. A mistyped far version, such as
+  `v2.0.0`, is refused before it can be committed. This closes the v0.32.0 risk.
+- The writer also refuses to rewrite a released entry, even with unchanged fingerprints.
+
+Decisions:
+- The last commit's version joins the base so roll-forward still works: after a failed release it holds
+  the failed version, while the newest entry is the release before it.
+
 ## v0.32.0
 
 Changed:

@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 18
+Highest IE number used: 19
 
 ### Deferred
 
@@ -29,9 +29,14 @@ Highest IE number used: 18
 
 ### Open
 
-- IE18: Make the index writer accept only the next patch, minor or major version after the newest
-  index entry. Today a mistyped high entry, once committed, blocks roll-forward recovery
-  (see [v0.32.0](history.md#v0320)).
+- IE19: Say what each doc holds, so a README stays a guide for users.
+  READMEs grew to 400-700 lines in adopters, because each AC's doc update
+  added edge cases there. Draft: keep `README.md` to purpose, install,
+  quick start, commands and settings; put detailed behavior in its own
+  `arch.md` section, apart from the design sections, not in a separate
+  reference doc; state each fact once and link to it. Review the guide
+  line that moves help `Overview` and `Notes` into the README. Judge the
+  rule in a Plain session.
 
 - IE7: Decide how the four `build.sh` masters can share one source. Compare generating self-contained
   scripts with moving work into the `gavel` binary. Compare build and prep times, maintenance effort,

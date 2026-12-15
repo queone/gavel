@@ -221,15 +221,16 @@ Before prep, run
 `GAVEL_INDEX=vX.Y.Z go test ./internal/gavel -run '^TestReleaseIndex$' -count=1`
 with the shipping tag. It writes that release's fingerprints to `internal/gavel/releases/index.json`.
 The hashes cover the owned bytes of each file and the full copies used for init.
-Each entry in the last commit is a released one. The command keeps those as they are. It fails
-if the tag is not `vX.Y.Z`, would change a released entry or is below one. It replaces an uncommitted entry, so run it again
+Each entry in the last commit is a released one. The command keeps those as they are. It accepts
+only the next patch, minor or major version after the higher of the newest entry and the
+`programVersion` in the last commit. It replaces an uncommitted entry, so run it again
 after a later change to a master or to the tag. A test run without `GAVEL_INDEX` writes nothing.
 
 `gavel --version` fails when its version has no entry, so a release without one stops after the
 local commit, with `--version failed with exit status`. Roll forward; a rerun fails the same way.
 Check that `go run ./cmd/gavel --version` names the missing version and that `HEAD` holds the release
-message. Leave that commit in place. Run the command above with a patch version above the failed
-version and every entry, then prep that version with a message that names no AC. For this recovery
+message. Leave that commit in place. Run the command above with the next patch after the failed
+version, or the patch its refusal names, then prep that version with a message that names no AC. For this recovery
 only, run the full build after prep, because before prep it fails on the failed version. Then run the
 printed release command. The failed version never gets a tag.
 
