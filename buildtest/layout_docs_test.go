@@ -353,6 +353,9 @@ func TestActivePlanMove(t *testing.T) {
 		t.Fatal("old plan directory remains")
 	}
 	applyMigrationExample(t, f.dir)
+	// Update wrote the shipped launcher; pin it to the gavel under test.
+	launcher := filepath.Join(f.dir, "build.sh")
+	writeBuildFixture(t, launcher, pinForTest(t, mustRead(t, launcher)), 0o755)
 	if out, err := f.build(t, nil); err != nil {
 		t.Fatalf("migrated build: %v %s", err, out)
 	}

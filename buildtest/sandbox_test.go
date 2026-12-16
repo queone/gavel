@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,8 +17,8 @@ var sandboxCacheLines = regexp.MustCompile(`(?m)^==> Codex sandbox: command inst
 
 // TestGoBuildUnderSandboxMarkerInstallsIntoTemporaryFolder runs a full build
 // under the Codex marker after an ordinary build installed staticcheck and the
-// utilities: caches and installs go to one owned temp folder, the installed
-// utilities stay as they were, and the temp folder is gone at the end.
+// utilities: the Go cache persists across launches, and installs and the
+// staticcheck cache stay in the build's temporary folder.
 func TestGoBuildUnderSandboxMarkerInstallsIntoTemporaryFolder(t *testing.T) {
 	t.Parallel()
 	f := newGoBuildFixture(t)
@@ -48,9 +49,9 @@ func TestGoBuildUnderSandboxMarkerInstallsIntoTemporaryFolder(t *testing.T) {
 	if match == nil || strings.Index(out, match[0]) > strings.Index(out, "==> Check markdown") {
 		t.Fatalf("the sandbox heading and cache lines do not open the build:\n%s", out)
 	}
-	owned := filepath.Dir(match[1])
-	if filepath.Dir(match[2]) != owned || filepath.Dir(owned) != f.tmpRoot {
-		t.Fatalf("cache lines do not name one owned temp folder: %q %q", match[1], match[2])
+	private := "gavel-launch-" + strconv.Itoa(os.Getuid())
+	if match[1] != filepath.Join(f.tmpRoot, private, "go-cache") || filepath.Dir(filepath.Dir(match[2])) != f.tmpRoot {
+		t.Fatalf("wrong Go or staticcheck cache: %q %q", match[1], match[2])
 	}
 	seen := map[string]bool{}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(mustRead(t, f.trace+".env"))), "\n") {
@@ -76,19 +77,12 @@ func TestGoBuildUnderSandboxMarkerInstallsIntoTemporaryFolder(t *testing.T) {
 	if !strings.Contains(out, "    Codex sandbox: installed commands were not updated; run ./build.sh outside the sandbox to install.\n") || strings.Contains(out, "\n    installed: ") {
 		t.Fatalf("build under the marker misreported its installs:\n%s", out)
 	}
-	moves := traceFields(f.traceText(t), "mv ")
-	if len(moves) != len(fixtureUtilities) {
-		t.Fatalf("install moves=%v", moves)
-	}
-	for _, move := range moves {
-		if !strings.HasPrefix(move[len(move)-1], filepath.Join(owned, "installed")+"/") {
-			t.Errorf("install move left the owned temp folder: %v", move)
-		}
-	}
 	if after := f.installed(t); !maps.Equal(after, before) {
 		t.Fatalf("build under the marker changed installed utilities: %v", after)
 	}
-	assertEmptyDir(t, f.tmpRoot)
+	if entries, err := os.ReadDir(f.tmpRoot); err != nil || len(entries) != 1 || entries[0].Name() != private {
+		t.Fatalf("expected only %s after the build, got %v, %v", private, entries, err)
+	}
 }
 
 // TestGoReleaseSignalCleansOwnedOutputs sends TERM from inside a release's

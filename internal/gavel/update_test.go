@@ -79,6 +79,7 @@ func (c catalog) invoke(t *testing.T, want int, args ...string) string {
 	return out.String() + stderr.String()
 }
 
+//gavel:serial it changes the working folder
 func TestOlderIdentity(t *testing.T) {
 	for _, stack := range []string{"go", "rust"} {
 		root := t.TempDir()
@@ -109,6 +110,7 @@ func TestOlderIdentity(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestRealChanges(t *testing.T) {
 	for _, name := range []string{shared[1], script, child, contract, guide} {
 		t.Run(name, func(t *testing.T) {
@@ -140,6 +142,7 @@ func TestRealChanges(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestFalseIdentity(t *testing.T) {
 	root := t.TempDir()
 	dir, lib, c := previous(t, root, "go")
@@ -154,6 +157,7 @@ func TestFalseIdentity(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestGitPreflight(t *testing.T) {
 	for _, kind := range []string{"staged", "unstaged", "index-only", "guide", "child", "untracked", "ignored", "deleted", "conflict", "git-error"} {
 		t.Run(kind, func(t *testing.T) {
@@ -229,6 +233,7 @@ func TestGitPreflight(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestOutsideWriteSet(t *testing.T) {
 	dir, lib, c := previous(t, t.TempDir(), "go", script)
 	baseline(t, dir, lib)
@@ -243,6 +248,7 @@ func TestOutsideWriteSet(t *testing.T) {
 	c.invoke(t, 0, "drift", dir)
 }
 
+//gavel:serial it changes the environment and the working folder
 func TestUpdateSelectionWithChildren(t *testing.T) {
 	v := current(t)
 	t.Setenv("XDG_CONFIG_HOME", "relative")
@@ -279,6 +285,7 @@ func TestUpdateSelectionWithChildren(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestGitFileMode(t *testing.T) {
 	dir, lib, c := previous(t, t.TempDir(), "go")
 	baseline(t, dir, lib)

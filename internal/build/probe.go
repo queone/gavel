@@ -1,0 +1,431 @@
+package build
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// versionProbe runs the utility's --version in a private process group whose
+// leader owns the 5-second deadline, so losing the build cannot disarm it. The
+// leader records the utility's exit status, then ends its whole group, which
+// also stops children that hold the output files.
+const versionProbe = `"$1" --version </dev/null >"$2" 2>"$3" &
+pid=$!
+(sleep 5; kill -KILL 0) &
+wait "$pid"
+printf '%s\n' "$?" >"$4"
+kill -KILL 0
+`
+
+// probeDir makes a probe workspace in the build's own folder.
+func (b *builder) probeDir(kind string) (string, error) {
+	b.mu.Lock()
+	root := b.owned
+	b.mu.Unlock()
+	if root == "" {
+		root = tmpRoot(b.getenv("TMPDIR"))
+	}
+	return os.MkdirTemp(root, "gavel-"+kind+".")
+}
+
+// validateVersion checks that the compiled utility's --version prints exactly
+// "<utility> v<version>" on standard output, nothing on standard error, and
+// exits 0 within 5 seconds.
+func (b *builder) validateVersion(binary, utility, declared string) error {
+	dir, err := b.probeDir("version")
+	if err != nil {
+		return fmt.Errorf("utility %s: create version probe workspace: check temporary-directory permissions and retry", utility)
+	}
+	defer os.RemoveAll(dir)
+	stdout, stderr, status := filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr"), filepath.Join(dir, "status")
+	cmd := b.command("/bin/sh", "-c", versionProbe, "probe", binary, stdout, stderr, status)
+	cmd.SysProcAttr = ownGroup()
+	b.mu.Lock()
+	err = cmd.Start()
+	if err == nil {
+		b.group = cmd.Process.Pid
+	}
+	b.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("utility %s: --version probe failed to report its status", utility)
+	}
+	_ = cmd.Wait()
+	b.mu.Lock()
+	killGroup(b.group)
+	b.group = 0
+	b.mu.Unlock()
+
+	result, err := os.ReadFile(status)
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("utility %s: --version timed out after 5 seconds", utility)
+	}
+	code, convErr := strconv.Atoi(strings.TrimSuffix(string(result), "\n"))
+	if err != nil || convErr != nil {
+		return fmt.Errorf("utility %s: --version probe failed to report its status", utility)
+	}
+	want := utility + " v" + declared
+	if code != 0 {
+		return fmt.Errorf("utility %s: --version failed with exit status %d; implement --version to print %s", utility, code, want)
+	}
+	out, _ := os.ReadFile(stdout)
+	if string(out) != want+"\n" {
+		return fmt.Errorf("utility %s: --version output %s; expected exactly %s on stdout; print the v form and rebuild",
+			utility, goQuote(strings.ReplaceAll(string(out), "\n", " ")), goQuote(want))
+	}
+	if info, err := os.Stat(stderr); err != nil || info.Size() > 0 {
+		return fmt.Errorf("utility %s: --version wrote diagnostics to stderr; write only %s to stdout", utility, want)
+	}
+	return nil
+}
+
+var customSection = regexp.MustCompile(`^[A-Z][a-z]+$`)
+
+// validateHelp checks the compiled utility's help against the help rules and
+// its README's Usage block.
+func (b *builder) validateHelp(binary, utility, declared string) error {
+	fail := func(msg string) error { return fmt.Errorf("utility %s: %s", utility, msg) }
+	module := goModule(b.dir, true)
+	if module == "" {
+		return fail("help probe needs the module line in go.mod")
+	}
+	dir, err := b.probeDir("help")
+	if err != nil {
+		return fail("create help probe workspace: check temporary-directory permissions and retry")
+	}
+	defer os.RemoveAll(dir)
+	var outputs [][]byte
+	for i, flag := range []string{"-h", "-?", "--help"} {
+		out, errOut := filepath.Join(dir, fmt.Sprint("out", i)), filepath.Join(dir, fmt.Sprint("err", i))
+		outFile, err1 := os.Create(out)
+		errFile, err2 := os.Create(errOut)
+		if err1 != nil || err2 != nil {
+			return fail("create help probe workspace: check temporary-directory permissions and retry")
+		}
+		cmd := b.command(binary, flag)
+		cmd.Stdout, cmd.Stderr = outFile, errFile
+		runErr := b.run(cmd)
+		outFile.Close()
+		errFile.Close()
+		code := 0
+		if runErr != nil {
+			code = exitStatus(runErr)
+		}
+		if info, err := os.Stat(errOut); code != 0 || err != nil || info.Size() > 0 {
+			return fail(fmt.Sprintf("%s exited %d or wrote to stderr; print the help on stdout and exit 0", flag, code))
+		}
+		data, _ := os.ReadFile(out)
+		outputs = append(outputs, data)
+	}
+	help := outputs[0]
+	if !bytes.Equal(help, outputs[1]) || !bytes.Equal(help, outputs[2]) {
+		return fail("-h, -?, and --help print different help")
+	}
+	if bytes.IndexByte(help, 0x1b) >= 0 {
+		return fail("help carries an escape sequence without a terminal")
+	}
+	all := lines(help)
+	line := func(n int) string {
+		if n <= len(all) {
+			return all[n-1]
+		}
+		return ""
+	}
+	if line(1) != utility+" v"+declared {
+		return fail("help line 1 must be exactly '" + utility + " v" + declared + "'")
+	}
+	if l := line(2); l == "" || strings.HasSuffix(l, ".") {
+		return fail("help line 2 must be a one-line description with no trailing period")
+	}
+	if l := line(3); l != module && !strings.HasPrefix(l, module+"/") {
+		return fail("help line 3 must be the utility's URL without a scheme: " + module + " or " + module + "/<path>")
+	} else if strings.Contains(l, "://") || strings.Contains(l, " ") {
+		return fail("help line 3 must carry the URL alone with no scheme")
+	}
+	if line(4) != "" || line(5) != "Usage" {
+		return fail("help line 4 must be blank and line 5 must be Usage")
+	}
+	body := all[min(5, len(all)):]
+	if len(body) > 0 && !bytes.HasSuffix(help, []byte("\n")) {
+		body = body[:len(body)-1]
+	}
+	last, custom, options := 0, 0, false
+	for _, l := range body {
+		if l == "" || l[0] == ' ' {
+			continue
+		}
+		rank := 0
+		switch l {
+		case "Commands":
+			rank = 1
+		case "Options":
+			rank, options = 2, true
+		case "Examples":
+			rank = 4
+		case "Usage", "Overview", "Notes":
+			return fail("heading " + l + ": Usage appears once; Overview belongs in the README and Notes in arch.md Behavior")
+		default:
+			if !customSection.MatchString(l) {
+				return fail("help text outside a section: " + l)
+			}
+			rank = 3
+			if custom++; custom > 1 {
+				return fail("second utility-specific section " + l + "; at most one is allowed")
+			}
+		}
+		if rank <= last {
+			return fail("section " + l + " is out of order; the order is Usage, Commands, Options, one other, Examples")
+		}
+		last = rank
+	}
+	if !options {
+		return fail("help has no Options section")
+	}
+	readme := "cmd/" + utility + "/README.md"
+	if data, err := os.ReadFile(filepath.Join(b.dir, readme)); err == nil {
+		if !bytes.Equal(usageBlock(data), help) {
+			return fail(readme + " '### Usage' text block differs from the help; paste the plain help output there")
+		}
+	}
+	return nil
+}
+
+// usageBlock returns the first text block after a ### Usage heading, each
+// line ending in a newline.
+func usageBlock(readme []byte) []byte {
+	var block bytes.Buffer
+	state := 0
+	for _, line := range lines(readme) {
+		switch {
+		case line == "### Usage":
+			state = 1
+		case state == 1 && line == "```text":
+			state = 2
+		case state == 2 && line == "```":
+			return block.Bytes()
+		case state == 2:
+			block.WriteString(line)
+			block.WriteByte('\n')
+		}
+	}
+	return block.Bytes()
+}
+
+// install copies the compiled utility beside its destination, then renames
+// it into place, so the destination is never half written.
+func (b *builder) install(compiled, dest, utility string) error {
+	if regularOrAbsent(dest) != nil {
+		return fmt.Errorf("utility %s: installed destination must be absent or a regular file: %s", utility, dest)
+	}
+	staging, err := os.CreateTemp(filepath.Dir(dest), ".gavel-install-"+utility+".")
+	if err != nil {
+		return fmt.Errorf("utility %s: create adjacent installation staging file failed: %s", utility, filepath.Dir(dest))
+	}
+	b.mu.Lock()
+	b.temps = append(b.temps, staging.Name())
+	b.mu.Unlock()
+	data, err := os.ReadFile(compiled)
+	if err == nil {
+		_, err = staging.Write(data)
+	}
+	if closeErr := staging.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Chmod(staging.Name(), 0o755)
+	}
+	if err == nil {
+		err = b.rename(staging.Name(), dest)
+	}
+	if err != nil {
+		os.Remove(staging.Name())
+		return fmt.Errorf("utility %s: install failed: %v", utility, err)
+	}
+	b.mu.Lock()
+	b.temps = b.temps[:len(b.temps)-1]
+	b.mu.Unlock()
+	return nil
+}
+
+// cacheWritable reports whether dir is an absolute path that the build can
+// create and write a subfolder and a file in. It removes its probe.
+func (b *builder) cacheWritable(dir string) bool {
+	if !filepath.IsAbs(dir) || os.MkdirAll(dir, 0o755) != nil {
+		return false
+	}
+	probe, err := os.MkdirTemp(dir, ".gavel-probe.")
+	if err != nil {
+		return false
+	}
+	b.mu.Lock()
+	b.probe = probe
+	b.mu.Unlock()
+	err = os.WriteFile(filepath.Join(probe, "probe"), nil, 0o644)
+	if os.RemoveAll(probe) != nil {
+		return false
+	}
+	b.mu.Lock()
+	b.probe = ""
+	b.mu.Unlock()
+	return err == nil
+}
+
+// sandboxSetup prepares a build inside the Codex macOS sandbox. It keeps
+// each inherited cache that the build can write to and moves each other one
+// into the build's own folder, which the build removes when it ends.
+func (b *builder) sandboxSetup(owned string) error {
+	fmt.Fprintf(b.stdout, "%s\n", b.yel7("==> Codex sandbox: command installs use this build's temporary folder"))
+	cmd := b.command("go", "env", "GOCACHE")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	goCache := ""
+	if b.run(cmd) == nil {
+		goCache = strings.TrimRight(out.String(), "\n")
+	}
+	if !b.cacheWritable(goCache) {
+		goCache = filepath.Join(owned, "go-cache")
+		if err := os.MkdirAll(goCache, 0o755); err != nil {
+			return fmt.Errorf("build: create temporary Go build cache failed: %s", goCache)
+		}
+		b.setenv("GOCACHE", goCache)
+	}
+	staticCache := b.getenv("STATICCHECK_CACHE")
+	if staticCache == "" {
+		staticCache = b.getenv("HOME") + "/Library/Caches/staticcheck"
+	}
+	if !b.cacheWritable(staticCache) {
+		staticCache = filepath.Join(owned, "staticcheck-cache")
+		if err := os.MkdirAll(staticCache, 0o755); err != nil {
+			return fmt.Errorf("build: create temporary staticcheck cache failed: %s", staticCache)
+		}
+		b.setenv("STATICCHECK_CACHE", staticCache)
+	}
+	fmt.Fprintf(b.stdout, "    Go build cache: %s\n", goCache)
+	fmt.Fprintf(b.stdout, "    staticcheck cache: %s\n\n", staticCache)
+	return nil
+}
+
+var goRelease = regexp.MustCompile(`^go[0-9]+\.[0-9]+(\.[0-9]+)?$`)
+
+// minorLine returns <major>.<minor> for a Go release version, or "".
+func minorLine(version string) string {
+	if !goRelease.MatchString(version) {
+		return ""
+	}
+	parts := strings.Split(version[2:], ".")
+	return parts[0] + "." + parts[1]
+}
+
+// staticcheckPinned reports whether path is the pinned staticcheck: its build
+// information names the pin's package and module version with no
+// replacement, a patch version of the active Go minor version built it, and
+// it starts. When either Go version is not a release, the two must be equal.
+func (b *builder) staticcheckPinned(path string) bool {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || !searchable(path) {
+		return false
+	}
+	quiet := func(name string, args ...string) (string, bool) {
+		cmd := b.command(name, args...)
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		ok := b.run(cmd) == nil
+		return out.String(), ok
+	}
+	info, ok := quiet("go", "version", "-m", path)
+	if !ok {
+		return false
+	}
+	goVersion, ok := quiet("go", "env", "GOVERSION")
+	if goVersion = strings.TrimRight(goVersion, "\n"); !ok || goVersion == "" {
+		return false
+	}
+	pkg, version, _ := strings.Cut(staticcheckPin, "@")
+	module := strings.TrimSuffix(pkg, "/cmd/staticcheck")
+	built, named, pinned, replaced, last := false, false, false, false, ""
+	for i, line := range lines([]byte(info)) {
+		if i == 0 {
+			head := strings.Split(line, ": ")
+			v := head[len(head)-1]
+			built = v == goVersion || minorLine(goVersion) != "" && minorLine(v) == minorLine(goVersion)
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		field := func(n int) string {
+			if n < len(fields) {
+				return fields[n]
+			}
+			return ""
+		}
+		if field(1) == "=>" {
+			if last == "mod" {
+				replaced = true
+			}
+			continue
+		}
+		last = field(1)
+		switch field(1) {
+		case "path":
+			named = field(2) == pkg
+		case "mod":
+			pinned = field(2) == module && field(3) == version
+		}
+	}
+	if !built || !named || !pinned || replaced {
+		return false
+	}
+	_, ok = quiet(path, "-version")
+	return ok
+}
+
+// ensureStaticcheck returns the pinned staticcheck, installing it when the
+// bin folder lacks it. It never runs PATH's staticcheck or @latest.
+func (b *builder) ensureStaticcheck(binDir, ext, owned string, sandboxed bool) (string, error) {
+	path := binDir + "/staticcheck" + ext
+	if b.staticcheckPinned(path) {
+		fmt.Fprintf(b.stdout, "    already installed: %s\n", b.grn3(staticcheckPin))
+		return path, nil
+	}
+	fmt.Fprintf(b.stdout, "    installing: %s\n", b.grn3(staticcheckPin))
+	if !sandboxed {
+		return path, b.streaming("go", "install", staticcheckPin)
+	}
+	// A sandboxed build never writes to the real bin folder.
+	tools := filepath.Join(owned, "tools")
+	saved := b.env
+	b.setenv("GOBIN", tools)
+	err := os.MkdirAll(tools, 0o755)
+	if err == nil {
+		err = b.streaming("go", "install", staticcheckPin)
+	}
+	b.env = saved
+	if err != nil {
+		if err != errQuiet {
+			fmt.Fprintln(b.stderr, err)
+		}
+		fmt.Fprintln(b.stderr, "Codex sandbox: run ./build.sh outside the sandbox once to install staticcheck.")
+		return "", errQuiet
+	}
+	return filepath.Join(tools, "staticcheck"+ext), nil
+}
+
+var exportData = regexp.MustCompile(`export data version [0-9]+ is greater than maximum supported version [0-9]+`)
+
+// staticcheckHint names the pin, the active toolchain, and both remedies when
+// the pinned staticcheck cannot decode the toolchain's export data.
+func (b *builder) staticcheckHint(out string) error {
+	if !exportData.MatchString(out) {
+		return errors.New("staticcheck found issues")
+	}
+	toolchain := b.getenv("GOTOOLCHAIN")
+	if toolchain == "" {
+		toolchain = "auto"
+	}
+	_, version, _ := strings.Cut(staticcheckPin, "@")
+	return fmt.Errorf("staticcheck %s cannot decode export data from GOTOOLCHAIN=%s\n"+
+		"fix: keep go.mod on a Go version this staticcheck release supports, or bump the staticcheck pin in gavel build after its release notes name this Go version", version, toolchain)
+}

@@ -10,6 +10,7 @@ import (
 	"testing"
 )
 
+//gavel:serial it changes the environment and the working folder
 func TestSelection(t *testing.T) {
 	root := t.TempDir()
 	a := fresh(t, filepath.Join(root, "framework"), "go")
@@ -76,6 +77,7 @@ func TestSelection(t *testing.T) {
 	unchanged(t, root, before)
 }
 
+//gavel:serial it changes the working folder
 func TestInitCollisions(t *testing.T) {
 	v := current(t)
 	for _, name := range append(append([]string{script, ".gitignore"}, shared...), starters...) {
@@ -90,6 +92,7 @@ func TestInitCollisions(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestVersions(t *testing.T) {
 	dir := fresh(t, t.TempDir(), "go")
 	v := current(t)
@@ -133,6 +136,7 @@ func TestVersions(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestInitScope(t *testing.T) {
 	root := t.TempDir()
 	v := current(t)
@@ -161,6 +165,7 @@ func TestInitScope(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestBadTargets(t *testing.T) {
 	dir := fresh(t, t.TempDir(), "go")
 	invoke(t, 2, "unknown")
@@ -198,6 +203,7 @@ func TestBadTargets(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the environment and the working folder
 func TestListAndPermissions(t *testing.T) {
 	dir := fresh(t, t.TempDir(), "go")
 	put(t, dir, "go.mod", "module github.com/queone/gavel\n")

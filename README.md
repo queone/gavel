@@ -36,6 +36,13 @@ It leaves child repositories alone. It refuses if any destination exists.
 Add local rules under `## Project Rules` and
 local guide text under `## Project Practices`.
 
+In a Go project, `./build.sh` runs `gavel build`, which holds the build. The script pins one `gavel`
+release in its `_build_pin` line, which it installs once into a cache that only you can write.
+Start-up works offline once that binary is cached. The first install needs the Go modules and a usable
+Go toolchain.
+Each executed top-level test must pause, skip, or carry a `//gavel:serial <reason>` line.
+See [Making Go tests parallel](#making-go-tests-parallel).
+
 In a DOC project, `./build.sh` checks Markdown identifiers and the layout of `plan.md` without writing
 files. Choose one release format for the project, either `vX.Y.Z` or a date such as `v26.12.14a`.
 For dated releases, start with `a` each day and use the next letter for each later release that day.
@@ -117,6 +124,19 @@ For a Govna project use the [hand steps](#moving-from-govna) instead.
    `GAVEL_PREP_VALIDATION_TOKEN` and `GAVEL_PREP_CARGO_TARGET_DIR` wherever configured.
 5. Run `gavel drift` and `./build.sh`. Review the change and release it in this project.
    Prep selects the approved AC from `gavel/`.
+
+## Making Go tests parallel
+
+From v0.34.0 the Go build checks parallel and serial runs. `gavel update` does not change test
+code, so convert the tests in the change that updates a Go project:
+
+1. Run `./build.sh`. The step "Check that tests run in parallel" names each test to convert.
+2. Call `t.Parallel()` in each named test. Mark a test serial instead, with
+   `//gavel:serial <what it changes>` on the line right above its `func` line, when it changes the
+   environment, the working folder or package state, itself or through a helper.
+3. Run `go test -race -count=3 ./...` once in each module, the children's too.
+4. When a parallel run exposes a real bug, mark that test serial and name the bug as its reason.
+   Record the bug in the project's `plan.md`, and fix it later.
 
 ## Former children
 
@@ -239,5 +259,8 @@ the text above `## Project Rules` in `AGENTS.md`, the text above `## Project Pra
 guides, or any of `build.sh` and `gavel/ac-template.md`. Set it to the shipping tag then, and
 leave `vX.Y.Z` in the master. The full build fails until you do. In any other release the root
 keeps its older version, which `gavel drift` treats as clean.
+In the same way, a release that changes the code under `internal/build` sets `_build_pin` in
+`canon/stacks/go/build.sh` to the shipping tag, so Go projects drift only when their build changes.
+The full build fails until you do. When such a release rolls forward, move the pin to the new version too.
 Run the full build from a checkout with all tags. Prep sets the binary version.
 A development build refuses writes if its embedded files differ from its version's fingerprints.

@@ -39,7 +39,7 @@ copies. A `canon/` path names a master.
 | Plain reports | 04 | `## Plan` and `## Review`; each agent's own config holds chat style. |
 | Direct change or AC, approval and scope | 14-23 | `## Plan` and `## Changes`; `gavel/ac-template.md`. |
 | Checks, review and the report | 25-29 49 | `## Changes`, `## Review` and `## Consultation`; `gavel/build-release.md`; `build.sh`; `parle`. |
-| Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep `build.sh` self-contained. |
+| Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep the Bash `build.sh` masters self-contained. |
 | Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. We omitted 37 and 39 because no observed failure justified general data rules. |
 | Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go, Rust and Swift check compiled utility versions. Go also checks help output. |
@@ -142,7 +142,8 @@ For a new Go project, the paths on the right start at the project's root.
 A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust and Swift each supply
 their own build and release guide and development guidelines.
 For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the table.
-Each script is self-contained. The Rust script uses Cargo and the Swift script uses SwiftPM. In both,
+Each Bash script is self-contained, but the Go script's build runs through `gavel build`; see
+[Behavior](#behavior). The Rust script uses Cargo and the Swift script uses SwiftPM. In both,
 a full build installs utilities, including the build after prep edits, and release verifies the
 prepared tree and commits, tags and pushes without rebuilding. Swift's tag versions the package.
 Each executable target declares its utility version in `ProgramVersion.swift`.
@@ -212,7 +213,8 @@ The local rules stay in `gavel`.
 ### Checking released copies
 
 The binary embeds the canon for its own version. Each project runs its own Bash copy of
-`build.sh`, so different releases can use different build logic. The release index holds SHA-256
+`build.sh`, and a Go project runs the `gavel build` its copy pins, so different releases can use
+different build logic. The release index holds SHA-256
 hashes by master path and tag. A versioned parent and its children must match that tag. For
 earlier gavel releases, the tag's guide paths determine which names to hash. Update checks the
 project's existing layout against those hashes. It checks Git at each original path before
@@ -227,6 +229,74 @@ approval stops and release.
 [Updating an earlier gavel project](README.md#updating-an-earlier-gavel-project),
 [Moving from Govna](README.md#moving-from-govna), [Checking for drift](README.md#checking-for-drift)
 and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
+
+## Behavior
+
+### Go builds through `gavel build`
+
+- The Go `build.sh` keeps prep and release in Bash. Every other command runs its launcher, which
+  passes the script's arguments to `gavel build go <pin>`.
+- `_build_pin` names a `gavel` release. The launcher runs its own copy from
+  `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/<pin>/<uname -s>-<uname -m>/gavel`, or `gavel.exe` on
+  Windows. It never runs a `gavel` found on `PATH`. The launcher checks the `gavel` cache
+  folder, its pin and platform folders, and the binary. Each must belong to the user, be closed
+  to others' writes and carry no access control list. It refuses a symbolic link at any of those paths.
+- On a cache miss it runs `go install github.com/queone/gavel/cmd/gavel@<pin>` into a private
+  stage inside the key folder, then moves the binary into place, so two builds at once cannot
+  break each other. Start-up works offline once the binary is cached. A first install needs the
+  modules and a usable Go toolchain; when it fails, the launcher prints Go's output and says so.
+- The launcher replaces itself with `gavel`, so a build's message and exit status pass through
+  unchanged.
+- In `gavel` itself the launcher builds `./cmd/gavel` into a private `gavel-self.*` folder in the
+  temporary folder and runs it with the pin `worktree`, naming the folder in `GAVEL_LAUNCH_COPY`.
+  That binary removes itself and then the folder, if empty, as it starts. `gavel build` refuses, with exit 2, a missing pin, a pin other than its own version, and
+  `worktree` outside `gavel`.
+- When a cache miss cannot write the pin or platform folder, the launcher uses the private
+  temporary folder `gavel-launch-<uid>`. It reuses a cached pin from either folder before installing,
+  including when the normal folder becomes writable again. Under `CODEX_SANDBOX=seatbelt`, when Go's own
+  cache is not writable, full builds use `go-cache` in that folder on both cold and warm starts.
+- `go.mod`, `Cargo.toml` and `Package.swift` name the stack. More than one, or one that differs
+  from the launcher's stack, stops the build with exit 1 and names them. With none, the
+  launcher's stack decides. Rust, Swift and DOC launchers are refused with exit 2 until their
+  builds move.
+- The pin moves only in a release that changes the code under `internal/build`. When `gavel`
+  builds itself, the step "Check the launcher's gavel pin" reads the pin from the Go master. If
+  that tag exists, the non-test files under `internal/build`, untracked and ignored ones too,
+  must match it. A pin that the last commit's index holds must have its tag. Otherwise the pin
+  must equal the newest release in the index. `internal/build` imports only the standard
+  library; the one line in `cmd/gavel/main.go` that calls it is outside the check.
+- `gavel build` runs only on Unix systems, as `build.sh` does. `gavel` still compiles elsewhere.
+- Each child builds before the parent pins its Go toolchain, so the child's launcher starts with
+  the caller's `GOTOOLCHAIN`.
+- Install writes each utility to a temporary file beside its destination, then renames it.
+
+### The parallel-test check
+
+- The build reads `go test -json`. Quiet mode holds each package's output until Go reports its result.
+  A passing package prints its result line. A failing package prints its entire output in order,
+  including logs from tests that passed. Compiler diagnostics for a failed package and its dependencies
+  print once in build order. When compiler messages arrive, quiet mode holds later reports until
+  all outcomes are known so that shared messages keep their order. A failed run ends with one overall `FAIL`.
+  With `-v` the build prints each output event as it arrives. The check runs after the tests pass.
+- Every execution of a top-level test must pause, skip, or carry `//gavel:serial <reason>` on the line
+  right above its `func` declaration. Go emits a `pause` event when the test or a helper calls
+  `Parallel()`. Each repeated run needs its own pause, skip or mark. A subtest's pause counts only
+  for the subtest. Skipped runs pass. Example and fuzz functions are exempt.
+- The check fails, naming file, line and test, on a test that is neither, a serial line without
+  a reason, and a serial test that calls `Parallel()`.
+- Before running the tests, the build uses `go list` to select the internal and external test files.
+  It reads their declarations from the configured Go source overlay when one is set. A test that
+  rewrites its own file keeps the mark captured before it ran. Sources must stay stable through
+  compilation. Go applies the build tags, `go.mod` ignore directives, `testdata` and module boundaries.
+  If both test packages declare the same test name, rename one so each run has a single source.
+  An executed test with no known declaration is reported by package.
+- Go itself panics when one test calls both `t.Setenv` and `t.Parallel()`. For `os.Setenv`, a text
+  check looks for `os.Setenv(` inside the declared function body. It misses calls in helpers, calls
+  through another import name, parenthesized calls and calls split across lines. It can match text
+  in a string or a call on a local variable named `os`.
+- Mark a test serial by hand when it changes the working folder, the environment through
+  a helper, or package state.
+- On success it prints the counts of parallel and serial runs.
 
 ## From request to release
 

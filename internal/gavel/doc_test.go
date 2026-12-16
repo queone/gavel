@@ -22,6 +22,7 @@ var docFiles = map[string]string{
 	".gitignore":           "doc/starters/.gitignore",
 }
 
+//gavel:serial it changes the working folder
 func TestDocInit(t *testing.T) {
 	dir := fresh(t, filepath.Join(t.TempDir(), "Doc project"), doc)
 	for name, key := range docFiles {
@@ -87,6 +88,7 @@ Highest IE number used: 0
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestDocUpdate(t *testing.T) {
 	dir := fresh(t, filepath.Join(t.TempDir(), "Doc project"), doc)
 	local := map[string]string{}
@@ -137,6 +139,8 @@ func TestDocUpdate(t *testing.T) {
 }
 
 // TestDocUpgrade models an earlier DOC release so both shared sections must change.
+//
+//gavel:serial it changes the working folder
 func TestDocUpgrade(t *testing.T) {
 	const tag = "v0.29.0"
 	oldPlan, err := fs.ReadFile(tagFiles(t, tag), docFiles["plan.md"])
@@ -199,6 +203,7 @@ func testDocUpgrade(t *testing.T, plan, starterHash string) {
 	invoke(t, 0, "drift", dir)
 }
 
+//gavel:serial it changes the working folder
 func TestDocSelection(t *testing.T) {
 	root := t.TempDir()
 	dir := fresh(t, filepath.Join(root, "doc"), doc)
@@ -223,6 +228,7 @@ func TestDocSelection(t *testing.T) {
 // The version changes the agreement digests. The prep and release fixes
 // also change every existing stack's script in the first DOC release.
 func TestDocFirstRelease(t *testing.T) {
+	t.Parallel()
 	const before = "v0.19.0"
 	c, first := releases(), firstRelease[doc]
 	if len(c[first]) == 0 || len(c[before]) == 0 {

@@ -15,22 +15,15 @@ import (
 	"time"
 )
 
-// sequential names each top-level build test that does not call t.Parallel,
-// with the reason.
-var sequential = map[string]string{
-	"TestVersionProbeDeadline": "its timing checks must not share the package with the parallel tests, " +
-		"so it runs first and alone; its cases run in parallel with one another",
-}
-
 // allowedGetenv matches the variables a build test may read from the process:
 // the opt-in switches for the smoke tests against real toolchains. PATH is
 // not one of them: a test reads its PATH with getVar, so fake tools stay on it.
 var allowedGetenv = regexp.MustCompile(`^GAVEL_[A-Z]+_SMOKE$`)
 
-// parallelFindings lists each top-level test that does not start with
-// t.Parallel and is not in sequential, and each use of the process
-// environment that would break parallel tests.
-func parallelFindings(fset *token.FileSet, files []*ast.File) []string {
+// envFindings lists each use of the process environment that would break
+// parallel build tests. The build's parallel-test check covers t.Parallel()
+// and the //gavel:serial marks.
+func envFindings(fset *token.FileSet, files []*ast.File) []string {
 	var findings []string
 	report := func(node ast.Node, words ...string) {
 		findings = append(findings, fset.Position(node.Pos()).String()+": "+strings.Join(words, " "))
@@ -41,15 +34,6 @@ func parallelFindings(fset *token.FileSet, files []*ast.File) []string {
 			name := ""
 			if ok {
 				name = fn.Name.Name
-				if param := testParam(fn); param != "" {
-					_, listed := sequential[name]
-					switch starts := startsParallel(fn, param); {
-					case !starts && !listed:
-						report(fn, name, "does not start with t.Parallel() and is not in the sequential list")
-					case starts && listed:
-						report(fn, name, "starts with t.Parallel() but is in the sequential list")
-					}
-				}
 			}
 			ast.Inspect(decl, func(node ast.Node) bool {
 				call, ok := node.(*ast.CallExpr)
@@ -81,46 +65,6 @@ func parallelFindings(fset *token.FileSet, files []*ast.File) []string {
 	return findings
 }
 
-// testParam returns the *testing.T parameter's name of a top-level TestX
-// function, or "" for anything else, TestMain included.
-func testParam(fn *ast.FuncDecl) string {
-	if fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) != 1 {
-		return ""
-	}
-	star, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
-	if !ok {
-		return ""
-	}
-	sel, ok := star.X.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "T" {
-		return ""
-	}
-	if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "testing" {
-		return ""
-	}
-	return fn.Type.Params.List[0].Names[0].Name
-}
-
-func startsParallel(fn *ast.FuncDecl, param string) bool {
-	if fn.Body == nil || len(fn.Body.List) == 0 {
-		return false
-	}
-	stmt, ok := fn.Body.List[0].(*ast.ExprStmt)
-	if !ok {
-		return false
-	}
-	call, ok := stmt.X.(*ast.CallExpr)
-	if !ok || len(call.Args) != 0 {
-		return false
-	}
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Parallel" {
-		return false
-	}
-	recv, ok := sel.X.(*ast.Ident)
-	return ok && recv.Name == param
-}
-
 func unquote(s string) string {
 	if u, err := strconv.Unquote(s); err == nil {
 		return u
@@ -133,7 +77,7 @@ func parseSources(t *testing.T, sources map[string]string) (*token.FileSet, []*a
 	fset := token.NewFileSet()
 	var files []*ast.File
 	for _, name := range slices.Sorted(maps.Keys(sources)) {
-		file, err := parser.ParseFile(fset, name, sources[name], 0)
+		file, err := parser.ParseFile(fset, name, sources[name], parser.ParseComments)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,9 +86,9 @@ func parseSources(t *testing.T, sources map[string]string) (*token.FileSet, []*a
 	return fset, files
 }
 
-// TestBuildTestsRunInParallel keeps the build tests parallel, so the full
-// build stays fast.
-func TestBuildTestsRunInParallel(t *testing.T) {
+// TestBuildTestsKeepTheEnvironment keeps the build tests off the process
+// environment, so they can run in parallel.
+func TestBuildTestsKeepTheEnvironment(t *testing.T) {
 	t.Parallel()
 	names, err := filepath.Glob("*_test.go")
 	if err != nil || len(names) == 0 {
@@ -154,19 +98,14 @@ func TestBuildTestsRunInParallel(t *testing.T) {
 	for _, name := range names {
 		sources[name] = string(mustRead(t, name))
 	}
-	if findings := parallelFindings(parseSources(t, sources)); len(findings) != 0 {
+	if findings := envFindings(parseSources(t, sources)); len(findings) != 0 {
 		t.Fatalf("build tests that block parallel runs:\n%s", strings.Join(findings, "\n"))
-	}
-	for name, reason := range sequential {
-		if strings.TrimSpace(reason) == "" {
-			t.Errorf("%s is sequential without a reason", name)
-		}
 	}
 }
 
-func TestParallelGuardFindsEachDefect(t *testing.T) {
-	t.Parallel()
-	sample := `package buildtest
+// envSample holds each defect the environment guard finds. It sits outside
+// the test, because the build's os.Setenv text check reads test bodies.
+const envSample = `package buildtest
 
 import (
 	"os"
@@ -182,19 +121,6 @@ func TestFine(t *testing.T) {
 
 func environWithout(t *testing.T) []string { return os.Environ() }
 
-func TestVersionProbeDeadline(t *testing.T) {}
-
-func helper(t *testing.T) {}
-
-func TestSerial(t *testing.T) {
-	t.Run("x", func(t *testing.T) { t.Parallel() })
-}
-
-func TestLate(t *testing.T) {
-	t.Helper()
-	t.Parallel()
-}
-
 func TestEnv(t *testing.T) {
 	t.Parallel()
 	t.Setenv("TRACE", "x")
@@ -207,10 +133,11 @@ func TestEnv(t *testing.T) {
 	_ = os.Environ()
 }
 `
-	findings := parallelFindings(parseSources(t, map[string]string{"sample_test.go": sample}))
+
+func TestEnvGuardFindsEachDefect(t *testing.T) {
+	t.Parallel()
+	findings := envFindings(parseSources(t, map[string]string{"sample_test.go": envSample}))
 	want := []string{
-		"TestSerial does not start with t.Parallel()",
-		"TestLate does not start with t.Parallel()",
 		"t.Setenv changes the process",
 		"os.Getenv reads a variable",
 		"os.Setenv outside TestMain",
@@ -228,16 +155,6 @@ func TestEnv(t *testing.T) {
 		if !strings.Contains(findings[i], part) {
 			t.Errorf("finding %d: %q lacks %q", i, findings[i], part)
 		}
-	}
-	listed := `package buildtest
-
-import "testing"
-
-func TestVersionProbeDeadline(t *testing.T) { t.Parallel() }
-`
-	if findings := parallelFindings(parseSources(t, map[string]string{"listed_test.go": listed})); len(findings) != 1 ||
-		!strings.Contains(findings[0], "but is in the sequential list") {
-		t.Fatalf("stale sequential entry not found: %q", findings)
 	}
 }
 

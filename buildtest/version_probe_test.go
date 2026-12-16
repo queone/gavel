@@ -92,6 +92,8 @@ exit "$status"`
 
 // TestVersionProbeDeadline runs before the parallel tests and alone, so its
 // timing checks hold; each case has its own fixture and runs in parallel.
+//
+//gavel:serial its timing checks must not share the package with the parallel tests
 func TestVersionProbeDeadline(t *testing.T) {
 	for _, stack := range []string{"go", "rust", "swift"} {
 		for _, phase := range []string{"build", "shipping"} {
@@ -126,15 +128,11 @@ func TestVersionProbeDeadline(t *testing.T) {
 func TestSignalAfterSuccessfulVersionProbe(t *testing.T) {
 	t.Parallel()
 	f := newGoBuildFixture(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	// Go starts its help check immediately after the successful version probe.
-	cmd := exec.CommandContext(ctx, bash5, "-c", `source ./build.sh
-_validate_utility_help_output() { kill -TERM "$BASHPID"; }
-main`)
-	cmd.Dir, cmd.Env = f.dir, f.env
-	if out, err := cmd.CombinedOutput(); err == nil || cmd.ProcessState.ExitCode() != 143 {
-		t.Fatalf("build handler did not receive TERM: %v\n%s", err, out)
+	// The help check starts right after the successful version probe, and the
+	// fake utility's help sends TERM to the build.
+	out, err := f.build(t, []string{"FAKE_HELP_SIGNAL=1"})
+	if buildExitCode(t, err) != 143 || !strings.Contains(f.traceText(t), "version alpha\n") {
+		t.Fatalf("build handler did not receive TERM after the version probe: %v\n%s", err, out)
 	}
 	f.assertNoArtifacts(t)
 }

@@ -1,0 +1,364 @@
+package buildtest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// fakeLaunchGo stands in for go in the launcher tests. It traces each call
+// with the folder that holds GOBIN and with GOCACHE, answers go env GOCACHE,
+// and installs or builds by copying the real gavel in REAL_GAVEL. FAKE_GO_FAIL
+// fails every call, as go does offline without its modules.
+const fakeLaunchGo = `#!/bin/bash
+printf 'go %s GOBIN-in=%s GOCACHE=%s\n' "$*" "${GOBIN%/*}" "${GOCACHE:-}" >>"$FAKE_TRACE"
+if [ -n "${FAKE_GO_FAIL:-}" ]; then echo 'go: cannot reach the module proxy' >&2; exit 1; fi
+case "$1" in
+env) printf '%s\n' "${GOCACHE:-}" ;;
+install)
+  if [ -n "${FAKE_INSTALL_TERM:-}" ]; then kill -TERM "$PPID"; exit 1; fi
+  cp "$REAL_GAVEL" "$GOBIN/gavel" && chmod 775 "$GOBIN/gavel" ;;
+build)
+  if [ -n "${FAKE_NOEXEC:-}" ]; then : >"$3"; exit 0; fi
+  cp "$REAL_GAVEL" "$3" ;;
+esac
+`
+
+// fakeGavel traces any call, so a test sees that the launcher never runs a
+// gavel found on PATH.
+const fakeGavel = `#!/bin/bash
+printf 'PATH gavel %s\n' "$*" >>"$FAKE_TRACE"
+`
+
+// launcher is one fixture repository with its own launcher cache, temporary
+// folder and trace.
+type launcher struct {
+	dir, cache, tmp, trace string
+	env                    []string
+}
+
+func newLauncher(t *testing.T, module string) *launcher {
+	t.Helper()
+	l := &launcher{dir: t.TempDir(), cache: filepath.Join(t.TempDir(), "cache"), tmp: t.TempDir(), trace: filepath.Join(t.TempDir(), "trace")}
+	writeBuildFixture(t, filepath.Join(l.dir, "build.sh"), masterScript(t), 0o755)
+	writeBuildFixture(t, filepath.Join(l.dir, "go.mod"), []byte("module "+module+"\n\ngo 1.27.0\n"), 0o644)
+	writeBuildFixture(t, filepath.Join(l.dir, "cmd/gavel/main.go"), []byte("package main\n"), 0o644)
+	real, err := exec.LookPath("gavel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := fakeBinDir(t, map[string]string{"go": fakeLaunchGo, "gavel": fakeGavel})
+	l.env = append(environWithout(t, sandboxMarker, "GOCACHE", "XDG_CACHE_HOME", "TMPDIR"), "NO_COLOR=1", "FAKE_TRACE="+l.trace,
+		"REAL_GAVEL="+real, "XDG_CACHE_HOME="+l.cache, "TMPDIR="+l.tmp, "PATH="+bin+":"+getVar(t, "PATH"))
+	return l
+}
+
+// run runs ./build.sh with args and extra environment, and returns its
+// output and exit status.
+func (l *launcher) run(t *testing.T, env []string, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.Command(bash5, append([]string{"./build.sh"}, args...)...)
+	cmd.Dir = l.dir
+	cmd.Env = append(append([]string{}, l.env...), env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), buildExitCode(t, err)
+}
+
+func (l *launcher) traced() string {
+	data, _ := os.ReadFile(l.trace)
+	return string(data)
+}
+
+// TestLauncher checks how the Go launcher starts gavel: the pinned release
+// from a private cache, installed once and then started offline, or in gavel
+// itself a binary built for this run. A gavel on PATH is never run, and a
+// build's own exit status and message pass through unchanged.
+func TestLauncher(t *testing.T) {
+	t.Parallel()
+	pin := gavelVersion
+	key, err := launchKey(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := "go install github.com/queone/gavel/cmd/gavel@" + pin
+	t.Run("release", func(t *testing.T) {
+		t.Parallel()
+		l := newLauncher(t, "example.com/widget")
+		out, code := l.run(t, nil, "--help")
+		folder := filepath.Join(l.cache, "gavel", key)
+		if want := install + " GOBIN-in=" + folder + " GOCACHE=\n"; code != 0 || !strings.Contains(out, "Usage:") || l.traced() != want {
+			t.Fatalf("first install: exit %d, trace %q, want %q:\n%s", code, l.traced(), want, out)
+		}
+		if info, err := os.Stat(filepath.Join(l.cache, "gavel")); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("cache folder %v, %v", info, err)
+		}
+		if entries, _ := os.ReadDir(folder); len(entries) != 1 || entries[0].Name() != "gavel" {
+			t.Fatalf("cache key folder holds %v", entries)
+		}
+		if info, err := os.Stat(filepath.Join(folder, "gavel")); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("cached executable %v, %v", info, err)
+		}
+		// Once cached, start-up makes no go call, so it works offline.
+		before := l.traced()
+		if out, code := l.run(t, []string{"FAKE_GO_FAIL=1"}, "--help"); code != 0 || !strings.Contains(out, "Usage:") || l.traced() != before {
+			t.Fatalf("offline start: exit %d, trace %q:\n%s", code, l.traced(), out)
+		}
+		out, code = l.run(t, []string{"FAKE_GO_FAIL=1"}, "--bogus")
+		if code != 2 || !strings.Contains(out, "unsupported option") || strings.Contains(out, "exit status") || l.traced() != before {
+			t.Fatalf("failing build: exit %d, trace %q:\n%s", code, l.traced(), out)
+		}
+	})
+	t.Run("first install fails", func(t *testing.T) {
+		t.Parallel()
+		l := newLauncher(t, "example.com/widget")
+		out, code := l.run(t, []string{"FAKE_GO_FAIL=1"}, "-v")
+		want := "build.sh: cannot install gavel " + pin + "; a first install needs its Go modules and a usable Go toolchain\n"
+		if code != 1 || !strings.Contains(out, "go: cannot reach the module proxy\n"+want) || strings.Contains(l.traced(), "PATH gavel") {
+			t.Fatalf("exit %d, trace %q:\n%s", code, l.traced(), out)
+		}
+		assertEmptyDir(t, filepath.Join(l.cache, "gavel", key))
+		// A signal during the install removes the stage.
+		if out, code := l.run(t, []string{"FAKE_INSTALL_TERM=1"}, "-v"); code != 143 {
+			t.Fatalf("signal during install: exit %d:\n%s", code, out)
+		}
+		assertEmptyDir(t, filepath.Join(l.cache, "gavel", key))
+	})
+	t.Run("cache folder with an access list", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "darwin" {
+			t.Skip("chmod +a is macOS only")
+		}
+		l := newLauncher(t, "example.com/widget")
+		shared := filepath.Join(l.cache, "gavel")
+		if err := os.MkdirAll(shared, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("chmod", "+a", "everyone allow add_file", shared).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		out, code := l.run(t, nil, "-v")
+		if code != 1 || !strings.Contains(out, "build.sh: "+shared+" must be a folder that only you can write") || l.traced() != "" {
+			t.Fatalf("exit %d, trace %q:\n%s", code, l.traced(), out)
+		}
+	})
+	t.Run("shared cache folder", func(t *testing.T) {
+		t.Parallel()
+		l := newLauncher(t, "example.com/widget")
+		shared := filepath.Join(l.cache, "gavel")
+		if err := os.MkdirAll(shared, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(shared, 0o775); err != nil {
+			t.Fatal(err)
+		}
+		out, code := l.run(t, nil, "-v")
+		if code != 1 || !strings.Contains(out, "build.sh: "+shared+" must be a folder that only you can write") || l.traced() != "" {
+			t.Fatalf("exit %d, trace %q:\n%s", code, l.traced(), out)
+		}
+	})
+	t.Run("private cache entries", func(t *testing.T) {
+		t.Parallel()
+		for _, entry := range []string{pin, key, filepath.Join(key, "gavel")} {
+			t.Run(entry, func(t *testing.T) {
+				t.Parallel()
+				l := newLauncher(t, "example.com/widget")
+				folder := filepath.Join(l.cache, "gavel", key)
+				if err := os.MkdirAll(folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				writeBuildFixture(t, filepath.Join(folder, "gavel"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+				path := filepath.Join(l.cache, "gavel", entry)
+				if err := os.Chmod(path, 0o775); err != nil {
+					t.Fatal(err)
+				}
+				out, code := l.run(t, nil, "--help")
+				if code != 1 || !strings.Contains(out, path) || l.traced() != "" {
+					t.Fatalf("exit %d, trace %q, want refusal naming %s:\n%s", code, l.traced(), path, out)
+				}
+			})
+		}
+	})
+	t.Run("read-only pin or platform folder", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() == 0 {
+			t.Skip("root can write a read-only folder")
+		}
+		for _, entry := range []string{pin, key} {
+			t.Run(entry, func(t *testing.T) {
+				t.Parallel()
+				l := newLauncher(t, "example.com/widget")
+				locked := filepath.Join(l.cache, "gavel", entry)
+				if err := os.MkdirAll(locked, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(locked, 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(locked, 0o700) })
+				out, code := l.run(t, nil, "--help")
+				private := filepath.Join(l.tmp, "gavel-launch-"+strconv.Itoa(os.Getuid()), key)
+				want := install + " GOBIN-in=" + private + " GOCACHE=\n"
+				if code != 0 || l.traced() != want {
+					t.Fatalf("exit %d, trace %q, want %q:\n%s", code, l.traced(), want, out)
+				}
+				if out, code := l.run(t, []string{"FAKE_GO_FAIL=1"}, "--help"); code != 0 || l.traced() != want {
+					t.Fatalf("warm fallback: exit %d, trace %q:\n%s", code, l.traced(), out)
+				}
+				if err := os.Chmod(locked, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if out, code := l.run(t, []string{"FAKE_GO_FAIL=1"}, "--help"); code != 0 || l.traced() != want {
+					t.Fatalf("warm fallback after restoring normal cache: exit %d, trace %q:\n%s", code, l.traced(), out)
+				}
+			})
+		}
+	})
+	t.Run("gavel itself", func(t *testing.T) {
+		t.Parallel()
+		l := newLauncher(t, "github.com/queone/gavel")
+		built := regexp.MustCompile(`^go build -o ` + regexp.QuoteMeta(l.tmp) + `/gavel-self\.[^/ ]+/gavel \./cmd/gavel GOBIN-in= GOCACHE=\n$`)
+		out, code := l.run(t, nil, "--help")
+		if code != 0 || !strings.Contains(out, "Usage:") || !built.MatchString(l.traced()) {
+			t.Fatalf("exit %d, trace %q:\n%s", code, l.traced(), out)
+		}
+		assertEmptyDir(t, l.tmp)
+		out, code = l.run(t, nil, "--bogus")
+		if code != 2 || !strings.Contains(out, "unsupported option") || strings.Contains(out, "exit status") {
+			t.Fatalf("failing build: exit %d:\n%s", code, out)
+		}
+		assertEmptyDir(t, l.tmp)
+		if out, code := l.run(t, []string{"FAKE_GO_FAIL=1"}, "-v"); code != 1 || strings.Contains(out, "build.sh: cannot install") {
+			t.Fatalf("failed compile: exit %d:\n%s", code, out)
+		}
+		assertEmptyDir(t, l.tmp)
+		if out, code := l.run(t, []string{"FAKE_NOEXEC=1"}, "-v"); code != 126 {
+			t.Fatalf("binary that cannot start: exit %d:\n%s", code, out)
+		}
+		assertEmptyDir(t, l.tmp)
+	})
+	// Under the Codex marker, an unwritable cache moves the launcher's cache
+	// and the Go build cache into one private temporary folder.
+	t.Run("sandbox", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() == 0 {
+			t.Skip("root can write a locked folder")
+		}
+		l := newLauncher(t, "example.com/widget")
+		locked := filepath.Join(t.TempDir(), "locked")
+		if err := os.Mkdir(locked, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		private := filepath.Join(l.tmp, "gavel-launch-"+strconv.Itoa(os.Getuid()))
+		out, code := l.run(t, []string{sandboxMarker + "=seatbelt", "XDG_CACHE_HOME=" + filepath.Join(locked, "cache"), "GOCACHE=" + filepath.Join(locked, "go")}, "--help")
+		want := install + " GOBIN-in=" + filepath.Join(private, key) + " GOCACHE=" + filepath.Join(private, "go-cache") + "\n"
+		if code != 0 || l.traced() != want {
+			t.Fatalf("exit %d, trace %q, want %q:\n%s", code, l.traced(), want, out)
+		}
+		if info, err := os.Stat(private); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("private folder %v, %v", info, err)
+		}
+	})
+}
+
+func TestSeedLaunchCacheMode(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exe, cache := filepath.Join(dir, "fixture-gavel"), filepath.Join(dir, "cache")
+	writeBuildFixture(t, exe, []byte("#!/bin/sh\n"), 0o755)
+	if err := os.Chmod(exe, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedLaunchCache(cache, exe); err != nil {
+		t.Fatal(err)
+	}
+	key, err := launchKey(gavelVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(cache, "gavel", key, "gavel"))
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("cached fixture mode: %v, %v", info, err)
+	}
+}
+
+// TestDropLaunchCopy checks that a worktree build removes only the binary
+// the launcher named, and never a file beside it.
+func TestDropLaunchCopy(t *testing.T) {
+	t.Parallel()
+	real, err := exec.LookPath("gavel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module github.com/queone/gavel\n"), 0o644)
+	writeBuildFixture(t, filepath.Join(dir, "cmd/gavel/main.go"), []byte("package main\n"), 0o644)
+	copyDir := filepath.Join(t.TempDir(), "gavel-self.abc123")
+	binary, sibling := filepath.Join(copyDir, "gavel"), filepath.Join(copyDir, "keep")
+	writeBuildFixture(t, binary, mustRead(t, real), 0o755)
+	writeBuildFixture(t, sibling, []byte("keep\n"), 0o644)
+	for _, named := range []string{"", copyDir} {
+		cmd := exec.Command(binary, "build", "go", "worktree", "--help")
+		cmd.Dir = dir
+		cmd.Env = append(environWithout(t, "GAVEL_LAUNCH_COPY"), "GAVEL_LAUNCH_COPY="+named)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("named %q: %v:\n%s", named, err, out)
+		}
+		_, binErr := os.Stat(binary)
+		if _, err := os.Stat(sibling); err != nil || (binErr == nil) != (named == "") {
+			t.Fatalf("named %q: binary %v, sibling %v", named, binErr, err)
+		}
+	}
+}
+
+// TestGavelBuildRefusals runs gavel build without the launcher's arguments.
+func TestGavelBuildRefusals(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n"), 0o644)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "run ./build.sh, which passes the stack and the gavel version it pins"},
+		{[]string{"go"}, "run ./build.sh, which passes the stack"},
+		{[]string{"go", "v0.0.1"}, "build.sh pins gavel v0.0.1, but this is gavel " + gavelVersion + "; run ./build.sh"},
+		{[]string{"go", "worktree"}, "worktree builds only gavel itself; run ./build.sh"},
+	} {
+		cmd := command(t, "gavel", append([]string{"build"}, tc.args...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if buildExitCode(t, err) != 2 || !strings.Contains(string(out), tc.want) {
+			t.Errorf("gavel build %v: %v:\n%s", tc.args, err, out)
+		}
+	}
+}
+
+// TestBuildDetectsStack refuses manifests that name two stacks, or a stack
+// other than the launcher's, naming the files.
+func TestBuildDetectsStack(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		files []string
+		want  string
+	}{
+		{[]string{"go.mod", "Cargo.toml"}, "build: found go.mod and Cargo.toml; keep the manifest of one stack"},
+		{[]string{"Cargo.toml"}, "build: found Cargo.toml, which names the rust stack, but build.sh is the go launcher"},
+		{[]string{"Package.swift"}, "build: found Package.swift, which names the swift stack"},
+	} {
+		dir := t.TempDir()
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+		for _, name := range tc.files {
+			writeBuildFixture(t, filepath.Join(dir, name), nil, 0o644)
+		}
+		gitCommitAll(t, dir)
+		out, err := run(t, dir, "", "./build.sh")
+		if buildExitCode(t, err) != 1 || !strings.Contains(out, tc.want) || strings.Contains(out, "==>") {
+			t.Errorf("%v: %v:\n%s", tc.files, err, out)
+		}
+	}
+}

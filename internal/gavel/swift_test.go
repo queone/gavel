@@ -14,6 +14,7 @@ func executable(t *testing.T, dir string) bool {
 	return info.Mode()&0111 != 0
 }
 
+//gavel:serial it changes the working folder
 func TestSwiftInit(t *testing.T) {
 	dir := fresh(t, filepath.Join(t.TempDir(), "Swift project"), "swift")
 	names := append([]string{script, ".gitignore"}, shared...)
@@ -42,6 +43,7 @@ func TestSwiftInit(t *testing.T) {
 	unchanged(t, dir, clean)
 }
 
+//gavel:serial it changes the working folder
 func TestSwiftUpdate(t *testing.T) {
 	dir := fresh(t, filepath.Join(t.TempDir(), "Swift project"), "swift")
 	put(t, dir, "Package.swift", "// swift-tools-version: 6.0\n")
@@ -86,6 +88,7 @@ func TestSwiftUpdate(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestSwiftSelection(t *testing.T) {
 	root := t.TempDir()
 	lone := repo(t, filepath.Join(root, "lone"))
@@ -112,6 +115,7 @@ func TestSwiftSelection(t *testing.T) {
 
 // TestSwiftFirstRelease compares the first Swift release with the one before it.
 func TestSwiftFirstRelease(t *testing.T) {
+	t.Parallel()
 	const before = "v0.18.1"
 	c, first := releases(), firstRelease["swift"]
 	if len(c[first]) == 0 || len(c[before]) == 0 {

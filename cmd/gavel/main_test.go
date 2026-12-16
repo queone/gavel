@@ -8,6 +8,7 @@ import (
 )
 
 func TestPlainHelp(t *testing.T) {
+	t.Parallel()
 	plain := help(false)
 	b, err := os.ReadFile("README.md")
 	if err != nil {
@@ -28,6 +29,7 @@ func TestPlainHelp(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the environment
 func TestHelpColor(t *testing.T) {
 	plain := help(false)
 	t.Setenv("TERM", "xterm-256color")

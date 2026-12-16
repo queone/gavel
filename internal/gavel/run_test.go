@@ -108,6 +108,7 @@ func fresh(t *testing.T, dir, stack string) string {
 	return dir
 }
 
+//gavel:serial it changes the working folder
 func TestInstallAndUpgrade(t *testing.T) {
 	old := tagFiles(t, "v0.12.0")
 	for _, stack := range []string{"go", "rust"} {
@@ -157,6 +158,7 @@ func TestInstallAndUpgrade(t *testing.T) {
 }
 
 func TestMixedReleases(t *testing.T) {
+	t.Parallel()
 	dir := repo(t, t.TempDir())
 	old := layout(formerFolder)
 	put(t, dir, "go.mod", "module example.org/project\n")
@@ -196,6 +198,7 @@ func TestMixedReleases(t *testing.T) {
 	invoke(t, 0, "drift", dir)
 }
 
+//gavel:serial it changes the working folder
 func TestPreflight(t *testing.T) {
 	for _, kind := range []string{"unknown", "boundary", "forged", "missing", "symlink", "stack", "govna"} {
 		t.Run(kind, func(t *testing.T) {
@@ -233,6 +236,7 @@ func TestPreflight(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the working folder
 func TestChildren(t *testing.T) {
 	root := t.TempDir()
 	parent := fresh(t, filepath.Join(root, "parent"), "go")

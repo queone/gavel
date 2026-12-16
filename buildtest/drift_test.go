@@ -28,7 +28,7 @@ func TestGavelInstall(t *testing.T) {
 	const module = "github.com/queone/gavel"
 	dir := t.TempDir()
 	version := shippingVersion(t)
-	for _, root := range []string{"canon", "internal/gavel", "cmd/gavel", "go.mod", "build.sh", "AGENTS.md"} {
+	for _, root := range []string{"canon", "internal/gavel", "internal/build", "cmd/gavel", "go.mod", "build.sh", "AGENTS.md"} {
 		err := filepath.WalkDir("../"+root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

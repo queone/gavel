@@ -168,6 +168,7 @@ func accepts(t *testing.T, released catalog, lastMain, tag string) {
 }
 
 func TestIndexWriter(t *testing.T) {
+	t.Parallel()
 	released := catalog{"v0.30.0": {"AGENTS.md": "a"}, "v0.31.0": {"AGENTS.md": "b"}}
 	normal := mainAt("v0.31.0")
 	// A normal release: the newest entry and the last commit agree.
@@ -203,6 +204,7 @@ func TestIndexWriter(t *testing.T) {
 // After a failed v0.32.0 release the newest entry is v0.31.0, but the last
 // commit holds v0.32.0, so roll-forward needs v0.32.1.
 func TestIndexWriterRollForward(t *testing.T) {
+	t.Parallel()
 	failed := mainAt("v0.32.0")
 	released := catalog{"v0.31.0": {"AGENTS.md": "a"}}
 	accepts(t, released, failed, "v0.32.1")
@@ -214,6 +216,7 @@ func TestIndexWriterRollForward(t *testing.T) {
 }
 
 func TestReleaseIndex(t *testing.T) {
+	t.Parallel()
 	if tag := os.Getenv("GAVEL_INDEX"); tag != "" {
 		old, err := exec.Command("git", "-C", "../..", "show", "HEAD:internal/gavel/"+indexPath).Output()
 		must(t, err)
@@ -271,12 +274,14 @@ func cliFixture(t *testing.T) string {
 	put(t, fixture, "go.mod", get(t, "../..", "go.mod"))
 	must(t, os.CopyFS(filepath.Join(fixture, "canon"), masters))
 	put(t, fixture, "canon/embed.go", get(t, "../..", "canon/embed.go"))
-	entries, err := os.ReadDir(".")
-	must(t, err)
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
-			put(t, fixture, "internal/gavel/"+name, get(t, ".", name))
+	for _, pkg := range []string{"internal/gavel", "internal/build"} {
+		entries, err := os.ReadDir(filepath.Join("../..", pkg))
+		must(t, err)
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+				put(t, fixture, pkg+"/"+name, get(t, filepath.Join("../..", pkg), name))
+			}
 		}
 	}
 	t.Setenv("GOPROXY", "off")
@@ -319,6 +324,8 @@ var versionAliases = []string{"-v", "--version", "version"}
 
 // A release probes --version, so a binary without its own index entry must
 // fail there before install, tag and push.
+//
+//gavel:serial it changes the environment
 func TestVersionNeedsIndex(t *testing.T) {
 	fixture := cliFixture(t)
 	v := current(t)
@@ -348,6 +355,8 @@ func TestVersionNeedsIndex(t *testing.T) {
 
 // A development build with changed canon still reports its indexed version,
 // and init and update still refuse to write with it.
+//
+//gavel:serial it changes the environment
 func TestDevelopmentBuild(t *testing.T) {
 	fixture := cliFixture(t)
 	template := "canon/gavel/ac-template.md"
@@ -386,6 +395,7 @@ func TestDevelopmentBuild(t *testing.T) {
 	}
 }
 
+//gavel:serial it changes the environment
 func TestInstalledDowngrade(t *testing.T) {
 	fixture := cliFixture(t)
 	c := releases()

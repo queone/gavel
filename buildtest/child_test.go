@@ -1,6 +1,7 @@
 package buildtest
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,11 +36,13 @@ func TestPrepRefusesChildOverride(t *testing.T) {
 // TestParentBuildRunsChildFirst runs a parent's full build with one child in
 // gavel/children.txt: the child builds before the parent's own steps, and a
 // child whose build.sh differs from the parent's stops the parent's build
-// before any child or parent step.
+// before any child or parent step. A child test that is neither parallel nor
+// marked serial fails the child's build, and so the parent's.
 func TestParentBuildRunsChildFirst(t *testing.T) {
 	t.Parallel()
-	for _, mismatch := range []bool{false, true} {
-		t.Run(map[bool]string{false: "matching", true: "mismatched"}[mismatch], func(t *testing.T) {
+	for _, mode := range []string{"matching", "mismatched", "unconverted"} {
+		mismatch := mode == "mismatched"
+		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			base := t.TempDir()
 			parent, child := filepath.Join(base, "parent"), filepath.Join(base, "child")
@@ -53,8 +56,15 @@ func TestParentBuildRunsChildFirst(t *testing.T) {
 			if mismatch {
 				appendFixtureLine(t, filepath.Join(child, "build.sh"), "# local edit")
 			}
+			if mode == "unconverted" {
+				writeBuildFixture(t, filepath.Join(child, "internal/domain/domain_test.go"), []byte("package domain\n\nimport \"testing\"\n\nfunc TestShape(t *testing.T) {}\n"), 0o644)
+			}
 			writeBuildFixture(t, filepath.Join(parent, "gavel", "children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
 			gopath, tmpRoot, trace := filepath.Join(base, "gopath"), filepath.Join(base, "tmp"), filepath.Join(base, "go.trace")
+			// The fake go test reports TestShape as run, without a pause.
+			events := filepath.Join(base, "test.json")
+			writeBuildFixture(t, events, []byte(`{"Action":"run","Package":"example.com/widget/internal/domain","Test":"TestShape"}`+"\n"+
+				`{"Action":"pass","Package":"example.com/widget/internal/domain","Test":"TestShape"}`+"\n"), 0o644)
 			for _, dir := range []string{filepath.Join(gopath, "bin"), tmpRoot} {
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					t.Fatal(err)
@@ -65,6 +75,19 @@ func TestParentBuildRunsChildFirst(t *testing.T) {
 			cmd.Env = append(environWithout(t, sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS"), "NO_COLOR=1", "TERM=dumb", "GAVEL_FORCE_TTY=0",
 				"FAKE_GOPATH="+gopath, "FAKE_TRACE="+trace, "TMPDIR="+tmpRoot+"/",
 				"PATH="+fakeBinDir(t, map[string]string{"go": fakeGoScript})+":"+getVar(t, "PATH"))
+			if mode == "unconverted" {
+				packages := filepath.Join(base, "packages.json")
+				data, err := json.Marshal(map[string]any{
+					"ImportPath":  "example.com/widget/internal/domain",
+					"Dir":         filepath.Join(child, "internal", "domain"),
+					"TestGoFiles": []string{"domain_test.go"},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeBuildFixture(t, packages, data, 0o644)
+				cmd.Env = append(cmd.Env, "FAKE_TEST_JSON="+events, "FAKE_TEST_PACKAGES="+packages)
+			}
 			raw, err := cmd.CombinedOutput()
 			out := string(raw)
 			tidies := 0
@@ -74,6 +97,13 @@ func TestParentBuildRunsChildFirst(t *testing.T) {
 			if mismatch {
 				if err == nil || !strings.Contains(out, "build: child ../child: build.sh differs from this repository's copy") || tidies != 0 {
 					t.Fatalf("mismatched child: err=%v tidies=%d:\n%s", err, tidies, out)
+				}
+				return
+			}
+			if mode == "unconverted" {
+				if err == nil || !strings.Contains(out, "internal/domain/domain_test.go:5: TestShape does not call t.Parallel()") ||
+					!strings.Contains(out, "build: child ../child: build failed") || tidies != 1 {
+					t.Fatalf("unconverted child test: err=%v tidies=%d:\n%s", err, tidies, out)
 				}
 				return
 			}

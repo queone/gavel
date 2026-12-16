@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,8 +44,26 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "buildtest: needs Bash 5.0 or later first on PATH and a temp folder:", err)
 		os.Exit(1)
 	}
-	for name, value := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultBranch", "GIT_CONFIG_VALUE_0": "main"} {
+	// The Go launcher runs the pinned gavel from its cache, so every build runs
+	// this working tree's gavel, built once, placed there and first on PATH.
+	bin := filepath.Join(home, "gavel-bin")
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, "gavel"), "../cmd/gavel").CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "buildtest: build gavel: %v\n%s", err, out)
+		os.Exit(1)
+	}
+	out, err := exec.Command(filepath.Join(bin, "gavel"), "--version").Output()
+	if gavelVersion = strings.TrimPrefix(strings.TrimSpace(string(out)), "gavel "); err != nil || !strings.HasPrefix(gavelVersion, "v") {
+		fmt.Fprintf(os.Stderr, "buildtest: gavel --version: %v %q\n", err, out)
+		os.Exit(1)
+	}
+	cache := filepath.Join(home, ".cache")
+	if err := seedLaunchCache(cache, filepath.Join(bin, "gavel")); err != nil {
+		fmt.Fprintln(os.Stderr, "buildtest: seed the launcher cache:", err)
+		os.Exit(1)
+	}
+	path, _ := os.LookupEnv("PATH")
+	for name, value := range map[string]string{"HOME": home, "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_CACHE_HOME": cache, "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultBranch", "GIT_CONFIG_VALUE_0": "main", "PATH": bin + ":" + path} {
 		os.Setenv(name, value)
 	}
 	start := time.Now()
@@ -150,10 +169,60 @@ func canonPath(rel string) string {
 	return filepath.Join("..", "canon", filepath.FromSlash(rel))
 }
 
-// masterScript returns the Go build.sh master.
+// gavelVersion is the version of the gavel that TestMain builds.
+var gavelVersion string
+
+// launchKey returns the launcher's cache key below its cache folder:
+// pin/OS-architecture, as uname names them.
+func launchKey(pin string) (string, error) {
+	var parts []string
+	for _, flag := range []string{"-s", "-m"} {
+		out, err := exec.Command("uname", flag).Output()
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, strings.TrimSpace(string(out)))
+	}
+	return filepath.Join(pin, parts[0]+"-"+parts[1]), nil
+}
+
+// seedLaunchCache links gavel into the launcher's cache under cache, keyed by
+// gavelVersion, in a gavel folder that only this user can write.
+func seedLaunchCache(cache, gavel string) error {
+	key, err := launchKey(gavelVersion)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(cache, "gavel"), 0o700); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(cache, "gavel", key), 0o700); err != nil {
+		return err
+	}
+	// The fixture owns this executable. Match the launcher's install mode
+	// before linking it into the cache, even under a group-writable umask.
+	if err := os.Chmod(gavel, 0o700); err != nil {
+		return err
+	}
+	return os.Link(gavel, filepath.Join(cache, "gavel", key, "gavel"))
+}
+
+var launcherPin = regexp.MustCompile(`(?m)^_build_pin=v[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// masterScript returns the Go build.sh master with its launcher pinned to
+// the gavel that TestMain builds, so a fixture build runs this working tree.
 func masterScript(t *testing.T) []byte {
 	t.Helper()
-	return mustRead(t, canonPath("stacks/go/build.sh"))
+	return pinForTest(t, mustRead(t, canonPath("stacks/go/build.sh")))
+}
+
+// pinForTest keeps the supplied launcher and points it at the fixture binary.
+func pinForTest(t *testing.T, script []byte) []byte {
+	t.Helper()
+	if len(launcherPin.FindAll(script, -1)) != 1 {
+		t.Fatal("the Go launcher must have one _build_pin line")
+	}
+	return launcherPin.ReplaceAll(script, []byte("_build_pin="+gavelVersion))
 }
 
 // run runs Bash 5 in dir with args, input on stdin, and no color.
@@ -532,7 +601,8 @@ exit 0
 // call in $FAKE_TRACE, each call's GOTOOLCHAIN in $FAKE_TRACE.toolchain, and
 // each call's cache and bin variables in $FAKE_TRACE.env. FAKE_FIX_FAIL,
 // FAKE_TEST_FAIL, FAKE_BUILD_FAIL_TARGET, and FAKE_BAD_VERSION_TARGET inject
-// failures.
+// failures. FAKE_TEST_JSON and FAKE_TEST_PACKAGES hold the JSON fixtures for
+// go test -json and go list -json.
 const fakeGoScript = `#!/bin/bash
 set -euo pipefail
 printf '%s\n' "$*" >>"$FAKE_TRACE"
@@ -544,16 +614,24 @@ version)
   printf '%s\n' "$FAKE_STATICCHECK_INFO"
   ;;
 list)
-  printf '%s\n' 'example.com/widget'
-  if [ "${GOWORK:-}" != off ] && [ -f go.work ]; then
-    printf '%s\n' 'example.com/child'
-  fi
+  case "${2:-}" in
+  -json=*)
+    if [ -n "${FAKE_TEST_PACKAGES:-}" ]; then cat "$FAKE_TEST_PACKAGES"; fi
+    ;;
+  *)
+    printf '%s\n' 'example.com/widget'
+    if [ "${GOWORK:-}" != off ] && [ -f go.work ]; then
+      printf '%s\n' 'example.com/child'
+    fi
+    ;;
+  esac
   ;;
 env)
   case "$2" in
   GOPATH) printf '%s\n' "$FAKE_GOPATH" ;;
   GOEXE) printf '\n' ;;
   GOCACHE) printf '%s\n' "${GOCACHE:-$FAKE_GOPATH/default-go-cache}" ;;
+  GOFLAGS) printf '%s\n' "${GOFLAGS:-}" ;;
   GOVERSION) printf '%s\n' go1.27.0 ;;
   *) exit 2 ;;
   esac
@@ -571,11 +649,18 @@ fix)
   ;;
 test)
   cover=''
+  json=0
   for arg in "$@"; do
-    case "$arg" in -coverprofile=*) cover="${arg#-coverprofile=}" ;; esac
+    case "$arg" in
+    -coverprofile=*) cover="${arg#-coverprofile=}" ;;
+    -json) json=1 ;;
+    esac
   done
   [ -n "$cover" ]
   printf '%s\n' 'mode: set' 'example.com/widget/internal/domain/domain.go:1.1,1.2 1 1' >"$cover"
+  if [ "$json" = 1 ] && [ -n "${FAKE_TEST_JSON:-}" ]; then
+    cat "$FAKE_TEST_JSON"
+  fi
   if [ "${FAKE_TEST_FAIL:-}" = 1 ]; then
     printf 'injected test failure\n' >&2
     exit 8
@@ -632,6 +717,7 @@ if [ "\${1:-}" = --version ]; then
 fi
 case "\${1:-}" in
 -h | '-?' | --help)
+  if [ -n "\${FAKE_HELP_SIGNAL:-}" ]; then kill -TERM "\$PPID"; sleep 5; fi
   printf '%s\n' '$utility v$reported_version' 'Fake $utility utility' 'example.com/widget' '' 'Usage' '  $utility [options]' '' 'Options' '  -v, --version   print executable version' '  -h, -?, --help  show this help'
   exit 0
   ;;

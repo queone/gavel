@@ -489,14 +489,19 @@ func TestMarkdownGoDiscovery(t *testing.T) {
 	t.Parallel()
 	dir := scanFixture(t, masterScript(t))
 	badName := []byte("func Test_" + "AC7() {}\n")
+	writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "pkg/first_test.go"), badName, 0o644)
 	gitCommitAll(t, dir)
 	appendFixtureLine(t, filepath.Join(dir, ".git/info/exclude"), "pkg/ignored_test.go")
 	for _, name := range []string{"second", "ignored"} {
 		writeBuildFixture(t, filepath.Join(dir, "pkg/"+name+"_test.go"), badName, 0o644)
 	}
-	out, err := run(t, dir, "", "-c", "source ./build.sh; _color_init; _markdown_checks")
-	if err == nil || !strings.Contains(out, "first_test.go") || !strings.Contains(out, "second_test.go") || strings.Contains(out, "ignored_test.go") {
+	setVar(t, "FAKE_GOPATH", t.TempDir())
+	setVar(t, "FAKE_TRACE", filepath.Join(t.TempDir(), "go.trace"))
+	setVar(t, "PATH", fakeBinDir(t, map[string]string{"go": fakeGoScript})+":"+getVar(t, "PATH"))
+	out, err := run(t, dir, "", "./build.sh")
+	if err == nil || !strings.Contains(out, "pkg/first_test.go:1:") || !strings.Contains(out, "pkg/second_test.go:1:") ||
+		strings.Contains(out, "ignored_test.go") || !strings.Contains(out, "test naming violations found") {
 		t.Fatal(err, out)
 	}
 }

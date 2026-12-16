@@ -2,6 +2,37 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.34.0
+
+Added:
+- `gavel build` runs the Go build. Each project's `build.sh` installs its pinned release into a private
+  cache on first use. The launcher can start that copy offline on later runs.
+- The build checks each executed top-level Go test. Every run must pause, skip, or have a
+  `//gavel:serial <reason>` mark. The check reports where to fix a test and counts parallel and serial runs.
+
+Changed:
+- A passing package prints its result line. A failing package prints its full output, including logs
+  from tests that passed. Verbose builds show each output event as it arrives.
+
+Deferred:
+- The Rust, Swift and documentation builds, plus prep and release, will move into `gavel` in later changes.
+- The remaining Go build cases that exercise the launcher will move into unit tests as planned.
+
+Decisions:
+- The v0.14.0 decision lets each project keep its own build behavior. Go projects now do this by pinning
+  the release that supplies their build. The pin moves when the build behavior changes.
+- Go's test events identify which runs paused or skipped. The build reads serial marks from the
+  declarations Go selected, including source overlays, before the tests run.
+
+Risks:
+- After release, verify that a Go adopter pinned to v0.34.0 installs the release once online and then
+  completes its normal build with the network off.
+- The check covers executed tests. Its text check for `os.Setenv` can miss calls through helpers or
+  other import names and can match text inside a string.
+- A signal during a worktree launcher handoff can leave its temporary executable behind. Windows can
+  also keep that executable open during cleanup.
+- Bash prep and release can still include a trailing `go.mod` comment in the toolchain name.
+
 ## v0.33.1
 
 Changed:

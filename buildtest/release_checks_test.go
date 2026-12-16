@@ -24,7 +24,7 @@ func eachMaster(t *testing.T, check func(*testing.T, string, []byte)) {
 func TestSharedMasterSections(t *testing.T) {
 	t.Parallel()
 	base := rustMaster(t)
-	if !bytes.Equal(masterScript(t), mustRead(t, "../build.sh")) {
+	if !bytes.Equal(mustRead(t, canonPath("stacks/go/build.sh")), mustRead(t, "../build.sh")) {
 		t.Fatal("root script differs from Go master")
 	}
 	section := func(t *testing.T, script []byte, name string) []byte {

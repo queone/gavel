@@ -18,6 +18,29 @@ type goBuildFixture struct {
 
 var fixtureUtilities = map[string]string{"alpha": "1.0.0", "widget": "1.2.3", "zeta": "2.0.0"}
 
+func TestFakeGoTestJSONFlag(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin := fakeBinDir(t, map[string]string{"go": fakeGoScript})
+	events := filepath.Join(dir, "events.json")
+	const fixture = "{\"Action\":\"start\",\"Package\":\"p\"}\n"
+	writeBuildFixture(t, events, []byte(fixture), 0o644)
+	for _, json := range []bool{false, true} {
+		args := []string{"test", "-coverprofile=" + filepath.Join(dir, "cover")}
+		want := ""
+		if json {
+			args = append(args, "-json")
+			want = fixture
+		}
+		cmd := exec.Command(filepath.Join(bin, "go"), append(args, "./...")...)
+		cmd.Env = append(environWithout(t, "FAKE_TEST_FAIL"), "FAKE_TRACE="+filepath.Join(dir, "trace"), "FAKE_TEST_JSON="+events)
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Errorf("go %v: err=%v, output=%q, want %q", args, err, out, want)
+		}
+	}
+}
+
 func newGoBuildFixture(t *testing.T) *goBuildFixture {
 	t.Helper()
 	base := t.TempDir()
@@ -39,10 +62,7 @@ func newGoBuildFixture(t *testing.T) *goBuildFixture {
 			t.Fatal(err)
 		}
 	}
-	bin := fakeBinDir(t, map[string]string{
-		"go": fakeGoScript,
-		"mv": "#!/bin/bash\nprintf 'mv %s\\n' \"$*\" >>\"$FAKE_TRACE\"\nif [ \"${FAKE_MV_FAIL:-}\" = 1 ]; then printf 'injected install failure\\n' >&2; exit 9; fi\nexec /bin/mv \"$@\"\n",
-	})
+	bin := fakeBinDir(t, map[string]string{"go": fakeGoScript})
 	f.env = append(environWithout(t, sandboxMarker, "GOCACHE", "STATICCHECK_CACHE", "GOBIN", "GOFLAGS", "TMPDIR", "PATH"),
 		"NO_COLOR=1",
 		"TERM=dumb",
@@ -111,6 +131,19 @@ func (f *goBuildFixture) assertNoArtifacts(t *testing.T) {
 	if artifacts = append(artifacts, installs...); len(artifacts) != 0 {
 		t.Fatalf("owned build artifacts remain: %v", artifacts)
 	}
+}
+
+// lock makes dir read-only until the test ends.
+func lock(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 func traceFields(trace, prefix string) [][]string {
@@ -182,26 +215,16 @@ func TestGoBuildOffline(t *testing.T) {
 	if strings.Join(targets, ",") != "./cmd/alpha,./cmd/widget,./cmd/zeta" {
 		t.Fatalf("utility order=%v", targets)
 	}
-	firstMove := strings.Index(trace, "mv ")
-	moves := traceFields(trace, "mv -f ")
-	if firstMove < 0 || len(moves) != 3 {
-		t.Fatalf("install moves=%v:\n%s", moves, trace)
-	}
-	for _, move := range moves {
-		utility := filepath.Base(move[3])
-		if filepath.Dir(move[2]) != filepath.Join(f.gopath, "bin") || !strings.HasPrefix(filepath.Base(move[2]), ".gavel-install-"+utility+".") {
-			t.Fatalf("%s install was not an adjacent atomic move: %v", utility, move)
-		}
-		if at := strings.Index(trace, "version "+utility+"\n"); at < 0 || at > firstMove {
-			t.Fatalf("%s version check did not precede every install:\n%s", utility, trace)
+	for utility, content := range f.installed(t) {
+		if !strings.Contains(trace, "version "+utility+"\n") || !strings.Contains(content, "printf '"+utility+" v") {
+			t.Fatalf("%s was not checked and installed from the fresh build:\n%s", utility, trace)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(f.gopath, "bin", "shared")); !os.IsNotExist(err) {
 		t.Fatalf("cmd/shared was installed: %v", err)
 	}
-	// Old contents differ from a fresh build, so a reinstall shows. installed
-	// first fails the test when a utility is missing.
-	f.installed(t)
+	f.assertNoArtifacts(t)
+	// Old contents differ from a fresh build, so a reinstall shows.
 	for utility := range fixtureUtilities {
 		writeBuildFixture(t, filepath.Join(f.gopath, "bin", utility), []byte("old "+utility+"\n"), 0o755)
 	}
@@ -225,14 +248,26 @@ func TestGoBuildOffline(t *testing.T) {
 			t.Fatalf("invalid declaration ran build work:\n%s", trace)
 		}
 	})
+	// A failed last version check shows that every check precedes every install.
 	for _, failure := range []struct{ name, env, want string }{
 		{"test", "FAKE_TEST_FAIL=1", "injected test failure"},
-		{"install", "FAKE_MV_FAIL=1", "injected install failure"},
+		{"install", "", "create adjacent installation staging file failed"},
 		{"compile", "FAKE_BUILD_FAIL_TARGET=widget", "injected build failure"},
 		{"compiled version", "FAKE_BAD_VERSION_TARGET=widget", "--version output"},
+		{"last version", "FAKE_BAD_VERSION_TARGET=zeta", "--version output"},
 	} {
 		t.Run(failure.name+" failure", func(t *testing.T) {
-			out, err := f.build(t, []string{failure.env})
+			if failure.env == "" {
+				if os.Geteuid() == 0 {
+					t.Skip("root can write a locked bin folder")
+				}
+				lock(t, filepath.Join(f.gopath, "bin"))
+			}
+			var env []string
+			if failure.env != "" {
+				env = []string{failure.env}
+			}
+			out, err := f.build(t, env)
 			if err == nil || !strings.Contains(out, failure.want) {
 				t.Fatalf("%s failure: %v:\n%s", failure.name, err, out)
 			}
@@ -317,13 +352,28 @@ func TestGoBuildPinsToolchainFromGoMod(t *testing.T) {
 			}
 		})
 	}
-	t.Run("main pins before dispatch", func(t *testing.T) {
+	t.Run("main pins before prep", func(t *testing.T) {
 		dir := t.TempDir()
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), script, 0o755)
 		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
-		out, err := run(t, dir, "", "-c", "unset GOTOOLCHAIN\nsource ./build.sh\nmain -h >/dev/null\nprintf '%s' \"${GOTOOLCHAIN:-}\"\n")
+		out, err := run(t, dir, "", "-c", "unset GOTOOLCHAIN\nsource ./build.sh\nmain prep -h >/dev/null\nprintf '%s' \"${GOTOOLCHAIN:-}\"\n")
 		if err != nil || out != "go1.27.0" {
-			t.Fatalf("GOTOOLCHAIN after main -h=%q err=%v, want go1.27.0", out, err)
+			t.Fatalf("GOTOOLCHAIN after main prep -h=%q err=%v, want go1.27.0", out, err)
+		}
+	})
+	// The build pins in gavel, so go run takes no pin from this repository,
+	// and every go call of the build takes the pin.
+	t.Run("gavel build pins", func(t *testing.T) {
+		f := newGoBuildFixture(t)
+		writeBuildFixture(t, filepath.Join(f.dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27\ntoolchain go1.27.1\n"), 0o644)
+		out, err := f.build(t, []string{"GOTOOLCHAIN=local"})
+		if err != nil || !strings.Contains(out, "GOTOOLCHAIN=go1.27.1\n") {
+			t.Fatalf("build: %v:\n%s", err, out)
+		}
+		for line := range strings.SplitSeq(strings.TrimSuffix(string(mustRead(t, f.trace+".toolchain")), "\n"), "\n") {
+			if line != "go1.27.1" {
+				t.Fatalf("a go or staticcheck call ran without the go.mod pin: GOTOOLCHAIN=%q", line)
+			}
 		}
 	})
 }

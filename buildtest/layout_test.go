@@ -86,11 +86,26 @@ func TestGovnaMove(t *testing.T) {
 				f := newGoBuildFixture(t)
 				dir = f.dir
 				gitCommitAll(t, dir)
+				// The shipped launcher pins the next release; the build runs it
+				// pinned to the gavel under test, then drift checks the shipped one.
 				build = func() {
+					child := filepath.Join(filepath.Dir(dir), "child", "build.sh")
+					shipped := mustRead(t, filepath.Join(dir, "build.sh"))
+					// The update must give the child the parent's script, which
+					// the build would demand; the pinned copies replace both.
+					if !bytes.Equal(mustRead(t, child), shipped) {
+						t.Fatal("the child's build.sh differs from the parent's")
+					}
+					for _, path := range []string{filepath.Join(dir, "build.sh"), child} {
+						writeBuildFixture(t, path, pinForTest(t, shipped), 0o755)
+					}
 					if out, err := f.build(t, nil); err != nil {
 						t.Fatalf("%v: %s", err, out)
 					}
 					f.assertNoArtifacts(t)
+					for _, path := range []string{filepath.Join(dir, "build.sh"), child} {
+						writeBuildFixture(t, path, shipped, 0o755)
+					}
 				}
 			case "rust":
 				dir = fakeRust(t, "lib")
@@ -161,7 +176,7 @@ func TestFormerChild(t *testing.T) {
 	writeBuildFixture(t, guide, mustRead(t, canonPath("gavel/children.md")), 0644)
 	gitCommitAll(t, parent)
 	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0644)
-	writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0755)
+	writeBuildFixture(t, filepath.Join(dir, "build.sh"), mustRead(t, canonPath("stacks/go/build.sh")), 0755)
 	writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte("existing starter"), 0644)
 	gitCommitAll(t, dir)
 	checkProject(t, parent, "drift", 0)

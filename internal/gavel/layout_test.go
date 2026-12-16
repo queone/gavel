@@ -41,6 +41,7 @@ func legacyProject(t *testing.T, files fs.FS, root, stack string) (string, strin
 	return parent, lib
 }
 
+//gavel:serial it changes the working folder
 func TestMoveLayout(t *testing.T) {
 	files := tagFiles(t, "v0.15.0")
 	for _, stack := range []string{"go", "rust"} {
@@ -78,6 +79,7 @@ func TestMoveLayout(t *testing.T) {
 }
 
 func TestMovePreflight(t *testing.T) {
+	t.Parallel()
 	files := tagFiles(t, "v0.15.0")
 	for _, kind := range []string{"directory", "file", "link", "source-link", "missing", "header", "child", "guide", "registry", "script", "deleted-destination"} {
 		t.Run(kind, func(t *testing.T) {
@@ -175,6 +177,7 @@ func releaseGuide(t *testing.T, files fs.FS, name string) {
 	t.Cleanup(func() { masters, index = savedMasters, savedIndex })
 }
 
+//gavel:serial releaseGuide swaps the package's masters and index
 func TestPathOnlyMovePreservesEdits(t *testing.T) {
 	release := tagFiles(t, "v0.15.0")
 	// The guide's owned text changed after v0.15.0, and a move is path-only only
@@ -192,6 +195,7 @@ func TestPathOnlyMovePreservesEdits(t *testing.T) {
 }
 
 func TestChildInsideMove(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	parent, childDir := legacyProject(t, tagFiles(t, "v0.15.0"), root, "go")
 	nested := filepath.Join(parent, formerFolder, "lib")
@@ -206,6 +210,7 @@ func TestChildInsideMove(t *testing.T) {
 }
 
 func TestMoveAliases(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	parent, _ := legacyProject(t, tagFiles(t, "v0.15.0"), root, "go")
 	alias := filepath.Join(t.TempDir(), "alias")
@@ -215,6 +220,7 @@ func TestMoveAliases(t *testing.T) {
 	unchanged(t, root, before)
 }
 
+//gavel:serial it changes the working folder
 func TestInitDoesNotSplitLayout(t *testing.T) {
 	v := current(t)
 	root := repo(t, t.TempDir())
