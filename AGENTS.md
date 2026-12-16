@@ -136,9 +136,8 @@ Edit local sections below those headings here.
 
 - Change the masters under `canon/`.
 - Keep `build.sh` and the guides under `gavel/` as byte copies of their masters in `canon/`.
-- Before prep, add the shipping version's fingerprints with the command in `README.md`. Set the root
-  identity to that version only when the release changes the root's shared text; this edit needs no
-  separate approval.
+- Before prep, add the shipping version's fingerprints with the command in `README.md`. The command
+  also moves the root identity when the release changes the root's shared text.
 - In a release that changes `internal/build`, also set the Go launcher's `_build_pin` to the shipping version.
 
 The rules below apply only to work on the canon, the set of files under `canon/`.

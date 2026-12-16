@@ -2,6 +2,25 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.36.1
+
+Changed:
+- The command that writes a release's fingerprints also sets the version in the root `AGENTS.md`
+  ownership line. It checks the root as `gavel drift` does against the version in the last commit's
+  line, and sets the shipping version only when the root's shared text changed. No agent edits that
+  version by hand, so the root-identity rule no longer grants that edit.
+
+Decisions:
+- The writer judges only text: a lost execute bit does not move the line.
+- It reads the root's files before it writes the index, and reads `AGENTS.md` again before it writes
+  it. A file changed in between stops the command, which says to rerun it.
+- A root line left at a failed release's version stays: the root matches that indexed release.
+
+Risks:
+- The writer does not read the root's child registry, so it would miss a change to
+  `gavel/children.md`. Fix this before the root gets its first child.
+- No test fails if the command in `README.md` goes back to the old writer.
+
 ## v0.36.0
 
 Added:

@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.36.1 | Let the index writer move the root ownership line (AC36) |
 | 0.36.0 | Label builds from a changed checkout as vX.Y.Z+dirty (AC35) |
 | 0.35.0 | Warn when a newer gavel finds drift; drop the post-release drift rule (AC34) |
 | 0.34.0 | Pin Go builds, check parallel tests, plan test moves and review rules (AC33) |

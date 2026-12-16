@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -91,15 +92,20 @@ func writeIndex(path string, released catalog, lastMain, tag string, h hashes) e
 	if err != nil {
 		return err
 	}
-	// A failed write must leave the old index whole.
-	f, err := os.CreateTemp(filepath.Dir(path), ".index-*")
+	return replaceFile(path, append(data, '\n'), 0644)
+}
+
+// replaceFile writes data with mode to path through a temporary file and a
+// rename, so a failed write leaves the old file whole.
+func replaceFile(path string, data []byte, mode fs.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".gavel-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.Write(append(data, '\n'))
+	_, err = f.Write(data)
 	if err == nil {
-		err = f.Chmod(0644)
+		err = f.Chmod(mode)
 	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
@@ -108,6 +114,121 @@ func writeIndex(path string, released catalog, lastMain, tag string, h hashes) e
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+// ownership splits agents around the version in its one ownership line above
+// ## Project Rules, the line drift reads.
+func ownership(agents string) (before, version, after string, err error) {
+	prefix, _, err := split(contract, agents)
+	if err != nil {
+		return "", "", "", err
+	}
+	m := versionLine.FindAllStringSubmatchIndex(prefix, -1)
+	if len(m) != 1 {
+		return "", "", "", fmt.Errorf("AGENTS.md needs one ownership line above ## Project Rules; found %d", len(m))
+	}
+	return agents[:m[0][2]], agents[m[0][2]:m[0][3]], agents[m[0][3]:], nil
+}
+
+// writeRelease writes tag's index entry with writeIndex, then sets the version
+// in the ownership line of root's AGENTS.md. It judges the root as drift does
+// against the version that lastAgents, the last commit's AGENTS.md, names:
+// changed shared text moves the line to tag; otherwise the line keeps that
+// version. It reads and copies the root's files before its first write, and a
+// rerun completes a failed AGENTS.md write.
+func writeRelease(root, path string, released catalog, lastMain, lastAgents, tag string, h hashes) error {
+	return writeReleaseThen(root, path, released, lastMain, lastAgents, tag, h, func() {})
+}
+
+// writeReleaseThen is writeRelease, calling between after its first read of
+// AGENTS.md and before its write, so a test can change the file there.
+func writeReleaseThen(root, path string, released catalog, lastMain, lastAgents, tag string, h hashes, between func()) error {
+	agents := filepath.Join(root, contract)
+	data, mode, err := readFile(agents)
+	if err != nil {
+		return err
+	}
+	before, _, after, err := ownership(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", agents, err)
+	}
+	_, committed, _, err := ownership(lastAgents)
+	if err != nil {
+		return fmt.Errorf("the last commit's AGENTS.md: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "gavel-root-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if err := copyRoot(root, dir, committed); err != nil {
+		return err
+	}
+	if err := writeIndex(path, released, lastMain, tag, h); err != nil {
+		return err
+	}
+	changed, err := sharedTextChanged(dir, tag, withEntry(released, tag, h))
+	if err != nil {
+		return err
+	}
+	version := committed
+	if changed {
+		version = tag
+	}
+	between()
+	if next := before + version + after; next != data {
+		// A local rule saved while the command ran must not be lost.
+		if again, _, err := readFile(agents); err != nil || again != data {
+			return fmt.Errorf("%s changed while the command ran; rerun the command", agents)
+		}
+		return replaceFile(agents, []byte(next), mode)
+	}
+	return nil
+}
+
+// copyRoot copies root's shared files to dir, with the ownership line naming
+// committed. Each copy gets a plain mode, so drift judges only the text.
+// gavel's root is a Go project.
+func copyRoot(root, dir, committed string) error {
+	for _, name := range append(slices.Clone(owned("go")), script) {
+		data, _, err := readFile(filepath.Join(root, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // Drift reports the missing file.
+		}
+		if err != nil {
+			return err
+		}
+		mode := fs.FileMode(0644)
+		switch name {
+		case contract:
+			before, _, after, err := ownership(data)
+			if err != nil {
+				return err
+			}
+			data = before + committed + after
+		case script:
+			mode = 0755
+		}
+		copied := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(copied), 0755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(copied, []byte(data), mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sharedTextChanged runs drift at tag with index c on the copy in dir.
+func sharedTextChanged(dir, tag string, c catalog) (bool, error) {
+	var errs bytes.Buffer
+	r := run{version: tag, command: "drift", index: c, out: io.Discard, errOut: &errs, seen: map[string]string{}}
+	r.project(dir, "go")
+	if r.status > 1 {
+		return false, fmt.Errorf("drift on a copy of the root: %s", strings.TrimSpace(errs.String()))
+	}
+	return r.status == 1, nil
 }
 
 // mainAt is a cmd/gavel/main.go that declares version tag.
@@ -216,6 +337,141 @@ func TestIndexWriterRollForward(t *testing.T) {
 	refuses(t, released, failed, "v0.32.1")
 }
 
+// mastersWith copies the masters and puts extra at the start of the file name,
+// in its shared text, when name is not empty.
+func mastersWith(t *testing.T, name, extra string) fs.FS {
+	t.Helper()
+	files := fstest.MapFS{}
+	must(t, fs.WalkDir(masters, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(masters, p)
+		files[p] = &fstest.MapFile{Data: b}
+		return err
+	}))
+	if name != "" {
+		if files[name] == nil {
+			t.Fatal("no master", name)
+		}
+		files[name].Data = append([]byte(extra), files[name].Data...)
+	}
+	return files
+}
+
+// The release writer moves the root's ownership version only when drift
+// would find the root's shared text changed since the committed version.
+func TestReleaseIdentity(t *testing.T) {
+	t.Parallel()
+	const committed, tag, local = "v0.40.0", "v0.40.1", "- Local rule.\n"
+	h, err := fingerprints(masters, tag)
+	must(t, err)
+	agentsAt := func(version string) string {
+		data, err := render(masters, contract, version)
+		must(t, err)
+		return data + local
+	}
+	lastAgents := agentsAt(committed)
+	root := t.TempDir()
+	for _, name := range append(slices.Clone(owned("go")), script) {
+		data, err := render(masters, source("go", name), committed)
+		must(t, err)
+		put(t, root, name, data)
+	}
+	must(t, os.Chmod(filepath.Join(root, script), 0755))
+	put(t, root, contract, lastAgents)
+	// write runs the writer with the committed release's masters old and
+	// returns the index path, its bytes before the run, and the error.
+	write := func(dir string, old fs.FS, version string) (string, string, error) {
+		t.Helper()
+		hc, err := fingerprints(old, committed)
+		must(t, err)
+		released := catalog{committed: hc}
+		path, before := indexFile(t, released)
+		return path, before, writeRelease(dir, path, released, mainAt(committed), lastAgents, version, h)
+	}
+	// expect reruns the writer on one index, as a second run of the command does.
+	index, _ := indexFile(t, catalog{})
+	expect := func(old fs.FS, want string) {
+		t.Helper()
+		hc, err := fingerprints(old, committed)
+		must(t, err)
+		released := catalog{committed: hc}
+		err = writeRelease(root, index, released, mainAt(committed), lastAgents, tag, h)
+		if err != nil || get(t, root, contract) != agentsAt(want) || !sameCatalog(readIndex(t, index), withEntry(released, tag, h)) {
+			t.Fatalf("want %s: %v\n%s", want, err, get(t, root, contract))
+		}
+	}
+	unchanged := mastersWith(t, "", "")
+	oldGuide := mastersWith(t, source("go", "gavel/build-release.md"), "Old text.\n")
+	must(t, os.Chmod(filepath.Join(root, contract), 0600))
+	expect(oldGuide, tag)
+	if info, err := os.Stat(filepath.Join(root, contract)); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("the writer changed the mode of AGENTS.md", err)
+	}
+	expect(unchanged, committed)
+	expect(mastersWith(t, source("rust", script), "# old\n"), committed)
+	put(t, root, contract, agentsAt(tag))
+	expect(unchanged, committed)
+	// A lost execute bit is drift, but not a change of shared text.
+	must(t, os.Chmod(filepath.Join(root, script), 0644))
+	expect(unchanged, committed)
+	must(t, os.Chmod(filepath.Join(root, script), 0755))
+	// A failed AGENTS.md write leaves the new index entry, and a rerun completes it.
+	if os.Geteuid() != 0 {
+		hc, err := fingerprints(oldGuide, committed)
+		must(t, err)
+		released := catalog{committed: hc}
+		must(t, replaceFile(index, []byte("{}\n"), 0644))
+		must(t, os.Chmod(root, 0555))
+		err = writeRelease(root, index, released, mainAt(committed), lastAgents, tag, h)
+		must(t, os.Chmod(root, 0755))
+		if err == nil || get(t, root, contract) != lastAgents || !sameCatalog(readIndex(t, index), withEntry(released, tag, h)) {
+			t.Fatal("a failed AGENTS.md write changed it or lost the index entry", err)
+		}
+		expect(oldGuide, tag)
+		expect(unchanged, committed)
+	}
+	// A local rule saved while the command runs stops the write and survives.
+	meanwhile := lastAgents + "- Saved meanwhile.\n"
+	hc, err := fingerprints(oldGuide, committed)
+	must(t, err)
+	err = writeReleaseThen(root, index, catalog{committed: hc}, mainAt(committed), lastAgents, tag, h, func() {
+		put(t, root, contract, meanwhile)
+	})
+	if err == nil || !strings.Contains(err.Error(), "rerun the command") || get(t, root, contract) != meanwhile {
+		t.Fatal("lost a rule saved during the command", err)
+	}
+	put(t, root, contract, lastAgents)
+	// A root file the writer cannot read stops it before the index write.
+	guide := filepath.Join(root, "gavel/build-release.md")
+	saved := get(t, root, "gavel/build-release.md")
+	must(t, os.Remove(guide))
+	must(t, os.Mkdir(guide, 0755))
+	if path, before, err := write(root, oldGuide, tag); err == nil || get(t, filepath.Dir(path), "index.json") != before || get(t, root, contract) != lastAgents {
+		t.Fatal("wrote with an unreadable root guide", err)
+	}
+	must(t, os.Remove(guide))
+	put(t, root, "gavel/build-release.md", saved)
+	example := lastAgents + "`gavel` v9.9.9 owns this example.\n"
+	put(t, root, contract, example)
+	if _, _, err := write(root, unchanged, tag); err != nil || get(t, root, contract) != example {
+		t.Fatal("an example below ## Project Rules blocked the writer", err)
+	}
+	line := "`gavel` " + committed + " owns "
+	for _, agents := range []string{strings.Replace(lastAgents, line, "gavel owns ", 1), line + "x\n" + lastAgents} {
+		put(t, root, contract, agents)
+		path, before, err := write(root, unchanged, tag)
+		if err == nil || get(t, filepath.Dir(path), "index.json") != before || get(t, root, contract) != agents {
+			t.Fatalf("wrote with a bad ownership line: %v\n%s", err, agents)
+		}
+	}
+	put(t, root, contract, lastAgents)
+	if _, _, err := write(root, oldGuide, "v0.42.0"); err == nil || get(t, root, contract) != lastAgents {
+		t.Fatal("moved the line for a refused tag", err)
+	}
+}
+
 func TestReleaseIndex(t *testing.T) {
 	t.Parallel()
 	if tag := os.Getenv("GAVEL_INDEX"); tag != "" {
@@ -225,9 +481,11 @@ func TestReleaseIndex(t *testing.T) {
 		must(t, json.Unmarshal(old, &released))
 		last, err := exec.Command("git", "-C", "../..", "show", "HEAD:cmd/gavel/main.go").Output()
 		must(t, err)
+		agents, err := exec.Command("git", "-C", "../..", "show", "HEAD:AGENTS.md").Output()
+		must(t, err)
 		h, err := fingerprints(masters, tag)
 		must(t, err)
-		must(t, writeIndex(indexPath, released, string(last), tag, h))
+		must(t, writeRelease("../..", indexPath, released, string(last), string(agents), tag, h))
 		return
 	}
 	tags, err := exec.Command("git", "tag", "--list", "v[0-9]*").Output()

@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 27
+Highest IE number used: 28
 
 ### Deferred
 
@@ -68,6 +68,7 @@ Highest IE number used: 27
   finds a new case of a kind you fixed, reassess the design: show why your fix closes the kind, or ask the
   Director." Named mistake: review rounds 4 to 8 of AC 33, the Go build move.
 
-- IE27: Have the index writer also move the root AGENTS.md ownership line when the release changes the
-  root's shared text, so no agent edits AGENTS.md by hand. Then drop the clause "this edit needs no separate
-  approval" from the root-identity rule.
+- IE28: Only a release writes to the shared Go bin folder. A Go build from a clean, tagged commit installs
+  its utilities there as today; any other build installs them into a private folder for that repository and
+  prints the path. Parallel sessions then never pick up another session's development binary. Rust and Swift
+  get the same rule when their builds move into gavel.

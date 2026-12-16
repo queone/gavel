@@ -256,9 +256,10 @@ printed release command. The failed version never gets a tag.
 
 The version in the root agreement changes only when the release changes the root's shared text:
 the text above `## Project Rules` in `AGENTS.md`, the text above `## Project Practices` in the
-guides, or any of `build.sh` and `gavel/ac-template.md`. Set it to the shipping tag then, and
-leave `vX.Y.Z` in the master. The full build fails until you do. In any other release the root
-keeps its older version, which `gavel drift` treats as clean.
+guides, or any of `build.sh` and `gavel/ac-template.md`. The command above sets it: it checks the
+root as `gavel drift` does against the version in the last commit's line, and sets the shipping tag
+when that finds a change. Otherwise the root keeps its older version; an older version alone is not
+drift. Rerun the command after a later change to the root's shared text. The master keeps `vX.Y.Z`.
 In the same way, a release that changes the code under `internal/build` sets `_build_pin` in
 `canon/stacks/go/build.sh` to the shipping tag, so Go projects drift only when their build changes.
 The full build fails until you do. When such a release rolls forward, move the pin to the new version too.
