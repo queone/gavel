@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.49.0 | List go fmt rewrites and continue; move the kept buildtest suite (AC49) |
 | 0.48.0 | Share one build.sh; the manifest alone names the stack (AC48) |
 | 0.47.0 | Cut the Go build.sh to the launcher; race-test one flaky package (AC47) |
 | 0.46.0 | Run Go prep and release in gavel, reading go.mod with Go's parser (AC46) |

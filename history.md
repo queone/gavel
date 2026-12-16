@@ -2,6 +2,35 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.49.0
+
+Changed:
+- The Go build's `go fmt` step lists each file it reformatted, then continues, as `go fix` does. Before,
+  a reformatted file failed the build. It prints `go fmt` messages apart from that list, and when
+  `go fmt` fails it lists the files it rewrote before it reports the failure.
+- `_build_pin` is v0.49.0, since `internal/build` changed.
+
+Removed:
+- The root `buildtest/` folder. Its kept tests are in `internal/buildtest/`: the launcher tests, the
+  harness guards and one end-to-end build per stack. `TestScope` there fails unless the folder holds
+  exactly that list. Tests that run no `build.sh` moved to `internal/gavel/`. Every other test was
+  deleted, after a unit test in `internal/build` covered each result it checked.
+
+Decisions:
+- Coverage rule for a deleted build test: test shared code once, plus one test per stack that shows it
+  calls that code. Give each path that exists for only one stack, or only in release, its own test
+  (the Director, 2026-12-16).
+- The kept Rust and Swift builds in `internal/buildtest/` use fake `cargo` and `swift`, so they do not
+  depend on the host. `TestRustOfflineSmoke` and `TestSwiftOfflineSmoke` in `internal/build` build with
+  the real tools whenever they are on PATH. They skip when the tool is missing or under
+  `CODEX_SANDBOX=seatbelt`. `GAVEL_RUST_SMOKE` or `GAVEL_SWIFT_SMOKE` set to `1` requires the test, and
+  `0` skips it. A tool that is found but fails fails the test (the Director, 2026-12-16).
+
+Risks:
+- After release, check that tag v0.49.0 is on the remote and that `gavel version` prints v0.49.0.
+- After release, at the next adopter round: in one Go project, `./build.sh` passes and installs gavel
+  v0.49.0 once, and a file that `go fmt` reformats is listed and does not fail the build.
+
 ## v0.48.0
 
 Changed:

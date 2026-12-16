@@ -11,7 +11,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 | Repository root | `gavel` uses its own `AGENTS.md` agreement and the shared `build.sh`. See the [plan](plan.md) and [history](history.md). The [v0.6.0 decision](history.md#v060) explains automatic plan review. |
 | `gavel/` | The guides this project uses and its active written change plans (ACs). |
 | `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go, Rust, Swift and DOC canon. |
-| `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
+| `internal/buildtest/` | Tests the `build.sh` launcher and one full build per stack; `TestScope` keeps it to that list. Unit tests in `internal/build/` cover each other build check; its two smoke tests build with the real `cargo` and `swift` when they are on PATH, outside the Codex sandbox, and `GAVEL_RUST_SMOKE` or `GAVEL_SWIFT_SMOKE` set to `1` requires them or `0` skips them. `internal/gavel/` tests project file checks. |
 | `canon/` | The shared agreement, the masters below and `embed.go` to package them. |
 | `canon/gavel/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
 | `canon/starters/` | Initial documents for a new code repository. |
@@ -278,6 +278,10 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - When the help check covers a utility's README, it skips it only when it is absent. A README that is
   not a readable regular file, such as a folder, a pipe or a broken link, fails the build and is named.
 - Install writes each utility to a temporary file beside its destination, then renames it.
+- The Go build's format step runs `go fmt ./...`, lists each file it rewrote under `Formatted files:` and
+  goes on, as the `go fix` step does. It prints the messages `go fmt` writes to standard error, which
+  never count as rewritten files. Only a failure of `go fmt`, such as a file it cannot parse, stops the
+  build, after the step lists the files `go fmt` rewrote before it failed.
 - The build installs utilities into `$(go env GOPATH)/bin` only from a release commit: Git shows no changed
   or untracked files, and a `vX.Y.Z` tag, a whole tag line, points at `HEAD`. Ignored files do not count,
   and a build outside Git, or a failed Git command, is not a release commit. Git ignores variables such as

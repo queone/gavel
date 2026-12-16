@@ -159,7 +159,7 @@ func with(name string, edit func(*noticeCase)) noticeCase {
 	return c
 }
 
-// TestDriftNotice runs each master's check before a stubbed handler.
+// TestDriftNotice runs the launcher's drift check before a stubbed handler.
 func TestDriftNotice(t *testing.T) {
 	t.Parallel()
 	versionOnly := []string{"version"}
@@ -247,20 +247,19 @@ func TestDriftNotice(t *testing.T) {
 		}),
 		with("handler succeeds", func(c *noticeCase) { c.succeed = true }),
 	}
-	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		const build = "build_launch"
-		for _, c := range cases {
-			t.Run(c.name, func(t *testing.T) {
-				t.Parallel()
-				runNotice(t, master, c, build)
-			})
-		}
-		for _, args := range [][]string{nil, {"-h"}, {"--markdown"}, {"-v"}, {"prep", "v1.2.3", "Ship it"}, {"v1.2.3", "Ship it", "--tree=abc"}} {
-			call := strings.TrimSpace(build + " " + strings.Join(args, " "))
-			t.Run("dispatch "+call, func(t *testing.T) {
-				t.Parallel()
-				runNotice(t, master, drifted, call, args...)
-			})
-		}
-	})
+	master := masterScript(t)
+	const build = "build_launch"
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			runNotice(t, master, c, build)
+		})
+	}
+	for _, args := range [][]string{nil, {"-h"}, {"--markdown"}, {"-v"}, {"prep", "v1.2.3", "Ship it"}, {"v1.2.3", "Ship it", "--tree=abc"}} {
+		call := strings.TrimSpace(build + " " + strings.Join(args, " "))
+		t.Run("dispatch "+call, func(t *testing.T) {
+			t.Parallel()
+			runNotice(t, master, drifted, call, args...)
+		})
+	}
 }

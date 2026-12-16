@@ -1,4 +1,4 @@
-package buildtest
+package gavel
 
 import (
 	"bytes"
@@ -6,12 +6,9 @@ import (
 	"go/version"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/queone/gavel/internal/gavel"
 )
 
 // shippingVersion is the newest release in the index. The root identity can be
@@ -19,7 +16,7 @@ import (
 func shippingVersion(t *testing.T) string {
 	t.Helper()
 	var releases map[string]json.RawMessage
-	if err := json.Unmarshal(mustRead(t, "../internal/gavel/releases/index.json"), &releases); err != nil {
+	if err := json.Unmarshal(mustRead(t, "../../internal/gavel/releases/index.json"), &releases); err != nil {
 		t.Fatal(err)
 	}
 	newest := newestTag(slices.Collect(maps.Keys(releases)))
@@ -49,7 +46,7 @@ func TestNewestTag(t *testing.T) {
 func checkProject(t *testing.T, dir string, cmd string, want int) {
 	t.Helper()
 	var output bytes.Buffer
-	got := gavel.Run(shippingVersion(t), []string{cmd, dir}, &output, &output)
+	got := Run(shippingVersion(t), []string{cmd, dir}, &output, &output)
 	if got != want {
 		t.Fatalf("%s: got %d, want %d: %s", cmd, got, want, output.String())
 	}
@@ -78,60 +75,13 @@ func TestGovnaMove(t *testing.T) {
 	t.Parallel()
 	for _, stack := range []string{"go", "rust", "swift"} {
 		t.Run(stack, func(t *testing.T) {
-			var dir string
-			var build func()
-			switch stack {
-			case "go":
-				f := newGoBuildFixture(t)
-				dir = f.dir
-				gitCommitAll(t, dir)
-				// The shipped launcher pins the next release; the build runs it
-				// pinned to the gavel under test, then drift checks the shipped one.
-				build = func() {
-					child := filepath.Join(filepath.Dir(dir), "child", "build.sh")
-					shipped := mustRead(t, filepath.Join(dir, "build.sh"))
-					// The update must give the child the parent's script, which
-					// the build would demand; the pinned copies replace both.
-					if !bytes.Equal(mustRead(t, child), shipped) {
-						t.Fatal("the child's build.sh differs from the parent's")
-					}
-					for _, path := range []string{filepath.Join(dir, "build.sh"), child} {
-						writeBuildFixture(t, path, pinForTest(t, shipped), 0o755)
-					}
-					if out, err := f.build(t, nil); err != nil {
-						t.Fatalf("%v: %s", err, out)
-					}
-					f.assertNoArtifacts(t)
-					for _, path := range []string{filepath.Join(dir, "build.sh"), child} {
-						writeBuildFixture(t, path, shipped, 0o755)
-					}
-				}
-			default:
-				stackRun := func() { rustRun(t, dir, true) }
-				if stack == "rust" {
-					dir = fakeRust(t, "lib")
-				} else {
-					dir = fakeSwift(t, "lib")
-					stackRun = func() { swiftRun(t, dir, true) }
-				}
-				// As for Go, the build runs the pinned copies, then drift checks the shipped one.
-				build = func() {
-					paths := []string{filepath.Join(dir, "build.sh"), filepath.Join(filepath.Dir(dir), "child", "build.sh")}
-					shipped, modes := map[string][]byte{}, map[string]os.FileMode{}
-					for _, path := range paths {
-						info, err := os.Stat(path)
-						if err != nil {
-							t.Fatal(err)
-						}
-						shipped[path], modes[path] = mustRead(t, path), info.Mode().Perm()
-						writeBuildFixture(t, path, pinForTest(t, shipped[path]), modes[path])
-					}
-					stackRun()
-					for _, path := range paths {
-						writeBuildFixture(t, path, shipped[path], modes[path])
-					}
-				}
-			}
+			// The update needs only the manifest that names the stack.
+			dir := filepath.Join(t.TempDir(), "repo")
+			manifest := map[string]string{"go": "go.mod", "rust": "Cargo.toml", "swift": "Package.swift"}[stack]
+			writeBuildFixture(t, filepath.Join(dir, manifest), []byte(map[string]string{
+				"go": "module example.com/widget\n\ngo 1.27.0\n", "rust": "[package]\nname = \"widget\"\nversion = \"0.1.0\"\n",
+				"swift": "// swift-tools-version:5.9\n"}[stack]), 0o644)
+			gitCommitAll(t, dir)
 			child := filepath.Join(filepath.Dir(dir), "child")
 			write := func(path, text string) { writeBuildFixture(t, filepath.Join(dir, path), []byte(text), 0644) }
 			write("AGENTS.md", "Govna-only agreement\n## Project Rules\nkeep local\n")
@@ -160,7 +110,6 @@ func TestGovnaMove(t *testing.T) {
 			writeBuildFixture(t, filepath.Join(child, "build.sh"), mustRead(t, filepath.Join(dir, "build.sh")), 0755)
 			writeBuildFixture(t, filepath.Join(child, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0644)
 			gitCommitAll(t, child)
-			build()
 			for _, path := range []string{"govna", "gavel/canon-baseline.txt"} {
 				if _, err := os.Lstat(filepath.Join(dir, path)); !os.IsNotExist(err) {
 					t.Fatal(path)
@@ -178,6 +127,7 @@ func TestGovnaMove(t *testing.T) {
 				t.Fatal("expected no update")
 			}
 			checkMigratedPlan(t, dir)
+			markdownBuild(t, dir)
 		})
 	}
 }
@@ -205,7 +155,7 @@ func TestFormerChild(t *testing.T) {
 		}
 	}
 	notice := mustRead(t, canonPath("orphan/AGENTS.md"))
-	if !bytes.Contains(notice, []byte("#former-children")) || !bytes.Contains(mustRead(t, "../README.md"), []byte("## Former children\n")) {
+	if !bytes.Contains(notice, []byte("#former-children")) || !bytes.Contains(mustRead(t, "../../README.md"), []byte("## Former children\n")) {
 		t.Fatal("missing adoption instructions")
 	}
 	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), notice, 0644)
@@ -222,26 +172,5 @@ func TestFormerChild(t *testing.T) {
 	checkProject(t, dir, "update", 0)
 	if string(mustRead(t, filepath.Join(dir, "README.md"))) != "existing starter" {
 		t.Fatal("replaced starter")
-	}
-}
-
-func TestScriptNames(t *testing.T) {
-	t.Parallel()
-	// Every stack shares one build.sh; go.mod makes this a code project,
-	// which takes --markdown.
-	{
-		dir := t.TempDir()
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0755)
-		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n"), 0644)
-		gitCommitAll(t, dir)
-		for _, key := range []string{"GOVNA_FORCE_TTY", "GAVEL_FORCE_TTY"} {
-			cmd := exec.Command(bash5, "./build.sh", "--markdown")
-			cmd.Dir = dir
-			cmd.Env = append(environWithout(t, "NO_COLOR", "TERM", "GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"), "TERM=xterm-256color", key+"=1")
-			out, err := cmd.CombinedOutput()
-			if err != nil || bytes.Contains(out, []byte("\033[")) != (key == "GAVEL_FORCE_TTY") {
-				t.Fatalf("%s %v %q", key, err, out)
-			}
-		}
 	}
 }

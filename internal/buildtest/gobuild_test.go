@@ -20,29 +20,6 @@ type goBuildFixture struct {
 
 var fixtureUtilities = map[string]string{"alpha": "1.0.0", "widget": "1.2.3", "zeta": "2.0.0"}
 
-func TestFakeGoTestJSONFlag(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	bin := fakeBinDir(t, map[string]string{"go": fakeGoScript})
-	events := filepath.Join(dir, "events.json")
-	const fixture = "{\"Action\":\"start\",\"Package\":\"p\"}\n"
-	writeBuildFixture(t, events, []byte(fixture), 0o644)
-	for _, json := range []bool{false, true} {
-		args := []string{"test", "-coverprofile=" + filepath.Join(dir, "cover")}
-		want := ""
-		if json {
-			args = append(args, "-json")
-			want = fixture
-		}
-		cmd := exec.Command(filepath.Join(bin, "go"), append(args, "./...")...)
-		cmd.Env = append(environWithout(t, "FAKE_TEST_FAIL"), "FAKE_TRACE="+filepath.Join(dir, "trace"), "FAKE_TEST_JSON="+events)
-		out, err := cmd.CombinedOutput()
-		if err != nil || string(out) != want {
-			t.Errorf("go %v: err=%v, output=%q, want %q", args, err, out, want)
-		}
-	}
-}
-
 func newGoBuildFixture(t *testing.T) *goBuildFixture {
 	t.Helper()
 	base := t.TempDir()
@@ -109,17 +86,6 @@ func (f *goBuildFixture) installed(t *testing.T, dir string) map[string]string {
 		contents[utility] = string(mustRead(t, filepath.Join(dir, utility)))
 	}
 	return contents
-}
-
-// release makes the fixture a clean Git commit tagged v1.2.3 and test, with
-// an ignored file, so its build installs into the bin folder.
-func (f *goBuildFixture) release(t *testing.T) {
-	t.Helper()
-	writeBuildFixture(t, filepath.Join(f.dir, ".gitignore"), []byte("ignored.txt\n"), 0o644)
-	gitCommitAll(t, f.dir)
-	writeBuildFixture(t, filepath.Join(f.dir, "ignored.txt"), []byte("ignored\n"), 0o644)
-	gitFixture(t, f.dir, "tag", "v1.2.3")
-	gitFixture(t, f.dir, "tag", "test")
 }
 
 // private returns the folder where a build that is not from a clean, tagged
@@ -200,7 +166,7 @@ func TestGoBuildOffline(t *testing.T) {
 	if pinAt < 0 || tidyAt < 0 || pinAt > tidyAt {
 		t.Fatalf("build does not print the toolchain pin before the go.mod update:\n%s", out)
 	}
-	scanAt, planAt := strings.Index(out, bareIDStepHeader), strings.Index(out, "==> Check plan.md line width and layout")
+	scanAt, planAt := strings.Index(out, "==> Check markdown for bare AC, AT, and IE identifiers"), strings.Index(out, "==> Check plan.md line width and layout")
 	if formatAt := strings.Index(out, "==> Format Go code"); scanAt < 0 || planAt < scanAt || formatAt < planAt {
 		t.Fatalf("the scan and the plan.md check do not run before formatting:\n%s", out)
 	}
@@ -302,163 +268,6 @@ func TestGoBuildOffline(t *testing.T) {
 				}
 			}
 			f.assertNoArtifacts(t)
-		})
-	}
-}
-
-func TestGoBuildStopsOnFailedGoFix(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		env   []string
-		fails bool
-	}{
-		{"failure", []string{"FAKE_FIX_FAIL=1"}, true},
-		{"success", nil, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newGoBuildFixture(t)
-			out, err := f.build(t, tc.env)
-			if (err != nil) != tc.fails || tc.fails && !strings.Contains(out, "go fix failed\n") {
-				t.Fatalf("build failed=%v, want %v:\n%s", err != nil, tc.fails, out)
-			}
-			trace := f.traceText(t)
-			for _, later := range []string{"vet ", "test ", "build "} {
-				if ran := strings.Contains(trace, "\n"+later); ran == tc.fails {
-					t.Errorf("go %sran=%v in a build with failed=%v:\n%s", later, ran, tc.fails, trace)
-				}
-			}
-			f.assertNoArtifacts(t)
-		})
-	}
-}
-
-// TestGoBuildStopsOnTestNameLint checks that a test name carrying an AT or AC
-// number fails the build. The name is built from parts so this file passes.
-func TestGoBuildStopsOnTestNameLint(t *testing.T) {
-	t.Parallel()
-	f := newGoBuildFixture(t)
-	name, label := "TestWidget_"+"at"+"3", "A"+"C3 works"
-	writeBuildFixture(t, filepath.Join(f.dir, "internal/domain/domain_test.go"), []byte("package domain\n\nimport \"testing\"\n\nfunc "+name+"(t *testing.T) {}\n\n// "+name+" in a comment passes.\nfunc TestLabel(t *testing.T) { t.Run(\""+label+"\", func(t *testing.T) {}) }\n"), 0o644)
-	out, err := f.build(t, nil)
-	if err == nil || !strings.Contains(out, "domain_test.go:5:") || !strings.Contains(out, "domain_test.go:8:") || strings.Contains(out, "domain_test.go:7:") {
-		t.Fatalf("build passed a test name with an AT number: %v:\n%s", err, out)
-	}
-}
-
-func TestGoBuildPinsToolchainFromGoMod(t *testing.T) {
-	t.Parallel()
-	script := masterScript(t)
-	// gavel pins for the release too, and its prep runs no go, so main hands
-	// every command to the launcher with no pin of its own.
-	// Each argument prints in brackets, so a split or joined argument shows.
-	t.Run("main launches with no pin", func(t *testing.T) {
-		dir := t.TempDir()
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), script, 0o755)
-		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
-		command := "unset GOTOOLCHAIN\nsource ./build.sh\n" +
-			"build_launch() { printf '%d:' \"$#\"; [ \"$#\" -eq 0 ] || printf '[%s]' \"$@\"; printf '|%s\\n' \"${GOTOOLCHAIN-unset}\"; }\n" +
-			"main\nmain prep -h\nmain prep v1.2.3 'two words'\nmain prep v1.2.3 'two words' -n\nmain v1.2.3 'two words' --tree=abc\nmain --fix\n"
-		want := "0:|unset\n2:[prep][-h]|unset\n3:[prep][v1.2.3][two words]|unset\n4:[prep][v1.2.3][two words][-n]|unset\n" +
-			"3:[v1.2.3][two words][--tree=abc]|unset\n1:[--fix]|unset\n"
-		if out, err := run(t, dir, "", "-c", command); err != nil || out != want {
-			t.Fatalf("main err=%v, got:\n%s\nwant:\n%s", err, out, want)
-		}
-	})
-	// The build pins in gavel, so go run takes no pin from this repository,
-	// and every go call of the build takes the pin.
-	t.Run("gavel build pins", func(t *testing.T) {
-		f := newGoBuildFixture(t)
-		writeBuildFixture(t, filepath.Join(f.dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27\ntoolchain go1.27.1\n"), 0o644)
-		out, err := f.build(t, []string{"GOTOOLCHAIN=local"})
-		if err != nil || !strings.Contains(out, "GOTOOLCHAIN=go1.27.1\n") {
-			t.Fatalf("build: %v:\n%s", err, out)
-		}
-		for line := range strings.SplitSeq(strings.TrimSuffix(string(mustRead(t, f.trace+".toolchain")), "\n"), "\n") {
-			if line != "go1.27.1" {
-				t.Fatalf("a go or staticcheck call ran without the go.mod pin: GOTOOLCHAIN=%q", line)
-			}
-		}
-	})
-}
-
-// Only a clean, tagged commit installs into the bin folder. The folder is
-// chosen after go fix, so a commit that fix rewrites installs privately, and
-// checked again before install, so a tree that changes during the compile
-// does too.
-func TestGoBuildInstallFolder(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		env     func(f *goBuildFixture) []string
-		edit    func(t *testing.T, f *goBuildFixture)
-		release bool
-	}{
-		{name: "clean tagged commit", release: true},
-		{name: "go fix rewrites a file", env: func(f *goBuildFixture) []string {
-			return []string{"FAKE_FIX_REWRITE=" + filepath.Join(f.dir, "cmd/widget/main.go")}
-		}},
-		{name: "untracked file", edit: func(t *testing.T, f *goBuildFixture) {
-			writeBuildFixture(t, filepath.Join(f.dir, "notes.txt"), []byte("draft\n"), 0o644)
-		}},
-		{name: "edit undone during the compile", edit: func(t *testing.T, f *goBuildFixture) {
-			writeBuildFixture(t, filepath.Join(f.dir, "notes.txt"), []byte("draft\n"), 0o644)
-		}, env: func(f *goBuildFixture) []string {
-			return []string{"FAKE_BUILD_RUN=rm notes.txt"}
-		}},
-		{name: "edit made during the compile", env: func(f *goBuildFixture) []string {
-			return []string{"FAKE_BUILD_RUN=: >late.txt"}
-		}},
-		{name: "new tagged commit during the compile", env: func(f *goBuildFixture) []string {
-			return []string{"FAKE_BUILD_RUN=git commit -q --allow-empty -m later && git tag v1.2.4"}
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newGoBuildFixture(t)
-			f.release(t)
-			bin, private := filepath.Join(f.gopath, "bin"), f.private(t)
-			// Released utilities are in the bin folder before the build.
-			for utility := range fixtureUtilities {
-				writeBuildFixture(t, filepath.Join(bin, utility), []byte("release "+utility+"\n"), 0o755)
-			}
-			if tc.edit != nil {
-				tc.edit(t, f)
-			}
-			var env []string
-			if tc.env != nil {
-				env = tc.env(f)
-			}
-			out, err := f.build(t, env)
-			if err != nil {
-				t.Fatalf("build: %v:\n%s", err, out)
-			}
-			want := private
-			if tc.release {
-				want = bin
-			}
-			for utility := range fixtureUtilities {
-				if !strings.Contains(out, "installed: "+filepath.Join(want, utility)+"\n") {
-					t.Errorf("build did not install %s into %s:\n%s", utility, want, out)
-				}
-				if got := string(mustRead(t, filepath.Join(want, utility))); !strings.Contains(got, "printf '"+utility+" v") {
-					t.Errorf("%s in %s is not the fresh build: %q", utility, want, got)
-				}
-				if got := string(mustRead(t, filepath.Join(bin, utility))); !tc.release && got != "release "+utility+"\n" {
-					t.Errorf("a development build changed %s in the bin folder: %q", utility, got)
-				}
-				if _, err := os.Stat(filepath.Join(private, utility)); tc.release && !os.IsNotExist(err) {
-					t.Errorf("a release build wrote %s into the private folder: %v", utility, err)
-				}
-			}
-			if note := "Not built from one clean, tagged commit, so the utilities in " + bin + " stay as they were."; strings.Contains(out, note) == tc.release {
-				t.Errorf("the note on the bin folder is wrong:\n%s", out)
-			}
-			// The fake go exits on a failed hook, so a passing build ran it.
-			if _, err := os.Stat(f.trace + ".ran"); slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "FAKE_BUILD_RUN=") }) && err != nil {
-				t.Errorf("the compile hook did not run: %v", err)
-			}
 		})
 	}
 }

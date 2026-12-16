@@ -56,7 +56,6 @@ Highest IE number used: 30
   - End state: one `build.sh` master for all stacks, a short launcher that holds only the pin; build, prep and
     release all run in `gavel`.
   - Each AC that moves work into `gavel` also moves that work's tests into Go unit tests in `internal/build`.
-    `buildtest/` keeps only the launcher tests and one end-to-end build per stack. This replaces IE23.
   - After the `buildtest/` trim and the drift notice move, make prep and release one path in code too:
     rename `internal/build/docprep.go` to `prep.go`, fold Go prep's own run into the shared apply step, and
     drop each difference by stack that only matches an old Bash quirk, such as `errexit`. Run the `--version`

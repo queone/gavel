@@ -1,11 +1,14 @@
 package buildtest
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -278,13 +281,41 @@ func TestLauncher(t *testing.T) {
 			t.Fatal(err)
 		}
 		private := filepath.Join(l.tmp, "gavel-launch-"+strconv.Itoa(os.Getuid()))
-		out, code := l.run(t, []string{sandboxMarker + "=seatbelt", "XDG_CACHE_HOME=" + filepath.Join(locked, "cache"), "GOCACHE=" + filepath.Join(locked, "go")}, "--help")
+		// The installed gavel records the Go cache it was started with.
+		recorder, seen := filepath.Join(t.TempDir(), "recorder"), filepath.Join(t.TempDir(), "gocache")
+		writeBuildFixture(t, recorder, []byte("#!/bin/bash\nprintf '%s\\n' \"${GOCACHE:-}\" >>\""+seen+"\"\n"), 0o755)
+		out, code := l.run(t, []string{sandboxMarker + "=seatbelt", "XDG_CACHE_HOME=" + filepath.Join(locked, "cache"), "GOCACHE=" + filepath.Join(locked, "go"),
+			"REAL_GAVEL=" + recorder}, "--help")
 		want := install + " GOBIN-in=" + filepath.Join(private, key) + " GOCACHE=" + filepath.Join(private, "go-cache") + "\n"
 		if code != 0 || l.traced() != want {
 			t.Fatalf("exit %d, trace %q, want %q:\n%s", code, l.traced(), want, out)
 		}
 		if info, err := os.Stat(private); err != nil || info.Mode().Perm() != 0o700 {
 			t.Fatalf("private folder %v, %v", info, err)
+		}
+		// The build gets the same persistent cache, which outlives the launch.
+		if got := string(mustRead(t, seen)); got != filepath.Join(private, "go-cache")+"\n" {
+			t.Fatalf("gavel started with GOCACHE %q", got)
+		}
+		if info, err := os.Stat(filepath.Join(private, "go-cache")); err != nil || !info.IsDir() {
+			t.Fatalf("the launch removed its Go cache: %v", err)
+		}
+	})
+	// gavel pins for the release too, and its prep runs no go, so main hands
+	// every command to the launcher with no pin of its own.
+	// Each argument prints in brackets, so a split or joined argument shows.
+	t.Run("main launches with no pin", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
+		command := "unset GOTOOLCHAIN\nsource ./build.sh\n" +
+			"build_launch() { printf '%d:' \"$#\"; [ \"$#\" -eq 0 ] || printf '[%s]' \"$@\"; printf '|%s\\n' \"${GOTOOLCHAIN-unset}\"; }\n" +
+			"main\nmain prep -h\nmain prep v1.2.3 'two words'\nmain prep v1.2.3 'two words' -n\nmain v1.2.3 'two words' --tree=abc\nmain --fix\n"
+		want := "0:|unset\n2:[prep][-h]|unset\n3:[prep][v1.2.3][two words]|unset\n4:[prep][v1.2.3][two words][-n]|unset\n" +
+			"3:[v1.2.3][two words][--tree=abc]|unset\n1:[--fix]|unset\n"
+		if out, err := run(t, dir, "", "-c", command); err != nil || out != want {
+			t.Fatalf("main err=%v, got:\n%s\nwant:\n%s", err, out, want)
 		}
 	})
 }
@@ -384,5 +415,93 @@ func TestBuildDetectsStack(t *testing.T) {
 		if buildExitCode(t, err) != 1 || !strings.Contains(out, tc.want) || strings.Contains(out, "==>") {
 			t.Errorf("%v: %v:\n%s", tc.files, err, out)
 		}
+	}
+}
+
+// TestOneLauncher checks that canon holds one build.sh for every stack: it
+// names no stack, pins one gavel, holds only the launcher and the drift
+// notice, parses, and the root keeps a copy of it.
+func TestOneLauncher(t *testing.T) {
+	t.Parallel()
+	master := mustRead(t, canonPath("build.sh"))
+	header := "#!/usr/bin/env bash\n# build.sh — gavel launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"
+	if !bytes.HasPrefix(master, []byte(header)) || len(launcherPin.FindAll(master, -1)) != 1 || bytes.Contains(master, []byte("_build_stack")) {
+		t.Error("canon/build.sh lacks the header or one _build_pin line, or names a stack")
+	}
+	allowed := []string{"_launch_private", "_launch_writable", "_launch_folder", "_launch_gocache", "_launch_install",
+		"build_launch", "_go_module", "_tmp_root", "_drift_notice", "main"}
+	var defined []string
+	for line := range strings.SplitSeq(string(master), "\n") {
+		if name, _, found := strings.Cut(line, "() {"); found {
+			defined = append(defined, name)
+		}
+	}
+	if !slices.Equal(defined, allowed) {
+		t.Errorf("canon/build.sh defines %q, want only %q", defined, allowed)
+	}
+	if !bytes.Contains(master, []byte("\nmain() {\n  _drift_notice 3>&2 2>/dev/null || :\n  build_launch \"$@\"\n}\n")) {
+		t.Error("main does not send every command to build_launch")
+	}
+	lower := strings.ToLower(string(master))
+	for _, word := range []string{"govna", "cargo", "swift", "child repositories (identical"} {
+		if strings.Contains(lower, word) {
+			t.Errorf("canon/build.sh holds %q", word)
+		}
+	}
+	if info, err := os.Stat(canonPath("build.sh")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("canon/build.sh mode: %v %v", info, err)
+	}
+	err := filepath.WalkDir(canonPath("."), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "build.sh" && path != canonPath("build.sh") {
+			t.Errorf("another build.sh master: %s", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(master, mustRead(t, "../../build.sh")) {
+		t.Error("root build.sh differs from canon/build.sh")
+	}
+	if out, err := run(t, t.TempDir(), string(master), "-n"); err != nil {
+		t.Fatal(err, out)
+	}
+}
+
+// TestBuildStopsOnOldBash checks that the master holds one Bash version check
+// before its first command, can be sourced without running main, and, when an
+// older Bash exists, stops under it with the install hint and no step run.
+func TestBuildStopsOnOldBash(t *testing.T) {
+	t.Parallel()
+	const gate = `if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then`
+	script := string(masterScript(t))
+	if strings.Count(script, gate) != 1 || strings.Index(script, gate) > strings.Index(script, "set -euo pipefail") {
+		t.Fatal("the master lacks one Bash version check before its first command")
+	}
+	dir := t.TempDir()
+	writeBuildFixture(t, filepath.Join(dir, "build.sh"), []byte(script), 0o755)
+	gitCommitAll(t, dir)
+	sourced := exec.Command(bash5, "-c", "source ./build.sh && printf sourced")
+	sourced.Dir = dir
+	if out, err := sourced.CombinedOutput(); err != nil || string(out) != "sourced" {
+		t.Fatalf("sourcing ran more than the definitions: %v: %q", err, out)
+	}
+	const old = "/bin/bash"
+	version, err := exec.Command(old, "-c", `printf '%s %s' "${BASH_VERSINFO[0]}" "$BASH_VERSION"`).Output()
+	majorText, oldVersion, _ := strings.Cut(string(version), " ")
+	if major, convErr := strconv.Atoi(majorText); err != nil || convErr != nil || major >= 5 {
+		t.Skipf("%s is Bash 5 or later here, so no older Bash can run the check", old)
+	}
+	for _, args := range [][]string{{"./build.sh"}, {"./build.sh", "--markdown"}} {
+		cmd := exec.Command(old, args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if buildExitCode(t, err) != 1 || !strings.Contains(string(out), "build.sh: needs Bash 5.0 or later; this is Bash "+oldVersion+" ("+old+").") ||
+			!strings.Contains(string(out), "brew install bash") || strings.Contains(string(out), "==>") {
+			t.Errorf("%v under %s: err=%v\n%s", args, old, err, out)
+		}
+	}
+	if out := gitFixtureOutput(t, dir, "status", "--porcelain"); len(out) != 0 {
+		t.Fatalf("the stopped build changed files: %q", out)
 	}
 }

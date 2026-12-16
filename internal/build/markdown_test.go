@@ -386,3 +386,92 @@ func TestProgramVersion(t *testing.T) {
 		}
 	}
 }
+
+// TestGoFmt checks that the format step rewrites and lists each file go fmt
+// changed and goes on, as go fix does, and fails only when go fmt fails.
+func TestGoFmt(t *testing.T) {
+	t.Parallel()
+	const tidy = "package widget\n\nfunc A() {}\n"
+	for _, tc := range []struct{ name, b, c, out string }{
+		{"clean", tidy, tidy, "    No formatting changes needed.\n"},
+		{"rewritten", "package widget\nfunc A( ) {}\n", "package widget\nfunc A( ) {}\n", "    Formatted files:\n    b.go\n    c.go\n"},
+		// A message on standard error is printed and names no file.
+		{"warning", tidy, tidy, "    go: warning: x.go\n    No formatting changes needed.\n"},
+		// A file go fmt rewrote before it failed is listed after the error.
+		{"unparsable", "package widget\nfunc B( {\n", "package widget\nfunc A( ) {}\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.22\n", "a.go": tidy,
+				"b.go": strings.Replace(tc.b, "A", "B", 1), "c.go": strings.Replace(tc.c, "A", "C", 1)})
+			var stdout, stderr bytes.Buffer
+			b := newBuilder(dir, &stdout, &stderr)
+			path := os.Getenv("PATH")
+			if tc.name == "warning" {
+				bin := t.TempDir()
+				writeFiles(t, bin, map[string]string{"go": "#!/bin/sh\necho 'go: warning: x.go' >&2\n"})
+				if err := os.Chmod(filepath.Join(bin, "go"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				path = bin + ":" + path
+			}
+			b.env = []string{"GOTOOLCHAIN=local", "PATH=" + path, "HOME=" + os.Getenv("HOME")}
+			err := b.goFmt()
+			_, out, _ := strings.Cut(stdout.String(), "==> Format Go code according to standard rules\n")
+			if tc.out == "" {
+				if err == nil || err.Error() != "go fmt failed" || !strings.Contains(out, "b.go:") || !strings.HasSuffix(out, "    Formatted files:\n    c.go\n") {
+					t.Fatalf("err %v:\n%s%s", err, &stdout, &stderr)
+				}
+				return
+			}
+			for _, name := range []string{"b", "c"} {
+				got, _ := os.ReadFile(filepath.Join(dir, name+".go"))
+				if want := "package widget\n\nfunc " + strings.ToUpper(name) + "() {}\n"; string(got) != want {
+					t.Errorf("%s.go %q, want %q", name, got, want)
+				}
+			}
+			if err != nil || out != tc.out {
+				t.Fatalf("err %v:\n%s%s", err, &stdout, &stderr)
+			}
+		})
+	}
+}
+
+// TestColorOn checks when the build colors its output: GAVEL_FORCE_TTY=1
+// forces color on a pipe, and the retired GOVNA_FORCE_TTY does not.
+func TestColorOn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"forced", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "xterm-256color"}, true},
+		{"forced truecolor", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "xterm", "COLORTERM": "truecolor"}, true},
+		{"old name", map[string]string{"GOVNA_FORCE_TTY": "1", "TERM": "xterm-256color"}, false},
+		{"pipe", map[string]string{"TERM": "xterm-256color"}, false},
+		{"forced off", map[string]string{"GAVEL_FORCE_TTY": "0", "TERM": "xterm-256color"}, false},
+		{"no color", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "xterm-256color", "NO_COLOR": "1"}, false},
+		{"dumb", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "dumb", "COLORTERM": "truecolor"}, false},
+		{"few colors", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "xterm"}, false},
+	} {
+		if got := colorOn(func(name string) string { return tc.env[name] }, &bytes.Buffer{}); got != tc.want {
+			t.Errorf("%s: colorOn = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// Main, as gavel runs it on a pipe, colors a Go project's --markdown
+	// output only under GAVEL_FORCE_TTY=1, and never its standard error.
+	dir := scanRepo(t, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n"})
+	base := slices.DeleteFunc(scanEnv(), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return slices.Contains([]string{"NO_COLOR", "TERM", "COLORTERM", "GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"}, key)
+	})
+	for _, key := range []string{"GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"} {
+		out, errOut, code := childBuild(t, dir, append(slices.Clone(base), "TERM=xterm-256color", key+"=1", "GAVEL_GO_BUILD_CHILD_ARGS=--markdown"), "")
+		if code != 0 || !strings.Contains(out, "==> Markdown checks only") || strings.Contains(out, "\033[") != (key == "GAVEL_FORCE_TTY") ||
+			strings.Contains(errOut, "\033[") {
+			t.Errorf("%s=1: exit %d:\n%q%s", key, code, out, errOut)
+		}
+	}
+}

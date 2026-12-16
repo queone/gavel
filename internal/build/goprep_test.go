@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -58,9 +59,12 @@ esac
 `
 
 // goUtility answers a fake utility's --version and help; HELP_FAIL names a
-// utility whose help also writes to stderr.
+// utility whose help also writes to stderr. Under GO_HANG, --version writes
+// its process ID to that file and hangs.
 const goUtility = `case "${1:-}" in
---version) printf '%s v%s\n' "$name" "$version" ;;
+--version)
+  if [ -n "${GO_HANG:-}" ]; then echo $$ >"$GO_HANG"; exec sleep 30; fi
+  printf '%s v%s\n' "$name" "$version" ;;
 -h|-\?|--help)
   printf '%s\n' "$name v$version" "A $name tool" example.com/widget '' Usage "  $name [options]" '' Options '  -h, -?, --help  show this help'
   [ -z "${HELP_README:-}" ] || printf '### Usage\n\n\140\140\140text\nother\n\140\140\140\n' >"$HELP_README"
@@ -230,6 +234,12 @@ func TestGoPrepRefusals(t *testing.T) {
 	}{
 		{"mixed help", "v1.0.0", "", "help flags must be used by themselves\n", 2, false},
 		{"invalid version", "v1.0", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.0\"\n", 1, false},
+		{"extra line", "v1.2.3\nextra", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.2.3\\nextra\"\n", 1, false},
+		{"leading line", "vextra\n1.2.3", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"vextra\\n1.2.3\"\n", 1, false},
+		// The message quotes the version as Bash's awk did, without its last newline.
+		{"trailing newline", "v1.2.3\n", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.2.3\"\n", 1, false},
+		{"leading zero", "v01.2.3", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v01.2.3\"\n", 1, false},
+		{"prerelease", "v1.2.3-rc1", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.2.3-rc1\"\n", 1, false},
 		{"equal version", "v0.1.0", "", "prep: DIR/cmd/widget/README.md readmeUsage already equals requested version 0.1.0\n", 1, true},
 		{"invalid programVersion", "v1.0.0", "",
 			"prep: DIR/cmd/widget/main.go: declare one const programVersion as MAJOR.MINOR.PATCH with no leading zeroes, prerelease, or build metadata; found 1 declaration(s), value \"1.0\"\n", 1, true},
@@ -593,6 +603,7 @@ func TestGoReleaseRefusals(t *testing.T) {
 		{"prepared version", "release: prepared programVersion in DIR/cmd/widget/main.go is \"1.0.1\"; require \"1.0.0\"\n"},
 		{"declined", "release aborted\n"},
 		{"changed after approval", "release: candidate tree changed after approval; nothing was staged\n"},
+		{"utility hang", "utility widget: --version timed out after 5 seconds\n" + after},
 		{"utility version", "utility widget: --version output \"widget v9.9.9 \"; expected exactly \"widget v1.0.0\" on stdout; print the v form and rebuild\n" + after},
 		{"dirty tree", "release: require clean committed HEAD before compilation\n" + after},
 		{"dirty record", "release: compiled widget build information is dirty\n" + after},
@@ -605,6 +616,10 @@ func TestGoReleaseRefusals(t *testing.T) {
 			tree, input, args := f.tree(t), "", []string{"--yes"}
 			var approved func()
 			var extra []string
+			hung, installed := filepath.Join(t.TempDir(), "hung"), filepath.Join(f.gopath(), "bin", "widget")
+			if tc.name == "utility hang" {
+				writeFiles(t, filepath.Dir(installed), map[string]string{"widget": "previous install\n"})
+			}
 			switch tc.name {
 			case "stale tree":
 				tree = strings.Repeat("0", len(tree))
@@ -617,6 +632,8 @@ func TestGoReleaseRefusals(t *testing.T) {
 				approved = func() { writeFiles(t, f.dir, map[string]string{"late": "x\n"}) }
 			case "utility version":
 				extra = []string{"GO_BAD_VERSION=1"}
+			case "utility hang":
+				extra = []string{"GO_HANG=" + hung}
 			case "dirty tree":
 				extra = []string{"FAKE_AFTER=" + f.hook(t, "case \"$*\" in \"rev-parse HEAD\") : >\""+f.dir+"/stray\" ;; esac\n")}
 			case "dirty record":
@@ -634,7 +651,22 @@ func TestGoReleaseRefusals(t *testing.T) {
 				f.git(t, "tag", "-l") != "" || f.remoteRefs(t) != "" {
 				t.Fatalf("HEAD, index or refs moved:\n%s%s", out, errOut)
 			}
-			if tc.name == "utility version" {
+			if tc.name == "utility hang" {
+				pid, err := strconv.Atoi(strings.TrimSpace(readText(hung)))
+				if err != nil {
+					t.Fatalf("the probe recorded no process: %v", err)
+				}
+				for deadline := time.Now().Add(3 * time.Second); !probeStopped(pid); time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						_ = syscall.Kill(pid, syscall.SIGKILL)
+						t.Fatalf("the hung probe %d still runs after the release stopped", pid)
+					}
+				}
+				if got := readText(installed); got != "previous install\n" {
+					t.Fatalf("the failed release replaced the installed utility: %q", got)
+				}
+			}
+			if tc.name == "utility version" || tc.name == "utility hang" {
 				// The same command, rerun once the fault is gone, tags the
 				// commit the failed run made.
 				commit := f.git(t, "rev-parse", "HEAD")
@@ -797,4 +829,103 @@ func TestGoChildren(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestGoProgramVersionForms refuses each malformed programVersion
+// declaration in prep, its dry run and the release, before any write or
+// prompt.
+func TestGoProgramVersionForms(t *testing.T) {
+	t.Parallel()
+	const valid = `const programVersion = "1.0.0"`
+	for name, declaration := range map[string]string{
+		"missing":   "// no version",
+		"variable":  `var programVersion = "1.0.0"`,
+		"computed":  valid + ` + "-dev"`,
+		"raw":       "const programVersion = `1.0.0`",
+		"duplicate": valid + "\n" + valid,
+		"malformed": `const programVersion = "01.0.0"`,
+		"lookalike": "const (\n oldprogramVersion = \"1.0.0\"\n)",
+		"comment":   "/*\nconst programVersion = \"1.0.0\"\n*/",
+	} {
+		for _, mode := range []string{"dry", "prep", "release"} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				f := newGoFix(t, goModFile, "widget")
+				if mode == "release" {
+					f.goPrepared(t)
+				}
+				writeFiles(t, f.dir, map[string]string{"cmd/widget/main.go": "package main\n" + declaration + "\nfunc main() {}\n"})
+				before := f.state(t)
+				var out, errOut string
+				var code int
+				switch mode {
+				case "dry":
+					out, errOut, code = f.prep(t, nil, "-n", "v1.0.0", "ship")
+				case "prep":
+					out, errOut, code = f.prep(t, nil, "v1.0.0", "ship")
+				default:
+					out, errOut, code = f.release(t, "n\n", nil, nil, "v1.0.0", "ship", "--tree="+f.tree(t))
+				}
+				if code != 1 || !strings.Contains(errOut, "declare one const programVersion") || strings.Contains(out+errOut, "Proceed") || f.state(t) != before {
+					t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+				}
+			})
+		}
+	}
+}
+
+// TestGoPrepEveryUtility checks that the dry run reads each utility's
+// declaration, in a grouped and typed form too, skips the secondary bumps,
+// ignores the Codex sandbox marker, and stops on any utility's bad one.
+func TestGoPrepEveryUtility(t *testing.T) {
+	t.Parallel()
+	f := newGoFix(t, "module example.com/widget/v3\n\ngo 1.22\n", "alpha", "beta")
+	writeFiles(t, f.dir, map[string]string{"cmd/beta/main.go": "package main\n\nconst (\n\tprogramVersion string = \"2.3.4\"\n)\n\nfunc main() {}\n"})
+	f.commitAll(t)
+	before := f.state(t)
+	out, errOut, code := f.prep(t, nil, "-n", "v3.0.0", "ship")
+	for _, want := range []string{"multi-utility repo detected (2 programVersion targets", "cmd/alpha/main.go", "cmd/beta/main.go", "prep command:"} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Errorf("exit %d, output omits %q:\n%s%s", code, want, out, errOut)
+		}
+	}
+	if f.state(t) != before {
+		t.Fatal("the dry run changed the fixture")
+	}
+	if marked, markedErr, markedCode := f.prep(t, []string{"CODEX_SANDBOX=seatbelt"}, "-n", "v3.0.0", "ship"); marked != out || markedErr != errOut || markedCode != code {
+		t.Fatalf("the dry run differs under the sandbox marker: exit %d:\n%s%s", markedCode, marked, markedErr)
+	}
+	writeFiles(t, f.dir, map[string]string{"cmd/gamma/main.go": "package main\nconst programVersion = \"two\"\n"})
+	f.commitAll(t)
+	_, errOut, code = f.prep(t, nil, "-n", "v3.0.0", "ship")
+	if code == 0 || !strings.Contains(errOut, `/cmd/gamma/main.go: declare one const programVersion as MAJOR.MINOR.PATCH with no leading zeroes, prerelease, or build metadata; found 1 declaration(s), value "two"`) {
+		t.Fatalf("exit %d, the dry run accepted a bad declaration:\n%s", code, errOut)
+	}
+}
+
+// TestReleaseVersionByStack checks that release picks its version rule by
+// stack: DOC releases a dated tag, and Go refuses it before approval with
+// nothing changed.
+func TestReleaseVersionByStack(t *testing.T) {
+	t.Parallel()
+	const dated = "v26.12.14a"
+	t.Run("doc", func(t *testing.T) {
+		t.Parallel()
+		f := newRelFix(t, "existing", dated, "ship")
+		out, errOut, code := f.release(t, "", nil, nil, dated, "ship", "--tree="+f.tree(t), "--yes")
+		if code != 0 || f.git(t, "rev-parse", dated+"^{commit}") != f.git(t, "rev-parse", "HEAD") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("go", func(t *testing.T) {
+		t.Parallel()
+		f := newGoFix(t, goModFile, "widget")
+		f.goPrepared(t)
+		before := f.state(t)
+		out, errOut, code := f.release(t, "y\n", nil, nil, dated, "ship", "--tree="+f.tree(t))
+		if code == 0 || !strings.Contains(errOut, "strict vMAJOR.MINOR.PATCH") || strings.Contains(errOut, "dated") ||
+			strings.Contains(out, "Proceed") || f.state(t) != before || f.git(t, "tag", "-l") != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
 }

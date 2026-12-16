@@ -865,14 +865,12 @@ func TestSwiftChildren(t *testing.T) {
 	}
 }
 
-// TestSwiftOfflineSmoke uses the installed Swift toolchain only on an explicit
-// opt-in. An untagged build installs every product into the private folder;
-// a target with two or no ProgramVersion.swift fails.
+// TestSwiftOfflineSmoke builds with the installed Swift toolchain when
+// smokeGate allows it. An untagged build installs every product into the
+// private folder; a target with two or no ProgramVersion.swift fails.
 func TestSwiftOfflineSmoke(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("GAVEL_SWIFT_SMOKE") != "1" {
-		t.Skip("opt in with GAVEL_SWIFT_SMOKE=1 for the real Swift check")
-	}
+	smokeGate(t, "swift", "GAVEL_SWIFT_SMOKE")
 	f := newSwiftFix(t, "bin")
 	main := `import Foundation
 

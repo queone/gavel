@@ -93,14 +93,9 @@ func (b *builder) goBuild(verbose bool) error {
 		}
 	}
 
-	b.step("==> Format Go code according to standard rules")
-	fmtOut, _ := b.combined("go", "fmt", "./...")
-	if !blank(fmtOut) {
-		b.indented(fmtOut)
-		return errors.New("go fmt found files that need formatting")
+	if err := b.goFmt(); err != nil {
+		return err
 	}
-	fmt.Fprintf(b.stdout, "    %s\n", "No formatting changes needed.")
-
 	if err := b.goFix(); err != nil {
 		return err
 	}
@@ -366,6 +361,42 @@ func (b *builder) installAll(targets []string, owned, installDir, binDir, ext st
 	}
 	if !sandboxed && installDir != binDir && len(targets) > 0 {
 		fmt.Fprintf(b.stdout, "    Not built from one clean, tagged commit, so the utilities in %s stay as they were.\n", b.cya4(binDir))
+	}
+	return nil
+}
+
+// goFmt formats the code and lists the files go fmt rewrote, as goFix does,
+// and the build goes on. go fmt prints the name of each file it rewrites on
+// standard output; its messages, such as a file it cannot parse, go to
+// standard error, which the step prints. A failure stops the build after the
+// step lists the files go fmt rewrote before it failed.
+func (b *builder) goFmt() error {
+	b.step("==> Format Go code according to standard rules")
+	cmd := b.command("go", "fmt", "./...")
+	var out, messages bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &messages
+	err := b.run(cmd)
+	if cmd.Err != nil {
+		fmt.Fprintf(&messages, "%v\n", cmd.Err)
+	}
+	if !blank(messages.String()) {
+		b.indented(messages.String())
+	}
+	var files []string
+	for line := range strings.SplitSeq(out.String(), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			files = append(files, strings.TrimPrefix(line, b.dir+"/"))
+		}
+	}
+	switch {
+	case len(files) > 0:
+		fmt.Fprintf(b.stdout, "    %s\n", "Formatted files:")
+		b.indented(strings.Join(files, "\n"))
+	case err == nil:
+		fmt.Fprintf(b.stdout, "    %s\n", "No formatting changes needed.")
+	}
+	if err != nil {
+		return errors.New("go fmt failed")
 	}
 	return nil
 }

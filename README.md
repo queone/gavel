@@ -12,7 +12,8 @@ See [Moving from Govna](#moving-from-govna) for the manual move.
 - `canon/` holds the masters and `embed.go`, which packages them for the binary.
 - `cmd/gavel/` and `internal/gavel/` install and check shared files in Go, Rust, Swift and
   documentation-only projects (DOC).
-- `buildtest/` tests builds and installation. Run `go test ./internal/gavel/` for project file checks.
+- `internal/buildtest/` tests the `build.sh` launcher and one full build per stack; unit tests in
+  `internal/build/` cover each other build check. Run `go test ./internal/gavel/` for project file checks.
 - [Project Rules](AGENTS.md#project-rules) list the master files by folder and explain how to change
   and copy them. These rules stay in `gavel`.
 - [Plan](plan.md) lists open work.

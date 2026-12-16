@@ -561,13 +561,80 @@ func TestNextPatchTag(t *testing.T) {
 	}
 }
 
-// TestRustOfflineSmoke uses the installed Rust toolchain only on an explicit
-// opt-in. An untagged build installs into the private folder.
+// smokeDecision says whether a smoke test runs against the real tool. The
+// switch set to 1 requires the tool and 0 skips the test. Otherwise the test
+// runs when the tool is on PATH and the build is outside the Codex sandbox,
+// whose seatbelt blocks the toolchain's own sandbox. An empty reason with
+// run false means the test must fail.
+func smokeDecision(getenv func(string) string, lookPath func(string) (string, error), tool, name string) (run bool, reason string) {
+	_, missing := lookPath(tool)
+	switch getenv(name) {
+	case "0":
+		return false, name + "=0 skips the real " + tool + " check"
+	case "1":
+		if missing != nil {
+			return false, ""
+		}
+		return true, ""
+	}
+	if getenv("CODEX_SANDBOX") == "seatbelt" {
+		return false, "the real " + tool + " check does not run under CODEX_SANDBOX=seatbelt; set " + name + "=1 to require it"
+	}
+	if missing != nil {
+		return false, tool + " is not on PATH; set " + name + "=1 to require the real check"
+	}
+	return true, ""
+}
+
+// smokeGate skips or fails a smoke test as smokeDecision says. A tool that
+// is found but fails is a failure of the test that follows.
+func smokeGate(t *testing.T, tool, name string) {
+	t.Helper()
+	switch run, reason := smokeDecision(os.Getenv, exec.LookPath, tool, name); {
+	case run:
+	case reason == "":
+		t.Fatalf("%s=1 requires %s, which is not on PATH", name, tool)
+	default:
+		t.Skip(reason)
+	}
+}
+
+// TestSmokeDecision covers each switch value with the tool found and
+// missing, inside and outside the Codex sandbox.
+func TestSmokeDecision(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		value, sandbox string
+		found, run     bool
+		reason         string
+	}{
+		{"", "", true, true, ""},
+		{"", "", false, false, "cargo is not on PATH; set GAVEL_RUST_SMOKE=1 to require the real check"},
+		{"", "seatbelt", true, false, "the real cargo check does not run under CODEX_SANDBOX=seatbelt; set GAVEL_RUST_SMOKE=1 to require it"},
+		{"1", "", true, true, ""},
+		{"1", "seatbelt", true, true, ""},
+		{"1", "", false, false, ""},
+		{"0", "", true, false, "GAVEL_RUST_SMOKE=0 skips the real cargo check"},
+	} {
+		env := map[string]string{"GAVEL_RUST_SMOKE": tc.value, "CODEX_SANDBOX": tc.sandbox}
+		look := func(tool string) (string, error) {
+			if tool != "cargo" || !tc.found {
+				return "", exec.ErrNotFound
+			}
+			return "/bin/cargo", nil
+		}
+		run, reason := smokeDecision(func(name string) string { return env[name] }, look, "cargo", "GAVEL_RUST_SMOKE")
+		if run != tc.run || reason != tc.reason {
+			t.Errorf("%+v: got %v %q", tc, run, reason)
+		}
+	}
+}
+
+// TestRustOfflineSmoke builds with the installed Rust toolchain when
+// smokeGate allows it. An untagged build installs into the private folder.
 func TestRustOfflineSmoke(t *testing.T) {
 	t.Parallel()
-	if os.Getenv("GAVEL_RUST_SMOKE") != "1" {
-		t.Skip("opt in with GAVEL_RUST_SMOKE=1 for the real Cargo check")
-	}
+	smokeGate(t, "cargo", "GAVEL_RUST_SMOKE")
 	for _, kind := range []string{"lib", "bin", "custom"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()

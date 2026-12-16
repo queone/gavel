@@ -1,4 +1,4 @@
-package buildtest
+package gavel
 
 import (
 	"bytes"
@@ -13,7 +13,7 @@ import (
 func TestSharedNames(t *testing.T) {
 	t.Parallel()
 	const old = "govna"
-	err := filepath.WalkDir("../canon", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir("../../canon", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -25,7 +25,7 @@ func TestSharedNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := gitFixtureOutput(t, "..", "ls-tree", "-r", "--name-only", "v0.15.0", "canon", "govna")
+	previous := gitFixtureOutput(t, "../..", "ls-tree", "-r", "--name-only", "v0.15.0", "canon", "govna")
 	expected := map[string]bool{}
 	for path := range strings.FieldsSeq(string(previous)) {
 		if !strings.Contains(path, "govna/") {
@@ -33,14 +33,14 @@ func TestSharedNames(t *testing.T) {
 		}
 		renamed := strings.Replace(path, "govna/", "gavel/", 1)
 		expected[renamed] = true
-		if _, err := os.Stat("../" + renamed); err != nil {
+		if _, err := os.Stat("../../" + renamed); err != nil {
 			t.Error(err)
 		}
 	}
 	// Only the migration release must have exactly the previous guide inventory.
 	if shippingVersion(t) == "v0.16.0" {
 		active := regexp.MustCompile(`^gavel/ac[0-9]+-.*[.]md$`)
-		names := gitFixtureOutput(t, "..", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "canon", "gavel")
+		names := gitFixtureOutput(t, "../..", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "canon", "gavel")
 		for path := range strings.SplitSeq(string(names), "\x00") {
 			if strings.Contains("/"+path, "/gavel/") && !active.MatchString(path) && !expected[path] {
 				t.Error("extra guide", path)
@@ -52,17 +52,17 @@ func TestSharedNames(t *testing.T) {
 		if path == "build.sh" {
 			master = "build.sh"
 		}
-		if !bytes.Equal(mustRead(t, "../"+path), mustRead(t, canonPath(master))) {
+		if !bytes.Equal(mustRead(t, "../../"+path), mustRead(t, canonPath(master))) {
 			t.Error("different root copy", path)
 		}
 	}
 	// The root follows the adopter policy: an older identity is clean until its shared text changes.
-	checkProject(t, "..", "drift", 0)
+	checkProject(t, "../..", "drift", 0)
 }
 
 func TestCurrentNames(t *testing.T) {
 	t.Parallel()
-	paths := gitFixtureOutput(t, "..", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	paths := gitFixtureOutput(t, "../..", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	stale := regexp.MustCompile("(?i)govna/|govna_|govna-children|## govna files|govna child repository")
 	for path := range strings.SplitSeq(string(paths), "\x00") {
 		if path == "" || strings.HasPrefix(path, "gavel/ac") && path != "gavel/ac-template.md" || strings.HasSuffix(path, "_test.go") {
@@ -72,7 +72,7 @@ func TestCurrentNames(t *testing.T) {
 		case "history.md", "CHANGELOG.md", "internal/gavel/releases/index.json", "internal/gavel/files.go":
 			continue
 		}
-		b, err := os.ReadFile("../" + path)
+		b, err := os.ReadFile("../../" + path)
 		if os.IsNotExist(err) {
 			continue
 		} // An unstaged move still has its old index entry.
@@ -95,7 +95,7 @@ func TestCurrentNames(t *testing.T) {
 
 func TestJobMap(t *testing.T) {
 	t.Parallel()
-	doc := string(mustRead(t, "../arch.md"))
+	doc := string(mustRead(t, "../../arch.md"))
 	// Pin the two independent groupings. Only the first job in an original
 	// group carries the group name. The current rows use inclusive ranges.
 	original := `G1 01 03 05 09 10 12
@@ -201,20 +201,20 @@ Parents and children | 63 64`
 
 func TestDocumentationLinks(t *testing.T) {
 	t.Parallel()
-	if _, err := os.Lstat("../next-steps.md"); !os.IsNotExist(err) {
+	if _, err := os.Lstat("../../next-steps.md"); !os.IsNotExist(err) {
 		t.Fatal("old trial notes remain")
 	}
 	links := regexp.MustCompile(`\]\(([^)]+)\)`)
 	slug := regexp.MustCompile("[^a-z0-9 -]")
 	for _, path := range []string{"README.md", "arch.md", "history.md", "plan.md"} {
-		for _, m := range links.FindAllSubmatch(mustRead(t, "../"+path), -1) {
+		for _, m := range links.FindAllSubmatch(mustRead(t, "../../"+path), -1) {
 			target, anchor, _ := strings.Cut(string(m[1]), "#")
 			if strings.Contains(target, "://") {
 				continue
 			}
-			file := filepath.Join("..", filepath.Dir(path), target)
+			file := filepath.Join("../..", filepath.Dir(path), target)
 			if target == "" {
-				file = "../" + path
+				file = "../../" + path
 			}
 			if _, err := os.Stat(file); err != nil {
 				t.Error(err)
@@ -243,8 +243,11 @@ func TestDocumentationLinks(t *testing.T) {
 
 // These are the fixture owner's plan entries and the original active AC.
 const migrationPlanHeader = "# widget Plan\n\n## Ideas To Explore\n\nHighest IE number used: 8\n\n"
+
 const migrationAC = "ac7-report.md"
+
 const migrationACText = "# AC7 Import report\n\n## Summary\n\nShow skipped files in the import report.\n"
+
 const oldMigrationIdeas = `### Deferred
 
 - IE3: Export the [list of skipped files][export].
@@ -255,6 +258,7 @@ const oldMigrationIdeas = `### Deferred
 
 - IE8: → govna/ac7-report.md
 `
+
 const migratedIdeas = `### Deferred
 
 - IE3: Export the list of skipped files.
@@ -266,7 +270,7 @@ const migratedIdeas = `### Deferred
 
 func TestMigrationExamples(t *testing.T) {
 	t.Parallel()
-	doc := string(mustRead(t, "../README.md"))
+	doc := string(mustRead(t, "../../README.md"))
 	step := func(heading, start, end string) string {
 		_, route, _ := strings.Cut(doc, "\n## "+heading+"\n")
 		route, _, _ = strings.Cut(route, "\n## ")
@@ -327,7 +331,9 @@ func checkMigratedPlan(t *testing.T, dir string) {
 
 func TestActivePlanMove(t *testing.T) {
 	t.Parallel()
-	f := newGoBuildFixture(t)
+	dir := filepath.Join(t.TempDir(), "repo")
+	writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
+	writeBuildFixture(t, filepath.Join(dir, "cmd/widget/main.go"), []byte("package main\n\nconst programVersion = \"1.2.3\"\n\nfunc main() {}\n"), 0o644)
 	for _, name := range []string{"AGENTS.md", "govna/ac-template.md", "govna/build-release.md", "govna/development-guidelines.md", "build.sh"} {
 		src := "canon/" + name
 		mode := os.FileMode(0644)
@@ -335,34 +341,64 @@ func TestActivePlanMove(t *testing.T) {
 			src = "canon/stacks/go/build.sh"
 			mode = 0755
 		}
-		data := gitFixtureOutput(t, "..", "show", "v0.15.0:"+src)
+		data := gitFixtureOutput(t, "../..", "show", "v0.15.0:"+src)
 		if name == "AGENTS.md" {
 			data = bytes.Replace(data, []byte("vX.Y.Z"), []byte("v0.15.0"), 1)
 		}
-		writeBuildFixture(t, filepath.Join(f.dir, name), data, mode)
+		writeBuildFixture(t, filepath.Join(dir, name), data, mode)
 	}
 	old := migrationPlanHeader + oldMigrationIdeas
-	writeBuildFixture(t, filepath.Join(f.dir, "plan.md"), []byte(old), 0644)
-	gitCommitAll(t, f.dir)
-	writeBuildFixture(t, filepath.Join(f.dir, "govna", migrationAC), []byte(migrationACText), 0644)
-	checkProject(t, f.dir, "update", 0)
-	if string(mustRead(t, filepath.Join(f.dir, "plan.md"))) != old {
+	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(old), 0644)
+	gitCommitAll(t, dir)
+	writeBuildFixture(t, filepath.Join(dir, "govna", migrationAC), []byte(migrationACText), 0644)
+	checkProject(t, dir, "update", 0)
+	if string(mustRead(t, filepath.Join(dir, "plan.md"))) != old {
 		t.Fatal("update edited the local plan")
 	}
-	if _, err := os.Lstat(filepath.Join(f.dir, "govna")); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(dir, "govna")); !os.IsNotExist(err) {
 		t.Fatal("old plan directory remains")
 	}
-	applyMigrationExample(t, f.dir)
-	// Update wrote the shipped launcher; pin it to the gavel under test.
-	launcher := filepath.Join(f.dir, "build.sh")
-	writeBuildFixture(t, launcher, pinForTest(t, mustRead(t, launcher)), 0o755)
-	if out, err := f.build(t, nil); err != nil {
-		t.Fatalf("migrated build: %v %s", err, out)
+	applyMigrationExample(t, dir)
+	checkMigratedPlan(t, dir)
+	markdownBuild(t, dir)
+}
+
+func TestDocDocs(t *testing.T) {
+	t.Parallel()
+	readme := string(mustRead(t, "../../README.md"))
+	_, move, found := strings.Cut(readme, "\n## Moving from Govna\n")
+	move, _, _ = strings.Cut(move, "\n## ")
+	if !found || !strings.Contains(readme, "`gavel init doc`") || strings.Contains(readme, "DOC still needs") {
+		t.Fatal("README does not cover DOC adoption")
 	}
-	f.assertNoArtifacts(t)
-	checkMigratedPlan(t, f.dir)
-	status := string(gitFixtureOutput(t, f.dir, "status", "--porcelain", "--untracked-files=all"))
-	if strings.Contains(status, ".gavel-") || strings.Contains(status, "gavel-go-build.") {
-		t.Fatal(status)
+	for _, want := range []string{"`canon/doc/AGENTS.md`", "`canon/doc/gavel/editing-guidelines.md`", "`canon/gavel/ac-template.md`", "`canon/build.sh`", "`gavel/editing-cycle.md`", "`gavel/release.md`"} {
+		if !strings.Contains(move, want) {
+			t.Fatalf("Moving from Govna lacks %s", want)
+		}
+	}
+}
+
+func TestSwiftDocs(t *testing.T) {
+	t.Parallel()
+	readme := string(mustRead(t, "../../README.md"))
+	_, move, found := strings.Cut(readme, "\n## Moving from Govna\n")
+	move, _, _ = strings.Cut(move, "\n## ")
+	if !found || !strings.Contains(readme, "`gavel init swift`") || !strings.Contains(readme, "Swift from a root\n`Package.swift`") {
+		t.Fatal("README does not cover Swift adoption or selection")
+	}
+	for _, want := range []string{
+		"These steps cover Go, Rust, Swift and DOC.",
+		"`canon/stacks/<stack>/gavel/` for Rust and Swift",
+		"`canon/build.sh`",
+		"Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.\n",
+	} {
+		if !strings.Contains(move, want) {
+			t.Fatalf("Moving from Govna lacks %q", want)
+		}
+	}
+	for _, old := range []string{"Swift and DOC still need", "Swift still needs"} {
+		if strings.Contains(readme, old) {
+			t.Fatalf("README still says %q", old)
+		}
 	}
 }
