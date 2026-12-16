@@ -65,10 +65,10 @@ func (b *builder) main(version string, args []string) int {
 		// As the DOC main routes it, prep and a version first are the release
 		// commands, which read no manifest.
 		if len(args) > 2 && args[2] == "prep" {
-			return b.docPrep(args[3:])
+			return b.prepMain(args[3:])
 		}
 		if len(args) > 2 && releaseShape.MatchString(args[2]) {
-			return b.docRelease(args[2:])
+			return b.releaseMain(args[2:])
 		}
 		if code := b.docArgs(args[2:]); code >= 0 {
 			return code
@@ -77,6 +77,16 @@ func (b *builder) main(version string, args []string) int {
 			return code
 		}
 		return b.status(b.markdownChecks())
+	}
+	if stack == "swift" {
+		// As the Swift main routes them, before the build flags and the
+		// manifest check.
+		if len(args) > 2 && args[2] == "prep" {
+			return b.prepMain(args[3:])
+		}
+		if len(args) > 2 && swiftReleaseShape.MatchString(args[2]) {
+			return b.releaseMain(args[2:])
+		}
 	}
 	verbose, markdown, code := b.flags(args[2:])
 	if code >= 0 {

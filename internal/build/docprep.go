@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -27,6 +28,19 @@ VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa (a to z orders one day).
 Release message must be 80 bytes or fewer.
 `
 
+// swiftPrepUsage is the Swift prep help, without the build lines of the Bash
+// prep_usage, since Swift prep runs no build.
+const swiftPrepUsage = `./build.sh prep [options] vX.Y.Z "release message"
+
+Stages a release by inserting a CHANGELOG row and deleting completed AC files,
+then prints the release command. The Git tag identifies the package release.
+
+  -h, -?, --help   show this help
+  --dry-run, -n    print intended writes without modifying the working tree
+
+Release message must be 80 bytes or fewer.
+`
+
 var (
 	objectID      = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	porcelainLine = regexp.MustCompile(`^(\?\?|[MTADRCU][ MTADRCU]| [MTADRCU]) .+`)
@@ -38,9 +52,10 @@ var (
 	mainUnborn     = regexp.MustCompile(`^notice: main-worktree/HEAD points to an unborn branch \(.*\)$`)
 )
 
-// prep holds one DOC prep run, as the Bash prep kept it in globals.
+// prep holds one DOC or Swift prep run, as the Bash prep kept it in globals.
 type prep struct {
 	b                *builder
+	swift            bool // Swift prep: a strict version, the child and SwiftPM checks
 	version, message string
 	stripped         string   // the version without its v
 	base             string   // the checked commit; empty before the first commit
@@ -52,10 +67,16 @@ type prep struct {
 
 func isHelp(arg string) bool { return arg == "-h" || arg == "-?" || arg == "--help" }
 
-// docPrep reads the prep arguments of prep_main and runs prep.
-func (b *builder) docPrep(args []string) int {
+// prepMain reads the prep arguments of prep_main and runs prep.
+func (b *builder) prepMain(args []string) int {
+	usage, short := prepUsage, `usage: prep VERSION "release message"`
+	if b.stack == "swift" {
+		usage, short = swiftPrepUsage, `usage: prep vX.Y.Z "release message"`
+	}
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
-		fmt.Fprint(b.stdout, prepUsage)
+		if b.errexitWrite(usage) != nil {
+			return 1
+		}
 		return 0
 	}
 	dry := false
@@ -75,13 +96,24 @@ func (b *builder) docPrep(args []string) int {
 		}
 	}
 	if len(positional) != 2 {
-		b.fail(`usage: prep VERSION "release message"`)
+		b.fail("%s", short)
 		return 2
 	}
 	if b.prepRun(dry, positional[0], positional[1]) != nil {
 		return 1
 	}
 	return 0
+}
+
+// errexitWrite writes text to standard output. In Swift a failed write
+// prints its error and fails, as errexit ended the Swift Bash prep; the DOC
+// prep ignores it.
+func (b *builder) errexitWrite(text string) error {
+	if _, err := fmt.Fprint(b.stdout, text); err != nil && b.stack == "swift" {
+		fmt.Fprintln(b.stderr, err)
+		return errFailed
+	}
+	return nil
 }
 
 // isLink reports whether path is a symbolic link.
@@ -97,9 +129,17 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 	if isLink(filepath.Join(b.dir, "CHANGELOG.md")) {
 		return b.fail(linked)
 	}
-	p := &prep{b: b, version: version, message: message, stripped: strings.TrimPrefix(version, "v")}
-	if !isReleaseVersion(version) {
+	p := &prep{b: b, swift: b.stack == "swift", version: version, message: message, stripped: strings.TrimPrefix(version, "v")}
+	switch {
+	case p.swift && !strictTag.MatchString(version):
+		return b.fail("prep: version must match strict vMAJOR.MINOR.PATCH")
+	case !p.swift && !isReleaseVersion(version):
 		return b.fail("prep: version must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa")
+	}
+	if p.swift {
+		// The Swift prep keeps the caller's GIT_OPTIONAL_LOCKS; the DOC prep
+		// keeps git status from refreshing the index.
+		b.useCallerLocks()
 	}
 	if !b.validMessage("prep", message) {
 		return errFailed
@@ -118,8 +158,19 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 	if err := b.refuseNothing(base); err != nil {
 		return err
 	}
-	// Bash prep runs the plan.md check before the bare identifier check.
-	for _, check := range []func() error{b.planCheck, b.bareIDCheck} {
+	// Bash prep runs the plan.md check before the bare identifier check, and
+	// Swift prep its child override check between them.
+	checks := []func() error{b.planCheck, b.bareIDCheck}
+	if p.swift {
+		checks = slices.Insert(checks, 1, func() error {
+			// childOverrides prints its own findings.
+			if b.childOverrides("prep") != nil {
+				return errors.New("")
+			}
+			return nil
+		})
+	}
+	for _, check := range checks {
 		if err := check(); err != nil {
 			if msg := err.Error(); msg != "" {
 				fmt.Fprintln(b.stderr, msg)
@@ -136,9 +187,17 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 		return err
 	}
 	if dry {
-		fmt.Fprintf(b.stdout, "%s\n  CHANGELOG.md: | %s | %s |\n", b.yel7("changelog rows:"), b.grn3(p.stripped), message)
+		lines := []string{fmt.Sprintf("%s\n  CHANGELOG.md: | %s | %s |\n", b.yel7("changelog rows:"), b.grn3(p.stripped), message)}
+		if p.swift {
+			lines = slices.Insert(lines, 0, b.yel7("version bumps:")+"\n  none; utility versions come from source and the tag versions the package\n")
+		}
 		for _, file := range p.acfiles {
-			fmt.Fprintf(b.stdout, "%s %s\n", b.yel7("delete completed AC:"), file)
+			lines = append(lines, fmt.Sprintf("%s %s\n", b.yel7("delete completed AC:"), file))
+		}
+		for _, line := range lines {
+			if err := b.errexitWrite(line); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
@@ -159,11 +218,14 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 	err = p.apply(dir)
 	// The report comes before the signal trap goes, so an interrupt cannot
 	// leave the prepared files with neither the release command nor the
-	// restore command.
+	// restore command. A failed report ends Swift prep at once, as errexit
+	// ended the Swift Bash prep, with no restore command.
+	reportFailed := false
 	if err == nil {
 		err = p.report()
+		reportFailed = err != nil
 	}
-	if err != nil && p.writing {
+	if err != nil && p.writing && !(p.swift && reportFailed) {
 		p.restoreHint()
 	}
 	// As in Bash, a signal keeps printing the restore command until the
@@ -291,6 +353,12 @@ func (p *prep) apply(tmp string) error {
 		return err
 	}
 	p.before = before
+	// Swift prep checks SwiftPM after the capture, since resolving may write.
+	if p.swift && !b.swiftNoPackage() {
+		if err := b.swiftPrepChecks(); err != nil {
+			return err
+		}
+	}
 	required := []string{"CHANGELOG.md"}
 	for _, path := range p.acfiles {
 		required = append(required, strings.TrimPrefix(path, b.dir+string(filepath.Separator)))
@@ -304,13 +372,20 @@ func (p *prep) apply(tmp string) error {
 	if err := p.insertRow(); err != nil {
 		return err
 	}
-	for _, path := range p.acfiles {
+	for i, path := range p.acfiles {
 		if err := unlink(path); err != nil {
 			fmt.Fprintln(b.stderr, err)
 			fmt.Fprintf(b.stderr, "prep: delete %s: failed\n", path)
 			return errFailed
 		}
-		fmt.Fprintf(b.stdout, "prep: deleted %s\n", path)
+		// As in _prep_delete_ac_files, a failed write prints its error, and
+		// the last one's status is the deletion step's.
+		if _, err := fmt.Fprintf(b.stdout, "prep: deleted %s\n", path); err != nil {
+			fmt.Fprintln(b.stderr, err)
+			if i == len(p.acfiles)-1 {
+				return errFailed
+			}
+		}
 	}
 	if p.after, err = b.captureTree(tmp, "after.index", p.base, "prep"); err != nil {
 		return err
@@ -426,13 +501,17 @@ func (p *prep) restoreHint() {
 	fmt.Fprintln(p.b.stderr, s.String())
 }
 
-// report is _prep_emit_package_report. As with its two printf calls, each
-// write is tried and reports its own error, and a failed release command
-// fails prep, so the restore command follows.
+// report is _prep_emit_package_report. As with its two printf calls in DOC,
+// each write is tried and reports its own error, and a failed release
+// command fails prep, so the restore command follows. In Swift, errexit
+// ends prep at the first failed write.
 func (p *prep) report() error {
 	b := p.b
 	if _, err := fmt.Fprintf(b.stdout, "\nPackage complete: %s, %s because <reason>.\n\n", p.version, b.releaseClass(p.version)); err != nil {
 		fmt.Fprintln(b.stderr, err)
+		if p.swift {
+			return errFailed
+		}
 	}
 	if _, err := fmt.Fprintf(b.stdout, "Run below to release:\n./build.sh %s %s --tree=%s\n", p.version, shellQuote(p.message), p.after); err != nil {
 		fmt.Fprintln(b.stderr, err)

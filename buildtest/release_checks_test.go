@@ -40,13 +40,13 @@ func TestSharedMasterSections(t *testing.T) {
 		return part
 	}
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if stack != "doc" && !bytes.Equal(section(t, base, "version probe deadline"), section(t, master, "version probe deadline")) {
+		if !prepInGavel(stack) && !bytes.Equal(section(t, base, "version probe deadline"), section(t, master, "version probe deadline")) {
 			t.Errorf("%s version probe deadline differs from Rust", stack)
 		}
 		names := []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core", "clean-tag prep", "drift notice"}
-		if stack == "doc" {
-			// gavel runs the DOC checks, prep and release; TestDocShared checks
-			// that the master holds none of their code.
+		if prepInGavel(stack) {
+			// gavel runs the DOC and Swift checks, prep and release; TestDocShared
+			// and TestSwiftLauncher check that the master holds none of their code.
 			names = []string{"drift notice"}
 		}
 		for _, name := range names {
@@ -142,11 +142,11 @@ func TestReleaseApproval(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		// These cases replace shell functions inside the release, which the DOC
-		// release in gavel never calls; internal/build tests them for DOC.
+		// and Swift releases in gavel never call; internal/build tests them.
 		inGavel := func(t *testing.T) {
 			t.Helper()
-			if stack == "doc" {
-				t.Skip("the DOC release runs in gavel; see internal/build/docrelease_test.go")
+			if prepInGavel(stack) {
+				t.Skip(releaseMoved)
 			}
 		}
 		refuse := func(t *testing.T, state, action, phase, read, reason string, auto bool) {
@@ -318,14 +318,24 @@ func checkMessages(t *testing.T, dir, tag string, release bool, extraPrepFlags .
 	}
 }
 
-// docShellGit names why a DOC case that fakes git with a shell function
-// moved to the unit tests.
-const docShellGit = "the DOC prep runs in gavel, which a shell git function cannot reach; see internal/build/docprep_test.go"
+// docShellGit names why a DOC or Swift case that fakes git with a shell
+// function moved to the unit tests.
+const docShellGit = "the DOC and Swift prep run in gavel, which a shell git function cannot reach; see internal/build/docprep_test.go"
 
-// isDocProject reports whether dir holds the DOC launcher.
+// releaseMoved names why a DOC or Swift case that replaces a release shell
+// function moved to the unit tests.
+const releaseMoved = "the DOC and Swift releases run in gavel; see internal/build/docrelease_test.go and swiftprep_test.go"
+
+// prepInGavel reports whether gavel runs the stack's prep and release, so
+// its master holds no Bash prep, release or Markdown scan.
+func prepInGavel(stack string) bool { return stack == "doc" || stack == "swift" }
+
+// isDocProject reports whether dir holds the DOC or Swift launcher, whose
+// prep runs in gavel.
 func isDocProject(t *testing.T, dir string) bool {
 	t.Helper()
-	return bytes.Contains(mustRead(t, filepath.Join(dir, "build.sh")), []byte("\n_build_stack=doc\n"))
+	script := mustRead(t, filepath.Join(dir, "build.sh"))
+	return bytes.Contains(script, []byte("\n_build_stack=doc\n")) || bytes.Contains(script, []byte("\n_build_stack=swift\n"))
 }
 
 func checkTagPrep(t *testing.T, dir, version, refusal string, flags ...string) {
@@ -791,7 +801,6 @@ func TestCleanTagExceptions(t *testing.T) {
 		var flags []string
 		switch stack {
 		case "swift":
-			flags = []string{"--no-build"}
 		case "rust":
 			token, err := run(t, dir, "", "-c", "source ./build.sh; _validation_token")
 			if err != nil {
@@ -828,8 +837,8 @@ func TestReleaseMessageBytes(t *testing.T) {
 			{"short commit", "Retry the guide  "},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				if stack == "doc" && tc.name == "retry" {
-					t.Skip("the DOC release runs in gavel; see internal/build/docrelease_test.go")
+				if prepInGavel(stack) && tc.name == "retry" {
+					t.Skip(releaseMoved)
 				}
 				dir := prepProject(t, stack)
 				remote := docOrigin(t, dir)
@@ -936,7 +945,7 @@ func TestHeadDetection(t *testing.T) {
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		for _, fault := range []string{"empty", "empty-and-error", "empty-and-quiet-error"} {
 			t.Run(fault, func(t *testing.T) {
-				if stack == "doc" {
+				if prepInGavel(stack) {
 					t.Skip(docShellGit)
 				}
 				dir := prepProject(t, stack)
@@ -974,7 +983,7 @@ main prep v1.2.3 update`, "_", fault)
 			{"older Git inaccessible parent", "blocked", "129", false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				if stack == "doc" {
+				if prepInGavel(stack) {
 					t.Skip(docShellGit)
 				}
 				state := tc.state
@@ -1052,7 +1061,7 @@ _checked_head prep branch_name tip && [[ -z $tip ]]`, "_", tc.lookup, tc.state)
 func TestPrepSnapshot(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
-		if stack == "doc" {
+		if prepInGavel(stack) {
 			t.Skip(docShellGit)
 		}
 		t.Run("branch read", func(t *testing.T) {
@@ -1141,9 +1150,6 @@ func TestPrepLinkedChangelog(t *testing.T) {
 				if stack == "rust" {
 					flags = append(flags, "-v", "--verbose", "-t test", "--validation-token test")
 				}
-				if stack == "swift" {
-					flags = append(flags, "-B", "--no-build")
-				}
 				for _, flag := range flags {
 					args := []string{"prep"}
 					args = append(args, strings.Fields(flag)...)
@@ -1156,7 +1162,7 @@ func TestPrepLinkedChangelog(t *testing.T) {
 			})
 		}
 		t.Run("substitution", func(t *testing.T) {
-			if stack == "doc" {
+			if prepInGavel(stack) {
 				t.Skip(docShellGit)
 			}
 			dir := prepProject(t, stack)
@@ -1184,7 +1190,7 @@ func TestPrepExactPaths(t *testing.T) {
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, change := range []string{"lock", "rename", "extra"} {
 			t.Run("actual-prep-"+change, func(t *testing.T) {
-				if stack == "doc" {
+				if prepInGavel(stack) {
 					t.Skip(docShellGit)
 				}
 				dir := prepProject(t, stack)
@@ -1230,7 +1236,7 @@ main prep v1.2.3 update`, "_", change)
 			})
 		}
 		t.Run("diff failure", func(t *testing.T) {
-			if stack == "doc" {
+			if prepInGavel(stack) {
 				t.Skip(docShellGit)
 			}
 			dir := prepProject(t, stack)
@@ -1260,8 +1266,8 @@ main prep v1.2.3 'update AC3'`)
 			{"extra", "one", "touch one two"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				if stack == "doc" {
-					t.Skip("the DOC prep runs in gavel and has no Bash path check; see internal/build/docprep_test.go")
+				if prepInGavel(stack) {
+					t.Skip("the DOC and Swift prep run in gavel and have no Bash path check; see internal/build/docprep_test.go")
 				}
 				dir := prepProject(t, stack)
 				before := preparedTree(t, dir)

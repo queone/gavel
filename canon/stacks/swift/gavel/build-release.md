@@ -21,14 +21,12 @@
    - Name each direct change inside that result, without an AC reference.
    - Meet the version-target rule in `## Project Practices`, if any.
    - Run `./build.sh prep vX.Y.Z "message"`; add `--dry-run` (`-n`) to look without writes or `swift` calls.
-   - `--no-build` (`-B`) skips both builds and the install; the checks before the writes still run.
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
-   - Prep builds before its edits, then builds again after them and installs each executable product
-     into the repository's private folder. Each build checks every release executable's `--version` and
-     help before installation. A library-only package has nothing to probe or install. The Git tag versions the package.
-   - A failure after writes prints a restore command for the planned files.
-     Restoring those files overwrites later edits. It does not undo an installation.
+   - Prep runs no build, so run the full build first. Before its writes, prep checks Swift 6,
+     `Package.swift` and `Package.resolved`. The Git tag versions the package.
+   - A failure after writes prints a restore command for the planned files; a failure to print the
+     report does not. Restoring those files overwrites later edits.
 2. **Run the printed release command.**
    - The command includes `--tree` with the snapshot prepared by prep. Release rejects a changed tree.
    - Without `--yes`, check the candidate files and steps it shows, then approve its prompt to commit,

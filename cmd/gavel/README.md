@@ -5,7 +5,7 @@ See the [project guide](../../README.md) for installation and migration.
 ### Usage
 
 ```text
-gavel v0.43.0
+gavel v0.44.0
 Install, update and check shared project files
 github.com/queone/gavel
 

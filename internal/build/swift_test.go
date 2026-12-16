@@ -166,7 +166,7 @@ func newSwiftFix(t *testing.T, kind string) *swiftFix {
 	}
 	env := slices.DeleteFunc(fixtureEnv(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
-		return key == "CODEX_SANDBOX" || key == swiftPrepVar || key == swiftInstallVar || key == "CLANG_MODULE_CACHE_PATH" ||
+		return key == "CODEX_SANDBOX" || key == "CLANG_MODULE_CACHE_PATH" ||
 			slices.Contains(gitLocation, key)
 	})
 	f.env = append(env, "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"), "XDG_CACHE_HOME="+filepath.Join(root, "cache"),
@@ -312,8 +312,9 @@ func TestSwiftBuildSteps(t *testing.T) {
 					t.Fatalf("no -warnings-as-errors in %q", line)
 				}
 			}
-			if out := f.pass(t, []string{swiftPrepVar + "=1"}); strings.Contains(out, "Next:") {
-				t.Fatalf("a prep build named the next step:\n%s", out)
+			// The build ignores the removed prep variable.
+			if out := f.pass(t, []string{"GAVEL_SWIFT_PREP=1"}); !strings.Contains(out, "Next:") {
+				t.Fatalf("GAVEL_SWIFT_PREP hid the next step:\n%s", out)
 			}
 		})
 	}
@@ -325,24 +326,19 @@ func TestSwiftBuildSteps(t *testing.T) {
 	})
 }
 
-// A prep build with Package.resolved holds the resolved versions in every
-// SwiftPM call but the version check and format; a plain build holds none.
+// A build with Package.resolved forces no resolved versions, with or
+// without the removed GAVEL_SWIFT_PREP.
 func TestSwiftForcedVersions(t *testing.T) {
 	t.Parallel()
 	f := newSwiftFix(t, "two")
 	writeFiles(t, f.dir, map[string]string{"Package.resolved": "{}\n"})
 	git(t, f.dir, "add", "-A")
 	git(t, f.dir, "commit", "-qm", "resolved")
-	f.pass(t, nil)
-	if strings.Contains(f.read(t, f.args), "--force-resolved-versions") {
-		t.Fatalf("a plain build forced the versions:\n%s", f.read(t, f.args))
-	}
-	writeFiles(t, filepath.Dir(f.dir), map[string]string{"args": ""})
-	f.pass(t, []string{swiftPrepVar + "=1"})
-	for line := range strings.Lines(f.read(t, f.args)) {
-		want := !strings.HasPrefix(line, "[--version]") && !strings.HasPrefix(line, "[format]")
-		if strings.Contains(line, "[--force-resolved-versions]") != want {
-			t.Fatalf("--force-resolved-versions on %q: want %v", line, want)
+	for _, extra := range [][]string{nil, {"GAVEL_SWIFT_PREP=1"}} {
+		writeFiles(t, filepath.Dir(f.dir), map[string]string{"args": ""})
+		f.pass(t, extra)
+		if strings.Contains(f.read(t, f.args), "--force-resolved-versions") {
+			t.Fatalf("%q: the build forced the versions:\n%s", extra, f.read(t, f.args))
 		}
 	}
 }
@@ -665,7 +661,7 @@ func TestSwiftInstallFolder(t *testing.T) {
 		name    string
 		release bool
 	}{{"release commit", true}, {"changed file", false}, {"no tag", false}, {"moved during the build", false},
-		{"no install", false}} {
+		{"install variable", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSwiftFix(t, "two")
@@ -681,14 +677,16 @@ func TestSwiftInstallFolder(t *testing.T) {
 				writeFiles(t, f.dir, map[string]string{"notes": "local\n"})
 			case "moved during the build":
 				extra = []string{"MOVE_TAG=v1.2.4"}
-			case "no install":
-				extra = []string{swiftInstallVar + "=0"}
+			case "install variable":
+				// The build ignores the removed GAVEL_SWIFT_INSTALL and installs
+				// the release commit.
+				extra = []string{"GAVEL_SWIFT_INSTALL=0"}
 			}
 			out := f.pass(t, extra)
 			private := f.private(t)
 			for _, name := range []string{"sample", "second"} {
 				if exists(filepath.Join(f.binHome, name)) != tc.release ||
-					exists(filepath.Join(private, name)) != (!tc.release && tc.name != "no install") {
+					exists(filepath.Join(private, name)) != !tc.release {
 					t.Fatalf("%s: bin %v, private %v:\n%s", name, exists(filepath.Join(f.binHome, name)),
 						exists(filepath.Join(private, name)), out)
 				}
@@ -699,10 +697,7 @@ func TestSwiftInstallFolder(t *testing.T) {
 					t.Fatalf("installed mode %v, %v", info.Mode(), err)
 				}
 			}
-			if tc.release || tc.name == "no install" {
-				if tc.name == "no install" && (exists(f.binHome) || strings.Contains(out, "Install Swift executables")) {
-					t.Fatalf("installed with %s=0:\n%s", swiftInstallVar, out)
-				}
+			if tc.release {
 				return
 			}
 			home, err := physical(filepath.Dir(f.binHome))
@@ -719,7 +714,7 @@ func TestSwiftInstallFolder(t *testing.T) {
 
 // AT7: the Codex sandbox builds without SwiftPM's sandbox, keeps the clang
 // module cache in its scratch, and installs into a throwaway folder, even
-// from a release commit. A prep build ignores the marker.
+// from a release commit.
 func TestSwiftSandbox(t *testing.T) {
 	t.Parallel()
 	f := newSwiftFix(t, "two")
@@ -779,10 +774,11 @@ func TestSwiftSandbox(t *testing.T) {
 		!strings.Contains(out, "installed commands were not updated") || exists(f.binHome) || exists(f.private(t)) {
 		t.Fatalf("sandbox install:\n%s", out)
 	}
+	// The build ignores the removed GAVEL_SWIFT_PREP, which once dropped the marker.
 	writeFiles(t, filepath.Dir(f.dir), map[string]string{"args": ""})
-	out = f.pass(t, []string{"CODEX_SANDBOX=seatbelt", swiftPrepVar + "=1"})
-	if strings.Contains(out, "Codex sandbox") || strings.Contains(f.read(t, f.args), "--disable-sandbox") {
-		t.Fatalf("a prep build kept the sandbox:\n%s", out)
+	out = f.pass(t, []string{"CODEX_SANDBOX=seatbelt", "GAVEL_SWIFT_PREP=1"})
+	if !strings.Contains(out, "Codex sandbox") || !strings.Contains(f.read(t, f.args), "--disable-sandbox") {
+		t.Fatalf("GAVEL_SWIFT_PREP dropped the sandbox:\n%s", out)
 	}
 }
 

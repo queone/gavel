@@ -16,7 +16,11 @@ import (
 
 // releaseShape is the loose form of a release version that the DOC launcher
 // sends to the release, so that the release refuses a malformed version.
-var releaseShape = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$`)
+// swiftReleaseShape is the form that the Swift main sends there.
+var (
+	releaseShape      = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$`)
+	swiftReleaseShape = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+)
 
 var (
 	strictSemver = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
@@ -26,14 +30,20 @@ var (
 	changelogRow = regexp.MustCompile(`^\| [^|]+ \|(\\\||[^|])*\|$`)
 )
 
-const releaseUsage = `usage: rel VERSION "release message" --tree=TREE [--yes|-y]`
+// releaseUsage is the DOC release usage; swiftReleaseUsage the Swift one.
+const (
+	releaseUsage      = `usage: rel VERSION "release message" --tree=TREE [--yes|-y]`
+	swiftReleaseUsage = `usage: rel vX.Y.Z "release message" --tree=TREE [--yes|-y]`
+)
 
 // errFailed ends a release step whose message is already printed.
 var errFailed = errors.New("release step failed")
 
-// release holds one DOC release run, as the Bash release kept it in globals.
+// release holds one DOC or Swift release run, as the Bash release kept it in
+// globals.
 type release struct {
 	b        *builder
+	swift    bool // the Swift release: a strict version, the child check and a lightweight tag
 	tag      string
 	message  string
 	tree     string   // --tree, the tree prep prepared
@@ -43,48 +53,70 @@ type release struct {
 	approved func()   // a test hook run after approval; nil otherwise
 }
 
-// docRelease reads the release arguments of rel_main and runs the release.
-func (b *builder) docRelease(args []string) int {
+// releaseMain reads the release arguments of rel_main and runs the release.
+// The Swift rel_main checks --tree before the tag, and only a strict tag.
+func (b *builder) releaseMain(args []string) int {
+	swift := b.stack == "swift"
+	usage, rule := releaseUsage, "strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa"
+	valid := isReleaseVersion
+	if swift {
+		usage, rule, valid = swiftReleaseUsage, "strict vMAJOR.MINOR.PATCH", strictTag.MatchString
+	}
 	if len(args) < 2 {
-		fmt.Fprintln(b.stderr, releaseUsage)
+		fmt.Fprintln(b.stderr, usage)
 		return 2
 	}
-	r := &release{b: b, tag: args[0], message: args[1], approved: b.approved}
+	r := &release{b: b, swift: swift, tag: args[0], message: args[1], approved: b.approved}
 	for _, arg := range args[2:] {
 		switch {
 		case arg == "-y" || arg == "--yes":
 			r.yes = true
 		case strings.HasPrefix(arg, "--tree=") && len(arg) > len("--tree="):
 			if r.tree != "" {
-				fmt.Fprintln(b.stderr, releaseUsage)
+				fmt.Fprintln(b.stderr, usage)
 				return 2
 			}
 			r.tree = strings.TrimPrefix(arg, "--tree=")
 		default:
-			fmt.Fprintln(b.stderr, releaseUsage)
+			fmt.Fprintln(b.stderr, usage)
 			return 2
 		}
 	}
-	if !isReleaseVersion(r.tag) {
-		fmt.Fprintf(b.stderr, "unsupported argument %s; release tag must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa\n", awkQuote(r.tag))
+	badTag := func() bool {
+		if valid(r.tag) {
+			return false
+		}
+		fmt.Fprintf(b.stderr, "unsupported argument %s; release tag must match %s\n", awkQuote(r.tag), rule)
+		return true
+	}
+	if !swift && badTag() {
 		return 2
 	}
 	if r.tree == "" {
 		fmt.Fprintln(b.stderr, "release: --tree is missing; run the release command that prep printed")
 		return 2
 	}
+	if swift && badTag() {
+		return 2
+	}
 	if !b.validMessage("release", r.message) {
 		return 2
 	}
 	// The Bash release runs Git with the caller's GIT_OPTIONAL_LOCKS.
-	b.env = slices.DeleteFunc(slices.Clone(b.env), func(entry string) bool { return strings.HasPrefix(entry, "GIT_OPTIONAL_LOCKS=") })
-	if b.callerLocks != "" {
-		b.env = append(b.env, b.callerLocks)
-	}
+	b.useCallerLocks()
 	if r.coreMain() != nil {
 		return 1
 	}
 	return 0
+}
+
+// useCallerLocks gives the commands the build starts the caller's
+// GIT_OPTIONAL_LOCKS, or none, in place of the build's own 0.
+func (b *builder) useCallerLocks() {
+	b.env = slices.DeleteFunc(slices.Clone(b.env), func(entry string) bool { return strings.HasPrefix(entry, "GIT_OPTIONAL_LOCKS=") })
+	if b.callerLocks != "" {
+		b.env = append(b.env, b.callerLocks)
+	}
 }
 
 // isReleaseVersion is the one version check of prep and release.
@@ -236,7 +268,7 @@ func enter(path string) (string, error) {
 	return resolved, nil
 }
 
-// run is _release_core_run with the DOC release hooks.
+// run is _release_core_run with the DOC or Swift release hooks.
 func (r *release) run() error {
 	b := r.b
 	if err := r.validate(); err != nil {
@@ -349,8 +381,9 @@ func (r *release) run() error {
 			return b.fail("  %s", undo)
 		}
 	}
-	// A DOC release makes an annotated tag that holds the release message.
-	if err := r.step("git tag", completed, "tag", "-a", r.tag, "-m", r.message, "--cleanup=verbatim"); err != nil {
+	// A DOC release makes an annotated tag that holds the release message; a
+	// Swift release makes a lightweight tag.
+	if err := r.step("git tag", completed, r.tagArgs()...); err != nil {
 		return err
 	}
 	completed += ", git tag"
@@ -366,10 +399,21 @@ func (r *release) run() error {
 	return r.step("git push branch", completed, r.push...)
 }
 
-// validate repeats the version, message and Git checks of the DOC release.
+// tagArgs is the git tag command of _release_stack_tag.
+func (r *release) tagArgs() []string {
+	if r.swift {
+		return []string{"tag", r.tag}
+	}
+	return []string{"tag", "-a", r.tag, "-m", r.message, "--cleanup=verbatim"}
+}
+
+// validate repeats the version, message and Git checks of the release.
 func (r *release) validate() error {
 	b := r.b
-	if !isReleaseVersion(r.tag) {
+	switch {
+	case r.swift && !strictTag.MatchString(r.tag):
+		return b.fail("release: version must match strict vMAJOR.MINOR.PATCH")
+	case !r.swift && !isReleaseVersion(r.tag):
 		return b.fail("release: version must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa")
 	}
 	if !b.validMessage("release", r.message) {
@@ -394,9 +438,15 @@ func (r *release) choosePush() {
 }
 
 // validatePrepared refuses a release that prep did not prepare here: the
-// exact CHANGELOG row right after Unreleased.
+// exact CHANGELOG row right after Unreleased. A Swift release first checks
+// that no dependency override points into a declared child.
 func (r *release) validatePrepared() error {
 	b := r.b
+	if r.swift {
+		if err := b.childOverrides("release"); err != nil {
+			return err
+		}
+	}
 	refuse := func(condition string) error {
 		return b.fail("release: %s in %s; run ./build.sh prep %s %s in the intended repository", condition, b.dir, r.tag, awkQuote(r.message))
 	}
@@ -515,7 +565,11 @@ func (r *release) preview(retry bool, head, base, candidate string) error {
 		fmt.Fprintln(b.stdout, "- git add -A and verify the staged tree")
 		fmt.Fprintf(b.stdout, "- git commit --cleanup=verbatim -m %s and verify the committed tree\n", awkQuote(r.message))
 	}
-	fmt.Fprintf(b.stdout, "- git tag -a %s -m %s --cleanup=verbatim\n", r.tag, shellQuote(r.message))
+	if r.swift {
+		fmt.Fprintf(b.stdout, "- git tag %s\n", r.tag)
+	} else {
+		fmt.Fprintf(b.stdout, "- git tag -a %s -m %s --cleanup=verbatim\n", r.tag, shellQuote(r.message))
+	}
 	fmt.Fprintf(b.stdout, "- git push origin %s\n", r.tag)
 	fmt.Fprintf(b.stdout, "- git %s\n", strings.Join(r.push, " "))
 	return nil

@@ -100,8 +100,9 @@ exit "$status"`
 func TestVersionProbeDeadline(t *testing.T) {
 	for _, stack := range []string{"go", "rust", "swift"} {
 		for _, phase := range []string{"build", "shipping"} {
-			// The Rust and Swift builds' own deadline cases are unit tests in internal/build.
-			if stack != "go" && phase == "build" {
+			// The Rust and Swift builds' own deadline cases are unit tests in
+			// internal/build. Swift prep runs no build, so it has no shipping case.
+			if stack != "go" && phase == "build" || stack == "swift" && phase == "shipping" {
 				continue
 			}
 			t.Run(stack+"/"+phase, func(t *testing.T) {
@@ -115,7 +116,7 @@ func TestVersionProbeDeadline(t *testing.T) {
 				testHangingVersion(t, stack, "interrupt", sig)
 			})
 		}
-		if stack != "go" {
+		if stack == "rust" {
 			t.Run(stack+"/prep-interrupt", func(t *testing.T) {
 				t.Parallel()
 				testHangingVersion(t, stack, "prep-interrupt", syscall.SIGTERM)

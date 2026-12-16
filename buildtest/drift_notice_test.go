@@ -260,9 +260,9 @@ func TestDriftNotice(t *testing.T) {
 		for _, args := range [][]string{nil, {"-h"}, {"--markdown"}, {"-v"}, {"prep", "v1.2.3", "Ship it"}, {"v1.2.3", "Ship it", "--tree=abc"}} {
 			call := strings.TrimSpace(build + " " + strings.Join(args, " "))
 			switch {
-			case len(args) > 0 && args[0] == "prep" && stack != "doc":
+			case len(args) > 0 && args[0] == "prep" && !prepInGavel(stack):
 				call = "prep_main " + strings.Join(args[1:], " ")
-			case len(args) > 0 && args[0] == "v1.2.3" && stack != "doc":
+			case len(args) > 0 && args[0] == "v1.2.3" && !prepInGavel(stack):
 				call = "rel_main " + strings.Join(args, " ")
 			}
 			t.Run("dispatch "+call, func(t *testing.T) {

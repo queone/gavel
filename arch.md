@@ -144,8 +144,9 @@ their own build and release guide and development guidelines.
 For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the table.
 Each Bash script is self-contained, but every script's build runs through `gavel build`;
 see [Behavior](#behavior). The Rust build uses Cargo and the Swift build uses SwiftPM. In both,
-a full build installs utilities, including the build after prep edits, and release verifies the
-prepared tree and commits, tags and pushes without rebuilding. Swift's tag versions the package.
+a full build installs utilities, and release verifies the prepared tree and commits, tags and pushes
+without rebuilding. Rust prep's build after its edits installs too; Swift prep runs no build.
+Swift's tag versions the package.
 Each executable target declares its utility version in `ProgramVersion.swift`.
 Go, Rust and Swift give each executable five seconds to report its version, with standard input
 closed to user input. On timeout the build stops the probe's process group and names the utility.
@@ -158,9 +159,10 @@ dated `vYY.MM.DDa` tags.
 
 ### Shared prep and release checks
 
-The Go, Rust and Swift scripts share six identical sections for the identifier scan, plan check,
-changelog checks, AC cleanup, clean-tag check and release code. DOC prep and release run the Go port
-of those sections in `gavel build`, with the same checks, so the DOC script holds none of them.
+The Go and Rust scripts share six identical sections for the identifier scan, plan check,
+changelog checks, AC cleanup, clean-tag check and release code. DOC and Swift prep and release run
+the Go port of those sections in `gavel build`, with the same checks, so their scripts hold none of
+them.
 The identifier scan waits for
 `git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
 even if it returned some paths. Git lists only candidate Markdown paths. The scan
@@ -338,10 +340,15 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Under `CODEX_SANDBOX=seatbelt` the build adds `--disable-sandbox`, keeps the clang module cache in
   its scratch folder, adds `-debug-info-format none` to the release build, and installs into a
   throwaway folder, even from a release commit.
-- Prep stays in Bash. Its two builds run `./build.sh` with `GAVEL_SWIFT_PREP=1`, which ignores the
-  sandbox marker, holds `Package.resolved` with `--force-resolved-versions` and prints no `Next:` line.
-  The first adds `GAVEL_SWIFT_INSTALL=0`, which skips install. The build after prep's writes is never
-  a release commit, so it installs into the private folder; each child installs by its own rule.
+- `prep` first runs prep in `gavel`, and a first argument of `v` and three dot-separated numbers runs
+  the release, both before the build flags and the manifest check. They keep the Bash checks, order,
+  messages, streams and exit codes, and take only `vX.Y.Z`. Prep and release check that no
+  `.package(path:)` in `Package.swift` and no edited package in `.build/workspace-state.json` resolves
+  into a declared child; prep runs that check between the `plan.md` check and the bare identifier
+  check. Git and `swift` run with the caller's `GIT_OPTIONAL_LOCKS`. The release makes a lightweight tag.
+- After its before tree, unless the repository has no package yet, prep checks Swift 6 and
+  `Package.swift`, then runs `swift package resolve --force-resolved-versions` when `Package.resolved`
+  exists, or refuses a package with dependencies and no `Package.resolved`. Prep runs no build.
 - A Swift release does not build or install. After release, `./build.sh` on the tagged commit installs
   the products into the Swift bin folder.
 

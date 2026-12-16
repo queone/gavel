@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,10 +15,12 @@ import (
 )
 
 // relFix is a DOC repository that prep has prepared, with a local origin.
+// A Swift fixture names its stack and the log of the fake swift.
 type relFix struct {
 	dir, remote, bin, tmp string
 	phase                 string // the file that marks approval for the fake git
 	env                   []string
+	stack, swiftLog       string // swift and its log, or doc and ""
 }
 
 const relChangelog = "# Changelog\n\n| Version | Summary |\n|---------|---------|\n| Unreleased | |\n"
@@ -51,7 +54,7 @@ func newRelFix(t *testing.T, state, version, message string) *relFix {
 		t.Fatal(err)
 	}
 	f := &relFix{dir: t.TempDir(), remote: filepath.Join(t.TempDir(), "origin.git"), bin: t.TempDir(), tmp: t.TempDir(),
-		phase: filepath.Join(t.TempDir(), "approved")}
+		phase: filepath.Join(t.TempDir(), "approved"), stack: "doc"}
 	writeFiles(t, f.bin, map[string]string{"git": fakeGit})
 	if err := os.Chmod(filepath.Join(f.bin, "git"), 0o755); err != nil {
 		t.Fatal(err)
@@ -166,13 +169,11 @@ func (f *relFix) remoteRefs(t *testing.T) string {
 	return string(out)
 }
 
-// release runs gavel build doc with args, the input and extra environment.
+// release runs gavel build with args, the input and extra environment.
 func (f *relFix) release(t *testing.T, input string, approved func(), extra []string, args ...string) (string, string, int) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	b := newBuilder(f.dir, &stdout, &stderr)
-	b.env = append(slices.Clone(f.env), extra...)
-	b.color = false
+	b := fixtureBuilder(f.dir, append(slices.Clone(f.env), extra...), &stdout, &stderr)
 	// A file, as os.Stdin is: Go would copy any other reader into a pipe for
 	// each git child, which drains the answer before the prompt reads it.
 	path := filepath.Join(t.TempDir(), "stdin")
@@ -184,8 +185,22 @@ func (f *relFix) release(t *testing.T, input string, approved func(), extra []st
 	defer stdin.Close()
 	b.stdin = stdin
 	b.approved = approved
-	code := b.main("v1.0.0", append([]string{"doc", "v1.0.0"}, args...))
+	code := b.main("v1.0.0", append([]string{f.stack, "v1.0.0"}, args...))
 	return stdout.String(), stderr.String(), code
+}
+
+// fixtureBuilder is newBuilder with env in place of the process environment:
+// it keeps the caller's GIT_OPTIONAL_LOCKS and sets the build's own 0.
+func fixtureBuilder(dir string, env []string, stdout, stderr io.Writer) *builder {
+	b := newBuilder(dir, stdout, stderr)
+	b.env, b.callerLocks, b.color = env, "", false
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "GIT_OPTIONAL_LOCKS=") {
+			b.callerLocks = entry
+		}
+	}
+	b.setenv("GIT_OPTIONAL_LOCKS", "0")
+	return b
 }
 
 // hook writes a fake git script that the fixture sources before or after git.
@@ -323,7 +338,7 @@ func TestDocReleaseArguments(t *testing.T) {
 	// The release quotes a tag as awk does, which drops one final newline.
 	var stderr bytes.Buffer
 	b := newBuilder(f.dir, &bytes.Buffer{}, &stderr)
-	if code := b.docRelease([]string{"v1.2.3\n", "update", "--tree=wrong", "-y"}); code != 2 || stderr.String() != `unsupported argument "v1.2.3"; `+rule {
+	if code := b.releaseMain([]string{"v1.2.3\n", "update", "--tree=wrong", "-y"}); code != 2 || stderr.String() != `unsupported argument "v1.2.3"; `+rule {
 		t.Fatalf("exit %d: %s", code, &stderr)
 	}
 	for _, tag := range []string{"v0.0.1", "v10.20.30", "v26.12.14", "v26.01.31z", "v00.12.01a"} {

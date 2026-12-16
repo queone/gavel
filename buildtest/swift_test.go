@@ -128,8 +128,6 @@ func swiftFixture(t *testing.T, kind string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "swift project")
 	setVar(t, "SWIFT_BIN_HOME", filepath.Join(t.TempDir(), "bin"))
-	setVar(t, "GAVEL_SWIFT_PREP", "")
-	setVar(t, "GAVEL_SWIFT_INSTALL", "")
 	setVar(t, "TRACE", filepath.Join(t.TempDir(), "trace"))
 	setVar(t, "FAIL_PHASE", "")
 	setVar(t, "FAIL_SKIP", "0")
@@ -298,19 +296,13 @@ func TestSwiftMessages(t *testing.T) {
 	t.Parallel()
 	dir := fakeSwift(t, "bin")
 	before := pathSnapshot(t, dir)
-	checkInvalidMessages(t, dir, "v1.0.0", "-B")
+	checkInvalidMessages(t, dir, "v1.0.0")
 	for _, tag := range []string{"v1.02.3", "v01.0.0", "v1.2.3\n", "1.2.3", "v1.0.0-beta"} {
-		for _, flag := range []string{"-n", "-B"} {
-			if out := swiftRun(t, dir, false, "prep", flag, tag, "update"); !strings.Contains(out, "strict vMAJOR.MINOR.PATCH") {
-				t.Fatal(out)
-			}
-		}
-		out, err := run(t, dir, "", "-c", `source ./build.sh; rel_main "$1" update --tree=wrong -y`, "fixture", tag)
-		if err == nil || !strings.Contains(out, "strict vMAJOR.MINOR.PATCH") {
+		if out := swiftRun(t, dir, false, "prep", "-n", tag, "update"); !strings.Contains(out, "strict vMAJOR.MINOR.PATCH") {
 			t.Fatal(out)
 		}
 	}
-	for _, args := range [][]string{{"prep", "-x", "v1.0.0", "update"}, {"prep", "v1.0.0"}, {"prep", "-t", "token", "v1.0.0", "update"}} {
+	for _, args := range [][]string{{"prep", "-x", "v1.0.0", "update"}, {"prep", "v1.0.0"}, {"prep", "-B", "v1.0.0", "update"}, {"prep", "-t", "token", "v1.0.0", "update"}} {
 		if _, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...); buildExitCode(t, err) != 2 {
 			t.Fatal(args, err)
 		}
@@ -348,8 +340,8 @@ func TestSwiftPlans(t *testing.T) {
 		t.Fatal("dry run or missing plan wrote files or ran swift", swiftTrace(t))
 	}
 	swiftRun(t, dir, true, "prep", "v1.0.0", msg)
-	if strings.Count(swiftTrace(t), "sample --version\n") != 2 || string(mustRead(t, versionFile)) != versionBefore {
-		t.Fatal("prep must verify the declared utility version in both builds", swiftTrace(t))
+	if swiftPhases(t) != "" || string(mustRead(t, versionFile)) != versionBefore {
+		t.Fatal("prep ran a build or changed the declared utility version", swiftTrace(t))
 	}
 	if plan != string(mustRead(t, filepath.Join(dir, "plan.md"))) {
 		t.Fatal("plan changed")
@@ -369,7 +361,7 @@ func TestSwiftPlanCheck(t *testing.T) {
 	writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-one.md"), []byte("plan"), 0o644)
 	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(planHead(1)+"- IE1: "+strings.Repeat("word ", 20)+"endx\n"), 0o644)
 	before := pathSnapshot(t, dir)
-	for _, flags := range [][]string{nil, {"-n"}, {"--dry-run"}, {"-B"}, {"--no-build"}} {
+	for _, flags := range [][]string{nil, {"-n"}, {"--dry-run"}} {
 		args := append(append([]string{"prep"}, flags...), "v1.0.0", "update AC1")
 		if out := swiftRun(t, dir, false, args...); !strings.Contains(out, "111 characters") {
 			t.Fatal(args, out)
@@ -377,16 +369,6 @@ func TestSwiftPlanCheck(t *testing.T) {
 	}
 	if before != pathSnapshot(t, dir) || swiftTrace(t) != "" {
 		t.Fatal("refused prep wrote files or ran swift", swiftTrace(t))
-	}
-}
-
-func TestSwiftNoBuild(t *testing.T) {
-	t.Parallel()
-	dir := fakeSwift(t, "bin")
-	writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-one.md"), []byte("plan"), 0o644)
-	out := swiftRun(t, dir, true, "prep", "-B", "v1.0.0", "update AC1")
-	if swiftPhases(t) != "" || installedSwift(t, "sample") || len(releaseCommand(t, out)) != 3 {
-		t.Fatal(out, swiftTrace(t))
 	}
 }
 
@@ -403,13 +385,10 @@ func TestSwiftResolution(t *testing.T) {
 	// The manifest check passes, then the dump for the dependency scan fails.
 	setVar(t, "FAIL_PHASE", "dump-package")
 	setVar(t, "FAIL_SKIP", "1")
-	for _, flag := range []string{"-B", "--no-build"} {
-		clearSwiftTrace(t)
-		out := swiftRun(t, dir, false, "prep", flag, "v1.0.0", "update")
-		if !strings.Contains(out, "read the package manifest failed") || strings.Contains(out, "it overwrites them") ||
-			before != pathSnapshot(t, dir, ".git") {
-			t.Fatal(out)
-		}
+	clearSwiftTrace(t)
+	if out := swiftRun(t, dir, false, "prep", "v1.0.0", "update"); !strings.Contains(out, "read the package manifest failed") ||
+		strings.Contains(out, "it overwrites them") || before != pathSnapshot(t, dir, ".git") {
+		t.Fatal(out)
 	}
 	setVar(t, "FAIL_SKIP", "0")
 	writeBuildFixture(t, filepath.Join(dir, "Package.resolved"), []byte("{}\n"), 0o644)
@@ -424,66 +403,8 @@ func TestSwiftResolution(t *testing.T) {
 	setVar(t, "FAIL_PHASE", "")
 	clearSwiftTrace(t)
 	out = swiftRun(t, dir, true, "prep", "v1.0.0", "update")
-	pass := "format\nbuild\ntest\nrelease\nbin-path\n" + swiftProbes("sample")
-	if swiftPhases(t) != "resolve\n"+pass+pass ||
-		!strings.Contains(out, "--force-resolved-versions") {
+	if swiftPhases(t) != "resolve\n" || !strings.Contains(out, "Package complete") {
 		t.Fatal(out, swiftTrace(t))
-	}
-}
-
-func TestSwiftRestore(t *testing.T) {
-	t.Parallel()
-	dir := fakeSwift(t, "bin")
-	writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-two words.md"), []byte("local plan"), 0o644)
-	appendFixtureLine(t, filepath.Join(dir, "CHANGELOG.md"), "| 0.9.0 | local row |")
-	writeBuildFixture(t, filepath.Join(dir, "notes"), []byte("unrelated"), 0o644)
-	before := pathSnapshot(t, dir, ".git")
-	setVar(t, "FAIL_PHASE", "test")
-	out := swiftRun(t, dir, false, "prep", "v1.0.0", "update AC1")
-	if strings.Contains(out, "it overwrites them") || before != pathSnapshot(t, dir, ".git") {
-		t.Fatal("a failure before the writes changed files or printed a restore command", out)
-	}
-	setVar(t, "FAIL_PHASE", "probe")
-	setVar(t, "FAIL_SKIP", "1")
-	clearSwiftTrace(t)
-	out = swiftRun(t, dir, false, "prep", "v1.0.0", "update AC1")
-	_, hint, found := strings.Cut(out, "it overwrites them:\n")
-	if !found || !strings.Contains(out, "utility sample: --version failed with exit status 3") || !strings.Contains(hint, "git --literal-pathspecs restore") || before == pathSnapshot(t, dir, ".git") {
-		t.Fatal(out)
-	}
-	if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
-		t.Fatalf("%s: %v %s", out, err, got)
-	}
-}
-
-// TestSwiftInterruptedPrep interrupts prep after the build that follows its
-// writes, with and without the builds. The interrupt during that build is
-// the prep-interrupt case of TestVersionProbeDeadline.
-func TestSwiftInterruptedPrep(t *testing.T) {
-	t.Parallel()
-	for name, script := range map[string]string{
-		"verify":   `_prep_plan_verify() { kill -TERM "$BASHPID"; }; main prep v1.0.0 'update AC1'`,
-		"no build": `_prep_plan_verify() { kill -TERM "$BASHPID"; }; main prep -B v1.0.0 'update AC1'`,
-		"report":   `_prep_emit_package_report() { kill -TERM "$BASHPID"; }; main prep -B v1.0.0 'update AC1'`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := fakeSwift(t, "bin")
-			writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-one.md"), []byte("local plan"), 0o644)
-			before := pathSnapshot(t, dir, ".git")
-			out, err := run(t, dir, "", "-c", "source ./build.sh\n"+script)
-			_, hint, found := strings.Cut(out, "it overwrites them:\n")
-			hint, rest, _ := strings.Cut(hint, "\n")
-			if !found || buildExitCode(t, err) != 143 || before == pathSnapshot(t, dir, ".git") {
-				t.Fatal(out, err)
-			}
-			// Each build reports its own installs, so prep lists none.
-			if strings.Contains(rest, "executables installed before interruption or failure") {
-				t.Fatal(out)
-			}
-			if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
-				t.Fatalf("%s: %v %s", out, err, got)
-			}
-		})
 	}
 }
 
@@ -539,14 +460,9 @@ func TestSwiftRelease(t *testing.T) {
 				t.Fatal(command, out)
 			}
 			trace := swiftTrace(t)
-			pass := "format\nbuild\ntest\nrelease\n"
-			if kind == "bin" {
-				pass += "bin-path\n" + swiftProbes("sample", "second")
-			}
-			// The build after prep's writes is no release commit, so it installs
-			// into the private folder.
+			// Prep runs no build, so it installs nothing.
 			_, err := os.Stat(filepath.Join(swiftPrivate(t, dir), "second"))
-			if swiftPhases(t) != pass+pass || installedSwift(t, "sample") || (err == nil) != (kind == "bin") {
+			if swiftPhases(t) != "" || installedSwift(t, "sample") || err == nil {
 				t.Fatal(trace)
 			}
 			swiftRun(t, dir, false, command[0], msg, "-y")
@@ -584,15 +500,6 @@ func TestSwiftRelease(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestSwiftCorruptRelease(t *testing.T) {
-	t.Parallel()
-	testCorruptedRelease(t, func(t *testing.T, dir, version, message string) string {
-		remote := prepareUnbornReleaseFixture(t, dir, version, message)
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), swiftMaster(t), 0o755)
-		return remote
-	})
 }
 
 func TestSwiftChildren(t *testing.T) {
@@ -674,7 +581,7 @@ func TestSwiftChildren(t *testing.T) {
 	swiftRun(t, child, true, "-m")
 }
 
-// Prep with a clean, tagged child installs the child's product into the
+// A build with a clean, tagged child installs the child's product into the
 // Swift bin folder and the parent's into the parent's private folder.
 func TestSwiftChildInstall(t *testing.T) {
 	t.Parallel()
@@ -690,7 +597,7 @@ func TestSwiftChildInstall(t *testing.T) {
 	gitFixture(t, child, "tag", "v0.1.0")
 	writeBuildFixture(t, filepath.Join(dir, "gavel/children.txt"), []byte("gavel-children-v1\n../child\n"), 0o644)
 	gitCommitAll(t, dir)
-	out := swiftRun(t, dir, true, "prep", "v1.0.0", "message")
+	out := swiftRun(t, dir, true)
 	// Each product names the package that built it.
 	_, childErr := os.Stat(filepath.Join(swiftPrivate(t, child), "sample"))
 	childRoot, err := filepath.EvalSymlinks(child)
@@ -706,6 +613,27 @@ func TestSwiftChildInstall(t *testing.T) {
 	if !strings.HasSuffix(shared, "# built in "+childRoot+"\n") || !strings.HasSuffix(private, "# built in "+root+"\n") ||
 		childErr == nil {
 		t.Fatalf("bin %q, parent %q, child private %v:\n%s", shared, private, childErr, out)
+	}
+}
+
+// TestSwiftLauncher checks that the Swift master is the DOC launcher with
+// its own header and stack: gavel runs the Swift build, prep and release.
+func TestSwiftLauncher(t *testing.T) {
+	t.Parallel()
+	doc := string(mustRead(t, canonPath("doc/build.sh")))
+	swift := doc
+	for _, pair := range [][2]string{
+		{"# build.sh — canonical documentation-repository launcher.\n# Requires Bash 5.0 or later. gavel build runs the Markdown checks, prep and the release.\n",
+			"# build.sh — Swift build launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"},
+		{"\n_build_stack=doc\n", "\n_build_stack=swift\n"},
+	} {
+		if strings.Count(swift, pair[0]) != 1 {
+			t.Fatalf("DOC master lacks %q", pair[0])
+		}
+		swift = strings.Replace(swift, pair[0], pair[1], 1)
+	}
+	if string(mustRead(t, canonPath("stacks/swift/build.sh"))) != swift {
+		t.Error("Swift master differs from the DOC launcher beyond its header and stack")
 	}
 }
 
@@ -744,18 +672,13 @@ func TestSwiftOfflineSmoke(t *testing.T) {
 	for _, kind := range []string{"bin", "lib"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := swiftFixture(t, kind)
-			var out string
-			if kind == "lib" {
-				out = swiftRun(t, dir, true)
-			} else {
-				// The package has no tags. Both passes must validate the source versions.
-				out = swiftRun(t, dir, true, "prep", "v3.0.0", "First release")
-				if strings.Count(out, "==> Validate Swift executable versions") != 2 ||
-					strings.Count(out, "==> Install Swift executables") != 1 {
-					t.Fatal(out)
-				}
+			// The package has no tags. The build validates the source versions.
+			out := swiftRun(t, dir, true)
+			if kind == "bin" && (strings.Count(out, "==> Validate Swift executable versions") != 1 ||
+				strings.Count(out, "==> Install Swift executables") != 1) {
+				t.Fatal(out)
 			}
-			// The untagged build after prep's writes installs into the private folder.
+			// The untagged build installs into the private folder.
 			private := swiftPrivate(t, dir)
 			if _, err := os.Stat(filepath.Join(private, "sample")); (err == nil) != (kind == "bin") || installedSwift(t, "sample") {
 				t.Fatal("unexpected installation", out)

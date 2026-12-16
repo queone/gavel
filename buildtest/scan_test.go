@@ -141,7 +141,7 @@ func TestMarkdownListing(t *testing.T) {
 		}
 		const scan = "source ./build.sh; _color_init; _bare_id_check"
 		t.Run("outside Git", func(t *testing.T) {
-			if stack == "doc" {
+			if prepInGavel(stack) {
 				t.Skip(docScanMoved)
 			}
 			dir := t.TempDir()
@@ -167,12 +167,12 @@ func TestMarkdownListing(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			args := []string{"./build.sh"}
 			if stack == "swift" {
-				// Swift requires a worktree for source discovery before the scan.
-				args = []string{"-c", scan}
+				// The Swift build requires a worktree for source discovery before
+				// the scan, and the master has no Bash scan.
+				t.Skip(docScanMoved)
 			}
-			out, err := run(t, dir, "", args...)
+			out, err := run(t, dir, "", "./build.sh")
 			if err == nil || !strings.Contains(out, "locked") || !strings.Contains(out, listFailure) || strings.Contains(out, bareIDCleanLine) {
 				t.Fatal(err, out)
 			}
@@ -222,13 +222,13 @@ func denyListing(t *testing.T, dir string) {
 	}
 }
 
-// docScanMoved names why a case that calls the Bash scan skips DOC.
-const docScanMoved = "the DOC master has no Bash scan; gavel runs it, see internal/build/doc_test.go"
+// docScanMoved names why a case that calls the Bash scan skips DOC and Swift.
+const docScanMoved = "the DOC and Swift masters have no Bash scan; gavel runs it, see internal/build/markdown_test.go"
 
 func TestMarkdownPermissions(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if stack == "doc" {
+		if prepInGavel(stack) {
 			t.Skip(docScanMoved)
 		}
 		for _, kind := range []string{"untracked", "ignored", "tracked under ignored parent"} {
@@ -301,7 +301,7 @@ func TestMarkdownPermissions(t *testing.T) {
 func TestMarkdownGitDiagnostics(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if stack == "doc" {
+		if prepInGavel(stack) {
 			t.Skip(docScanMoved)
 		}
 		dir := scanFixture(t, master)
@@ -355,7 +355,7 @@ func TestMarkdownGitDiagnostics(t *testing.T) {
 func TestMarkdownGitTrace(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if stack == "doc" {
+		if prepInGavel(stack) {
 			t.Skip(docScanMoved)
 		}
 		dir := scanFixture(t, master)

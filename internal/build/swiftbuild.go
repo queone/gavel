@@ -15,14 +15,6 @@ import (
 	"time"
 )
 
-// The variables Swift prep sets for its two builds: a prep build ignores the
-// Codex sandbox marker, holds Package.resolved fixed and prints no Next:
-// line; GAVEL_SWIFT_INSTALL=0 skips the install.
-const (
-	swiftPrepVar    = "GAVEL_SWIFT_PREP"
-	swiftInstallVar = "GAVEL_SWIFT_INSTALL"
-)
-
 // swiftProduct is one executable product: its name, its executable target's
 // folder, whether other products share that target, and its version.
 type swiftProduct struct {
@@ -39,18 +31,17 @@ func (b *builder) swiftBuild(verbose bool) error {
 	if err := b.buildChildren(); err != nil {
 		return err
 	}
-	prep := b.getenv(swiftPrepVar) != ""
 	if b.swiftNoPackage() {
 		fmt.Fprintf(b.stdout, "\n%s\n", b.yel7("==> Skip Swift steps: no Package.swift and no .swift files yet"))
 		if err := b.markdownChecks(); err != nil {
 			return err
 		}
-		b.swiftNext(prep)
+		b.swiftNext()
 		return nil
 	}
 	// Codex marks its macOS sandbox with CODEX_SANDBOX=seatbelt, which blocks
-	// writes to the install folder. A build that prep starts ignores it.
-	sandboxed := b.getenv("CODEX_SANDBOX") == "seatbelt" && !prep
+	// writes to the install folder.
+	sandboxed := b.getenv("CODEX_SANDBOX") == "seatbelt"
 	if err := b.requireSwift(); err != nil {
 		return err
 	}
@@ -68,22 +59,18 @@ func (b *builder) swiftBuild(verbose bool) error {
 		// command uses one inside this build's scratch folder.
 		b.setenv("CLANG_MODULE_CACHE_PATH", filepath.Join(scratch, "clang-module-cache"))
 	}
-	if err := b.swiftPhases(verbose, root, scratch, sandboxed, prep); err != nil {
+	if err := b.swiftPhases(verbose, root, scratch, sandboxed); err != nil {
 		return err
 	}
 	if err := b.cleanup(); err != nil {
 		return err
 	}
-	b.swiftNext(prep)
+	b.swiftNext()
 	return nil
 }
 
-// swiftNext names the next step after a build that ./build.sh started. A
-// build that prep runs prints none: prep prints the release command.
-func (b *builder) swiftNext(prep bool) {
-	if prep {
-		return
-	}
+// swiftNext names the next step after a build.
+func (b *builder) swiftNext() {
 	if next := b.nextPatchTag(); next != "" {
 		fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
 	}
@@ -165,23 +152,18 @@ func (b *builder) swiftScratch(root string) (string, error) {
 
 // swiftPhases runs the package checks, the Markdown checks and the SwiftPM
 // steps, then probes and installs each executable product.
-func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed, prep bool) error {
-	// A prep build holds the reviewed dependency versions.
-	var forced []string
-	if _, err := os.Stat(filepath.Join(b.dir, "Package.resolved")); prep && err == nil {
-		forced = []string{"--force-resolved-versions"}
-	}
+func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed bool) error {
 	var noSandbox []string
 	if sandboxed {
 		noSandbox = []string{"--disable-sandbox"}
 	}
 	pkg := func(args ...string) []string {
-		return append(append(append([]string{"package"}, forced...), noSandbox...), args...)
+		return append(append([]string{"package"}, noSandbox...), args...)
 	}
 	if err := b.swiftPackageCheck(pkg("dump-package")); err != nil {
 		return err
 	}
-	products, err := b.swiftProducts(pkg("describe", "--type", "json"), len(forced) > 0)
+	products, err := b.swiftProducts(pkg("describe", "--type", "json"))
 	if err != nil {
 		return err
 	}
@@ -198,7 +180,7 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed, pre
 	if !sandboxed {
 		release = b.releaseHead()
 	}
-	common := append(append([]string{"--scratch-path", scratch, "-Xswiftc", "-warnings-as-errors"}, forced...), noSandbox...)
+	common := append([]string{"--scratch-path", scratch, "-Xswiftc", "-warnings-as-errors"}, noSandbox...)
 	var verboseArg, releaseExtra []string
 	if verbose {
 		verboseArg = []string{"--verbose"}
@@ -221,7 +203,7 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed, pre
 	if len(products) == 0 {
 		return nil
 	}
-	binPath, err := b.swiftBinPath(slices.Concat([]string{"build", "-c", "release", "--show-bin-path", "--scratch-path", scratch}, verboseArg, forced, noSandbox), scratch)
+	binPath, err := b.swiftBinPath(slices.Concat([]string{"build", "-c", "release", "--show-bin-path", "--scratch-path", scratch}, verboseArg, noSandbox), scratch)
 	if err != nil {
 		return err
 	}
@@ -244,9 +226,6 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed, pre
 		if err := b.validateHelp(artifact, p.name, p.version, "", readme); err != nil {
 			return err
 		}
-	}
-	if install := b.getenv(swiftInstallVar); install != "" && install != "1" {
-		return nil
 	}
 	b.step("==> Install Swift executables")
 	return b.swiftInstall(products, binPath, root, scratch, release, sandboxed)
@@ -319,14 +298,11 @@ func (b *builder) swiftFormat() error {
 // swiftProducts reads each executable product from swift package describe:
 // its one executable target and the version that target's one
 // ProgramVersion.swift declares. It returns the products sorted by name.
-func (b *builder) swiftProducts(args []string, forced bool) ([]swiftProduct, error) {
+func (b *builder) swiftProducts(args []string) ([]swiftProduct, error) {
 	cmd := b.command("swift", args...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, b.stderr
 	if err := b.run(cmd); err != nil {
-		if forced {
-			return nil, errors.New("build: inspect Swift products: fix Package.swift or resolved dependencies")
-		}
 		return nil, errors.New("build: inspect Swift products: fix Package.swift and retry")
 	}
 	products, err := parseSwiftProducts(out.Bytes())

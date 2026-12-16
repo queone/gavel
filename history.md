@@ -2,6 +2,35 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.44.0
+
+Changed:
+- A Swift project's `./build.sh prep` and its release command run in `gavel build swift` through the
+  launcher, before the build flags and the manifest check. The Swift master keeps only the launcher, the
+  drift notice and `main`, which sends every command to `gavel build`.
+- The Go prep and release keep the Bash checks and their order, messages, streams and exit codes, the
+  Swift checks before the writes, the child override check, and the lightweight tag.
+- The Swift prep and release tests are Go unit tests in `internal/build`.
+- DOC and Swift prep fail, with the restore command, when the last `prep: deleted` line cannot be
+  written, as the Bash prep did, whose deletion step took that write's status.
+
+Removed:
+- Swift prep runs no build, and `--no-build`/`-B` is gone, as in Go and DOC prep (the Director,
+  2026-12-16). This replaces the v0.19.0 decision "Swift prep keeps Govna's order: build, write, build
+  and install". Its second build installed release products, which v0.40.0 made private, and the
+  contract already requires a full build before prep.
+- The Swift build drops `GAVEL_SWIFT_PREP` and `GAVEL_SWIFT_INSTALL`, which only prep's builds set. A
+  build no longer drops the sandbox marker, forces resolved versions, hides `Next:` or skips install
+  for them.
+
+Decisions:
+- A `Package.swift` or `.build/workspace-state.json` that the child override check cannot read prints
+  Go's error, with the full path, where Bash printed awk's. This difference stays and is not tracked.
+
+Risks:
+- After release, in a Swift project on v0.44.0: prep, then the printed release command, push the tag and
+  the branch to its remote.
+
 ## v0.43.0
 
 Changed:

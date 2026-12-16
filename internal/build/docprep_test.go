@@ -32,20 +32,18 @@ func (f *relFix) commitAll(t *testing.T) {
 	git(t, f.dir, "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-qm", "fixture")
 }
 
-// prep runs gavel build doc prep with args and extra environment.
+// prep runs gavel build prep with args and extra environment.
 func (f *relFix) prep(t *testing.T, extra []string, args ...string) (string, string, int) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	b := newBuilder(f.dir, &stdout, &stderr)
-	b.env = append(slices.Clone(f.env), extra...)
-	b.color = false
+	b := fixtureBuilder(f.dir, append(slices.Clone(f.env), extra...), &stdout, &stderr)
 	stdin, err := os.Open(os.DevNull)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stdin.Close()
 	b.stdin = stdin
-	code := b.main("v1.0.0", append([]string{"doc", "v1.0.0", "prep"}, args...))
+	code := b.main("v1.0.0", append([]string{f.stack, "v1.0.0", "prep"}, args...))
 	return stdout.String(), stderr.String(), code
 }
 
@@ -486,7 +484,7 @@ esac
 	})
 	const restore = "prep: failed after it began writing; to restore the planned files as they were before prep, run this\n" +
 		"from the repository root before you edit them; it overwrites them:\n  git --literal-pathspecs restore --source="
-	for _, tc := range []struct {
+	cases := []struct {
 		name, before, after, want string
 	}{
 		{"link", `if [ "$1" = write-tree ] && [ ! -L CHANGELOG.md ]; then ln -sf "$TARGET" CHANGELOG.md; fi`, "",
@@ -498,12 +496,22 @@ esac
 			"prep: DIR/CHANGELOG.md must contain one exact release row immediately after Unreleased\n"},
 		{"remaining", "", `case "$1:$GIT_INDEX_FILE" in write-tree:*/after.index) echo back >"gavel/ac1-one plan.md" ;; esac`,
 			"prep: planned AC deletion remains: DIR/gavel/ac1-one plan.md\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	}
+	// Swift prep shares the write step.
+	for i := range 2 * len(cases) {
+		tc, swift := cases[i%len(cases)], i >= len(cases)
+		name := tc.name
+		if swift {
+			name = "swift/" + name
+		}
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// A local CHANGELOG row and an untracked AC file, so the tree
 			// before prep differs from HEAD's.
 			f := newPrepFix(t, true)
+			if swift {
+				f = newSwiftPrepFix(t)
+			}
 			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one plan.md": "plan\n", "CHANGELOG.md": relChangelog + "| 0.9.0 | local row |\n"})
 			tree := f.tree(t)
 			target := filepath.Join(t.TempDir(), "changes.md")
@@ -708,7 +716,8 @@ func TestDocPrepQuote(t *testing.T) {
 	}
 }
 
-// TestDocPrepChild runs prep as a child process of the signal test.
+// TestDocPrepChild runs prep as a child process of the signal test, for
+// the stack that GAVEL_PREP_CHILD_STACK names.
 func TestDocPrepChild(t *testing.T) {
 	dir := os.Getenv("GAVEL_PREP_CHILD_DIR")
 	if dir == "" {
@@ -716,30 +725,40 @@ func TestDocPrepChild(t *testing.T) {
 	}
 	b := newBuilder(dir, os.Stdout, os.Stderr)
 	b.color = false
-	os.Exit(b.main("v1.0.0", []string{"doc", "v1.0.0", "prep", "v1.0.0", "update AC1"}))
+	stack := os.Getenv("GAVEL_PREP_CHILD_STACK")
+	os.Exit(b.main("v1.0.0", []string{stack, "v1.0.0", "prep", "v1.0.0", "update AC1"}))
 }
 
-// TestDocPrepSignal ends prep with each signal while a Git command runs: the
-// command finishes, no other starts, the exit status is 128 plus the signal,
-// and the temporary folder is gone. After the first write the restore
-// command is printed too.
+// TestDocPrepSignal ends DOC and Swift prep with each signal while a Git
+// or swift command runs: the command finishes, no other starts, the exit
+// status is 128 plus the signal, and the temporary folder is gone. After the
+// first write the restore command is printed too.
 func TestDocPrepSignal(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		sig   syscall.Signal
-		block string // the blocked Git call: its command, and for write-tree its index
+		block string // the blocked call: its first argument, and for write-tree its index
 		write bool   // the signal comes after the first write
+		swift bool
 	}{
-		{"before writing/HUP", syscall.SIGHUP, "write-tree:before.index", false},
-		{"before writing/INT", syscall.SIGINT, "write-tree:before.index", false},
-		{"before writing/TERM", syscall.SIGTERM, "write-tree:before.index", false},
-		{"after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true},
-		{"report/TERM", syscall.SIGTERM, "describe:", true},
+		{"before writing/HUP", syscall.SIGHUP, "write-tree:before.index", false, false},
+		{"before writing/INT", syscall.SIGINT, "write-tree:before.index", false, false},
+		{"before writing/TERM", syscall.SIGTERM, "write-tree:before.index", false, false},
+		{"after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true, false},
+		{"report/TERM", syscall.SIGTERM, "describe:", true, false},
+		{"swift report/TERM", syscall.SIGTERM, "describe:", true, true},
+		{"swift check/HUP", syscall.SIGHUP, "--version:", false, true},
+		{"swift check/INT", syscall.SIGINT, "--version:", false, true},
+		{"swift manifest/TERM", syscall.SIGTERM, "package:", false, true},
+		{"swift after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newPrepFix(t, true)
+			if tc.swift {
+				f = newSwiftPrepFix(t)
+			}
 			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
 			f.commitAll(t)
 			git(t, f.dir, "tag", "v0.9.0", "HEAD")
@@ -755,7 +774,8 @@ case "$1:${GIT_INDEX_FILE##*/}" in `+command+`:`+index+`) : >"`+blocked+`"; whil
 			after := f.hook(t, `echo "end $1" >>"`+trace+`"
 `)
 			cmd := exec.Command(os.Args[0], "-test.run=^TestDocPrepChild$")
-			cmd.Env = append(slices.Clone(f.env), "GAVEL_PREP_CHILD_DIR="+f.dir, "FAKE_BEFORE="+hook, "FAKE_AFTER="+after)
+			cmd.Env = append(slices.Clone(f.env), "GAVEL_PREP_CHILD_DIR="+f.dir, "GAVEL_PREP_CHILD_STACK="+f.stack,
+				"FAKE_BEFORE="+hook, "FAKE_AFTER="+after, "SWIFT_BEFORE="+hook, "SWIFT_AFTER="+after)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Start(); err != nil {
