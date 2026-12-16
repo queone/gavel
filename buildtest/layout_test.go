@@ -71,7 +71,7 @@ func installGuides(t *testing.T, dir, stack string) {
 		}
 		writeBuildFixture(t, filepath.Join(dir, "gavel", name), content, 0644)
 	}
-	writeBuildFixture(t, filepath.Join(dir, "build.sh"), mustRead(t, canonPath("stacks/"+stack+"/build.sh")), 0755)
+	writeBuildFixture(t, filepath.Join(dir, "build.sh"), mustRead(t, canonPath("build.sh")), 0755)
 }
 
 func TestGovnaMove(t *testing.T) {
@@ -188,13 +188,14 @@ func TestFormerChild(t *testing.T) {
 	parent := filepath.Join(root, "parent")
 	dir := filepath.Join(root, "child")
 	installGuides(t, parent, "go")
+	writeBuildFixture(t, filepath.Join(parent, "go.mod"), []byte("module example.com/parent\n"), 0644)
 	list := filepath.Join(parent, "gavel/children.txt")
 	guide := filepath.Join(parent, "gavel/children.md")
 	writeBuildFixture(t, list, []byte("gavel-children-v1\n../child\n"), 0644)
 	writeBuildFixture(t, guide, mustRead(t, canonPath("gavel/children.md")), 0644)
 	gitCommitAll(t, parent)
 	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), mustRead(t, canonPath("child/AGENTS.md")), 0644)
-	writeBuildFixture(t, filepath.Join(dir, "build.sh"), mustRead(t, canonPath("stacks/go/build.sh")), 0755)
+	writeBuildFixture(t, filepath.Join(dir, "build.sh"), mustRead(t, canonPath("build.sh")), 0755)
 	writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte("existing starter"), 0644)
 	gitCommitAll(t, dir)
 	checkProject(t, parent, "drift", 0)
@@ -216,6 +217,7 @@ func TestFormerChild(t *testing.T) {
 		t.Fatal("overwrote former child notice")
 	}
 	installGuides(t, dir, "go")
+	writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/child\n"), 0644)
 	checkProject(t, dir, "drift", 0)
 	checkProject(t, dir, "update", 0)
 	if string(mustRead(t, filepath.Join(dir, "README.md"))) != "existing starter" {
@@ -225,10 +227,12 @@ func TestFormerChild(t *testing.T) {
 
 func TestScriptNames(t *testing.T) {
 	t.Parallel()
-	// The Rust build runs in gavel as the Go build does; its names are unit tests.
-	for _, master := range [][]byte{masterScript(t), swiftMaster(t)} {
+	// Every stack shares one build.sh; go.mod makes this a code project,
+	// which takes --markdown.
+	{
 		dir := t.TempDir()
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0755)
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0755)
+		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n"), 0644)
 		gitCommitAll(t, dir)
 		for _, key := range []string{"GOVNA_FORCE_TTY", "GAVEL_FORCE_TTY"} {
 			cmd := exec.Command(bash5, "./build.sh", "--markdown")

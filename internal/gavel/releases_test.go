@@ -410,7 +410,7 @@ func TestReleaseIdentity(t *testing.T) {
 		t.Fatal("the writer changed the mode of AGENTS.md", err)
 	}
 	expect(unchanged, committed)
-	expect(mastersWith(t, source("rust", script), "# old\n"), committed)
+	expect(mastersWith(t, source("rust", "gavel/build-release.md"), "Old text.\n"), committed)
 	put(t, root, contract, agentsAt(tag))
 	expect(unchanged, committed)
 	// A lost execute bit is drift, but not a change of shared text.
@@ -517,6 +517,7 @@ func TestReleaseIndex(t *testing.T) {
 					must(t, err)
 					put(t, dir, folder.path(name), data)
 				}
+				putManifest(t, dir, stack)
 				baseline(t, dir)
 				invoke(t, 0, "update", dir)
 				invoke(t, 0, "drift", dir)
@@ -533,7 +534,7 @@ func cliFixture(t *testing.T) string {
 	put(t, fixture, "go.mod", get(t, "../..", "go.mod"))
 	must(t, os.CopyFS(filepath.Join(fixture, "canon"), masters))
 	put(t, fixture, "canon/embed.go", get(t, "../..", "canon/embed.go"))
-	for _, pkg := range []string{"internal/gavel", "internal/build"} {
+	for _, pkg := range []string{"internal/gavel", "internal/build", "internal/build/manifest"} {
 		entries, err := os.ReadDir(filepath.Join("../..", pkg))
 		must(t, err)
 		for _, entry := range entries {
@@ -704,6 +705,7 @@ func TestDirtyBuild(t *testing.T) {
 	}
 	dir := repo(t, t.TempDir())
 	owner := "`gavel` " + v + " owns "
+	putManifest(t, dir, "go")
 	if code, _, stderr := runCLI(t, dirty, dir, "init", "go"); code != 0 || !strings.Contains(get(t, dir, contract), owner) {
 		t.Fatal("init", code, stderr)
 	}
@@ -775,6 +777,7 @@ func TestInstalledDowngrade(t *testing.T) {
 			t.Fatalf("%v: %v %s", args, err, out)
 		}
 	}
+	putManifest(t, dir, "go")
 	runTool(older, 0, "init", "go")
 	baseline(t, dir)
 	runTool(newer, 1, "drift")

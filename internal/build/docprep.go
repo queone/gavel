@@ -59,7 +59,6 @@ type prep struct {
 	swift            bool   // Swift prep: a strict version, the child and SwiftPM checks
 	rust             bool   // Rust prep: a strict version, the child check and the Cargo steps
 	verbose          bool   // Rust -v: stream the Cargo output
-	noPackage        bool   // Rust: no Cargo.toml and no .rs file yet
 	lockBefore       string // Rust: the Git blob of Cargo.lock before the writes
 	target           string // Rust: prep's Cargo target
 	version, message string
@@ -208,11 +207,9 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	}
 	current := ""
 	if p.rust {
-		if p.noPackage = b.rustNoPackage(); !p.noPackage {
-			var ok bool
-			if current, ok = b.cargoVersion(filepath.Join(b.dir, "Cargo.toml")); !ok {
-				return b.fail("prep: %s", current)
-			}
+		var ok bool
+		if current, ok = b.cargoVersion(filepath.Join(b.dir, "Cargo.toml")); !ok {
+			return b.fail("prep: %s", current)
 		}
 	}
 	refs := acRefs(message)
@@ -227,13 +224,9 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 		}
 		if p.rust {
 			// One entry for each printf of the Bash dry run.
-			lines = []string{b.yel7("version bumps:") + "\n"}
-			if p.noPackage {
-				lines = append(lines, "  Cargo.toml: absent; no version to update\n")
-			} else {
-				lines = append(lines, fmt.Sprintf("  Cargo.toml [package].version: %s -> %s\n", current, b.grn3(p.stripped)),
-					"  "+b.yel7("Cargo.lock: create or refresh with cargo check")+"\n")
-			}
+			lines = []string{b.yel7("version bumps:") + "\n",
+				fmt.Sprintf("  Cargo.toml [package].version: %s -> %s\n", current, b.grn3(p.stripped)),
+				"  " + b.yel7("Cargo.lock: create or refresh with cargo check") + "\n"}
 			lines = append(lines, fmt.Sprintf("%s\n  CHANGELOG.md: %s\n", b.yel7("changelog rows:"), b.grn3(p.stripped)))
 		}
 		for _, file := range p.acfiles {
@@ -400,24 +393,19 @@ func (b *builder) checkACSelection(refs, files []string) error {
 // apply is _prep_apply: it captures the tree, writes, and verifies the writes.
 func (p *prep) apply(tmp string) error {
 	b := p.b
-	// As _prep_apply does, Rust prep looks for the package again here; this
-	// answer plans Cargo.toml and its final check.
-	if p.rust {
-		p.noPackage = b.rustNoPackage()
-	}
 	before, err := b.captureTree(tmp, "before.index", p.base, "prep")
 	if err != nil {
 		return err
 	}
 	p.before = before
 	// Swift prep checks SwiftPM after the capture, since resolving may write.
-	if p.swift && !b.swiftNoPackage() {
+	if p.swift {
 		if err := b.swiftPrepChecks(); err != nil {
 			return err
 		}
 	}
 	required := []string{"CHANGELOG.md"}
-	if p.rust && !p.noPackage {
+	if p.rust {
 		required = append(required, "Cargo.toml")
 	}
 	for _, path := range p.acfiles {
@@ -458,7 +446,7 @@ func (p *prep) apply(tmp string) error {
 	if err := p.verifyResult(); err != nil {
 		return err
 	}
-	if p.rust && !p.noPackage {
+	if p.rust {
 		if version, ok := b.cargoVersion(filepath.Join(b.dir, "Cargo.toml")); !ok || version != p.stripped {
 			return b.fail("prep: unexpected Cargo.toml version after validation")
 		}
@@ -488,13 +476,6 @@ func (p *prep) isolated(dir string) error {
 // write, then the Cargo.lock refresh.
 func (p *prep) cargoSteps() error {
 	b := p.b
-	// _prep_apply asked _no_package a second time here. The planned answer
-	// stands instead, so prep never writes a Cargo.toml that its restore
-	// command leaves out; the exact-path check refuses one that appears.
-	if p.noPackage {
-		b.note(b.stdout, b.yel7("prep: Cargo.toml: absent; no version to update")+"\n")
-		return nil
-	}
 	if err := b.replaceCargoVersion(p.stripped); err != nil {
 		return err
 	}

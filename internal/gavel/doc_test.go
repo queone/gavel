@@ -18,7 +18,7 @@ var docFiles = map[string]string{
 	contract:               "doc/AGENTS.md",
 	docGuide:               "doc/gavel/editing-guidelines.md",
 	"gavel/ac-template.md": "gavel/ac-template.md",
-	script:                 "doc/build.sh",
+	script:                 script,
 	"README.md":            "doc/starters/README.md",
 	"plan.md":              "doc/starters/plan.md",
 	"CHANGELOG.md":         "doc/starters/CHANGELOG.md",
@@ -78,7 +78,7 @@ Highest IE number used: 0
 	// The DOC build, which gavel runs, checks identifiers and plan.md.
 	checks := func() (string, error) {
 		var out bytes.Buffer
-		if code := build.Main("v1.0.0", []string{"doc", "v1.0.0"}, &out, &out); code != 0 {
+		if code := build.Main("v1.0.0", []string{"v1.0.0"}, &out, &out); code != 0 {
 			return out.String(), fmt.Errorf("exit %d", code)
 		}
 		return out.String(), nil

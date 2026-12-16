@@ -70,7 +70,7 @@ fi
 // gavel that TestMain builds.
 func rustMaster(t *testing.T) []byte {
 	t.Helper()
-	return pinForTest(t, mustRead(t, canonPath("stacks/rust/build.sh")))
+	return pinForTest(t, mustRead(t, canonPath("build.sh")))
 }
 
 func rustFixture(t *testing.T, kind string) string {
@@ -125,8 +125,8 @@ func cargoTrace(t *testing.T) string {
 // The Rust build's own cases are unit tests in internal/build.
 func TestRustBuild(t *testing.T) {
 	t.Parallel()
-	master := string(mustRead(t, canonPath("stacks/rust/build.sh")))
-	info, err := os.Stat(canonPath("stacks/rust/build.sh"))
+	master := string(mustRead(t, canonPath("build.sh")))
+	info, err := os.Stat(canonPath("build.sh"))
 	if err != nil || info.Mode()&0o111 == 0 || strings.Contains(master, "{{") || strings.Contains(master, "\nsource ") {
 		t.Fatal("expected standalone executable")
 	}
@@ -299,24 +299,4 @@ func TestRustChildren(t *testing.T) {
 	}
 	appendFixtureLine(t, filepath.Join(dir, "Cargo.toml"), "[dependencies]\nother = { path = \"../other\" }")
 	rustRun(t, dir, true, "prep", "-n", "v1.0.0", "message")
-}
-
-// TestRustLauncher checks that the Rust master is the DOC launcher with only
-// its header and stack changed, so it holds no Bash prep or release.
-func TestRustLauncher(t *testing.T) {
-	t.Parallel()
-	rust := string(mustRead(t, canonPath("doc/build.sh")))
-	for _, pair := range [][2]string{
-		{"# build.sh — canonical documentation-repository launcher.\n# Requires Bash 5.0 or later. gavel build runs the Markdown checks, prep and the release.\n",
-			"# build.sh — Rust build launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"},
-		{"\n_build_stack=doc\n", "\n_build_stack=rust\n"},
-	} {
-		if strings.Count(rust, pair[0]) != 1 {
-			t.Fatalf("DOC master lacks %q", pair[0])
-		}
-		rust = strings.Replace(rust, pair[0], pair[1], 1)
-	}
-	if string(mustRead(t, canonPath("stacks/rust/build.sh"))) != rust {
-		t.Error("Rust master differs from the DOC launcher beyond its header and stack")
-	}
 }

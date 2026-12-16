@@ -2,6 +2,35 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.48.0
+
+Changed:
+- One `build.sh` master, `canon/build.sh`, serves every stack, so every project holds the same file. It holds
+  only the pin and runs `gavel build <pin>`. The four per-stack masters are gone. The release index keeps
+  its four script keys, so drift and update still read older releases.
+- `gavel build` finds the stack from the root manifest: `go.mod` for Go, `Cargo.toml` for Rust,
+  `Package.swift` for Swift, and none for DOC. It refuses more than one. Drift and update use the same
+  function, so all three agree, and drift and update now refuse two manifests too. A manifest is a regular
+  file, links followed; a dangling link or a folder is none.
+- `gavel init go`, `rust` or `swift` refuses until the manifest exists, and prints the command that creates
+  it: `go mod init <module-path>`, `cargo init --lib --vcs none` or `swift package init --type empty`.
+  `gavel init doc` refuses a manifest. `gavel update` refuses a code project from before this release that
+  has no manifest.
+- The Go, Rust and Swift code for a missing manifest is gone, since nothing reaches it now.
+- `_build_pin` is v0.48.0, so every project shows drift in `build.sh` until its next `gavel update`.
+
+Decisions:
+- The manifest alone names the stack; nothing reads it from `AGENTS.md` (the Director, 2026-12-16).
+- A DOC project with a `go.mod`, whose build was already refused, now preps and releases as Go too.
+- Swift keeps `swift package init --type empty`. Its first build fails until a target has tests, since
+  every init type that adds tests also writes `.gitignore`, which `gavel init` refuses.
+- The detection code lives under `internal/build`, so the pin check covers it.
+
+Risks:
+- After release, check that tag v0.48.0 is on the remote and that `gavel version` prints v0.48.0.
+- After release, at the next adopter round: in one Go project and one DOC project, `gavel update` writes
+  `canon/build.sh` unchanged, and `./build.sh` passes. The first build installs gavel v0.48.0 once.
+
 ## v0.47.0
 
 Changed:
@@ -747,7 +776,7 @@ Changed:
 ## v0.12.0
 
 Added:
-- The [Rust build script](canon/stacks/rust/build.sh) builds and releases utilities and
+- The Rust build script builds and releases utilities and
   library-only crates. It applies the Go release checks and prints recovery commands on failure.
 - `drift.sh` checks Rust and Go projects together against the latest local release.
 

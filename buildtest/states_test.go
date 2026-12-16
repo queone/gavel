@@ -98,15 +98,11 @@ func TestNoPackageBuild(t *testing.T) {
 		fails  bool
 		output string
 	}{
-		{"no go.mod", false, nil, false, noPackageNotice},
 		{"go.mod and no Go file", true, nil, false, noPackageNotice},
-		{"ignored Go file", false, func(t *testing.T, dir string) {
+		{"ignored Go file", true, func(t *testing.T, dir string) {
 			writeBuildFixture(t, filepath.Join(dir, ".git", "info", "exclude"), []byte("scratch/\n"), 0o644)
 			writeBuildFixture(t, filepath.Join(dir, "scratch", "main.go"), []byte("// ignored\n"), 0o644)
 		}, false, noPackageNotice},
-		{"Go file without go.mod", false, func(t *testing.T, dir string) {
-			writeBuildFixture(t, filepath.Join(dir, "main.go"), []byte("// source\n"), 0o644)
-		}, true, "build: go.mod is missing; run go mod init <module-path> and retry"},
 		{"go.mod and a Go file without the toolchain", true, func(t *testing.T, dir string) {
 			writeBuildFixture(t, filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644)
 		}, true, "go: command not found"},
@@ -134,7 +130,8 @@ func TestNoPackageBuild(t *testing.T) {
 func TestNoPackagePrepAndRelease(t *testing.T) {
 	t.Parallel()
 	const version, message = "v0.1.0", "AC1 adopt the canon"
-	for _, goMod := range []bool{false, true} {
+	// A Go project has a go.mod; with none, gavel build runs DOC.
+	for _, goMod := range []bool{true} {
 		t.Run(fmt.Sprintf("go.mod=%v", goMod), func(t *testing.T) {
 			t.Parallel()
 			dir := writeNoPackageFixture(t, goMod)
@@ -214,7 +211,7 @@ func TestMarkdownBuild(t *testing.T) {
 		})
 	}
 	t.Run("no-package state", func(t *testing.T) {
-		dir := writeNoPackageFixture(t, false)
+		dir := writeNoPackageFixture(t, true)
 		appendFixtureLine(t, filepath.Join(dir, "README.md"), "One more line.")
 		if out, err := runNoPackageBuild(t, dir, path, "-m"); buildExitCode(t, err) != 0 || !strings.Contains(out, markdownModeNotice) {
 			t.Fatalf("no-package Markdown build failed:\n%s", out)
@@ -319,7 +316,7 @@ func pathSnapshot(t *testing.T, root string, skip ...string) string {
 
 func TestOrdinaryBuildsLeaveGitMetadataUnchanged(t *testing.T) {
 	t.Parallel()
-	dir := writeNoPackageFixture(t, false)
+	dir := writeNoPackageFixture(t, true)
 	path := toolchainFreePath(t, goToolchain)
 	appendFixtureLine(t, filepath.Join(dir, "README.md"), "One more line.")
 	appendFixtureLine(t, filepath.Join(dir, "notes.md"), "Untracked note.")

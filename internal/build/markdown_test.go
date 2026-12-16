@@ -265,7 +265,6 @@ func TestPinToolchain(t *testing.T) {
 		{"pin replaces a preset value", "module example.com/widget\n\ngo 1.27.0\n", "local", "go1.27.0"},
 		{"a newer Go is read without a download", "module example.com/widget\n\ngo 1.99.0\ntoolchain go1.99.1\n", "auto", "go1.99.1"},
 		{"no go directive leaves the preset", "module example.com/widget\n", "local", "local"},
-		{"missing go.mod leaves the preset", "", "local", "local"},
 		{"non-version toolchain directive leaves the preset", "module example.com/widget\n\ngo 1.27.0\ntoolchain default\n", "go1.20.0", "go1.20.0"},
 		{"a line Go refuses fails", "module example.com/widget\n\ngo 1.27 extra\n", "local", ""},
 	} {

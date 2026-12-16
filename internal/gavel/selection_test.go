@@ -147,6 +147,8 @@ func TestInitScope(t *testing.T) {
 			t.Fatal(dir)
 		}
 	}
+	// Each folder has a go.mod, so a refusal here is not the missing manifest's.
+	put(t, root, "go.mod", "")
 	before := snapshot(t, root)
 	call(root, 2)
 	unchanged(t, root, before)
@@ -154,6 +156,8 @@ func TestInitScope(t *testing.T) {
 	sibling := repo(t, filepath.Join(root, "lib"))
 	put(t, parent, registry, "gavel-children-v1\n../lib\n")
 	put(t, parent, "src/readme", "local")
+	put(t, parent, "go.mod", "")
+	put(t, parent, "src/go.mod", "")
 	before = snapshot(t, root)
 	call(filepath.Join(parent, "src"), 2)
 	unchanged(t, root, before)
@@ -171,8 +175,16 @@ func TestBadTargets(t *testing.T) {
 	invoke(t, 2, "unknown")
 	invoke(t, 2, "init", "swift")
 	invoke(t, 2, "drift", filepath.Join(dir, contract))
+	// Drift and update refuse two manifests, as gavel build does.
 	put(t, dir, "Cargo.toml", "")
-	put(t, dir, "go.mod", "")
+	before := snapshot(t, dir)
+	for _, command := range []string{"drift", "update"} {
+		if out := invoke(t, 2, command, dir); !strings.Contains(out, dir+": found go.mod and Cargo.toml; keep the manifest of one stack\n") {
+			t.Fatal(command, out)
+		}
+	}
+	unchanged(t, dir, before)
+	must(t, os.Remove(filepath.Join(dir, "Cargo.toml")))
 	invoke(t, 0, "drift", dir)
 	for _, bad := range []string{"invalid\n", "gavel-children-v1\nentry"} {
 		put(t, dir, registry, bad)

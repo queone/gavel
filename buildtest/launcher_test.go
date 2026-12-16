@@ -241,6 +241,30 @@ func TestLauncher(t *testing.T) {
 		}
 		assertEmptyDir(t, l.tmp)
 	})
+	// The launcher passes its arguments, with their bounds, after build and
+	// the pin to the cached gavel, and after build worktree in gavel itself.
+	t.Run("arguments", func(t *testing.T) {
+		t.Parallel()
+		args := []string{"a b", "", "-v"}
+		recorder := filepath.Join(t.TempDir(), "recorder")
+		writeBuildFixture(t, recorder, []byte("#!/bin/bash\nprintf '[%s]' \"$@\" >>\"$FAKE_ARGS\"\necho >>\"$FAKE_ARGS\"\n"), 0o755)
+		for module, want := range map[string]string{
+			"example.com/widget":      "[build][" + pin + "][a b][][-v]\n",
+			"github.com/queone/gavel": "[build][worktree][a b][][-v]\n",
+		} {
+			l := newLauncher(t, module)
+			record := filepath.Join(t.TempDir(), "args")
+			env := []string{"REAL_GAVEL=" + recorder, "FAKE_ARGS=" + record}
+			for range 2 {
+				if out, code := l.run(t, env, args...); code != 0 {
+					t.Fatalf("%s: exit %d:\n%s", module, code, out)
+				}
+			}
+			if got := string(mustRead(t, record)); got != want+want {
+				t.Errorf("%s: gavel got %q, want %q twice", module, got, want)
+			}
+		}
+	})
 	// Under the Codex marker, an unwritable cache moves the launcher's cache
 	// and the Go build cache into one private temporary folder.
 	t.Run("sandbox", func(t *testing.T) {
@@ -302,7 +326,7 @@ func TestDropLaunchCopy(t *testing.T) {
 	writeBuildFixture(t, binary, mustRead(t, real), 0o755)
 	writeBuildFixture(t, sibling, []byte("keep\n"), 0o644)
 	for _, named := range []string{"", copyDir} {
-		cmd := exec.Command(binary, "build", "go", "worktree", "--help")
+		cmd := exec.Command(binary, "build", "worktree", "--help")
 		cmd.Dir = dir
 		cmd.Env = append(environWithout(t, "GAVEL_LAUNCH_COPY"), "GAVEL_LAUNCH_COPY="+named)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -324,10 +348,11 @@ func TestGavelBuildRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "run ./build.sh, which passes the stack and the gavel version it pins"},
-		{[]string{"go"}, "run ./build.sh, which passes the stack"},
-		{[]string{"go", "v0.0.1"}, "build.sh pins gavel v0.0.1, but this is gavel " + gavelVersion + "; run ./build.sh"},
-		{[]string{"go", "worktree"}, "worktree builds only gavel itself; run ./build.sh"},
+		{nil, "run ./build.sh, which passes the gavel version it pins"},
+		{[]string{"go"}, "run ./build.sh, which passes the gavel version it pins"},
+		{[]string{"go", "v0.0.1"}, "run ./build.sh, which passes the gavel version it pins"},
+		{[]string{"v0.0.1"}, "build.sh pins gavel v0.0.1, but this is gavel " + gavelVersion + "; run ./build.sh"},
+		{[]string{"worktree"}, "worktree builds only gavel itself; run ./build.sh"},
 	} {
 		cmd := command(t, "gavel", append([]string{"build"}, tc.args...)...)
 		cmd.Dir = dir
@@ -338,8 +363,8 @@ func TestGavelBuildRefusals(t *testing.T) {
 	}
 }
 
-// TestBuildDetectsStack refuses manifests that name two stacks, or a stack
-// other than the launcher's, naming the files.
+// TestBuildDetectsStack refuses manifests that name two stacks, naming the
+// files, before any check runs.
 func TestBuildDetectsStack(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -347,8 +372,7 @@ func TestBuildDetectsStack(t *testing.T) {
 		want  string
 	}{
 		{[]string{"go.mod", "Cargo.toml"}, "build: found go.mod and Cargo.toml; keep the manifest of one stack"},
-		{[]string{"Cargo.toml"}, "build: found Cargo.toml, which names the rust stack, but build.sh is the go launcher"},
-		{[]string{"Package.swift"}, "build: found Package.swift, which names the swift stack"},
+		{[]string{"Cargo.toml", "Package.swift"}, "build: found Cargo.toml and Package.swift; keep the manifest of one stack"},
 	} {
 		dir := t.TempDir()
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)

@@ -50,7 +50,7 @@ func TestSharedNames(t *testing.T) {
 	for _, path := range []string{"gavel/ac-template.md", "gavel/build-release.md", "gavel/development-guidelines.md", "build.sh"} {
 		master := path
 		if path == "build.sh" {
-			master = "stacks/go/build.sh"
+			master = "build.sh"
 		}
 		if !bytes.Equal(mustRead(t, "../"+path), mustRead(t, canonPath(master))) {
 			t.Error("different root copy", path)

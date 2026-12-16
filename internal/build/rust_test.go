@@ -137,9 +137,7 @@ func newRustFix(t *testing.T, kind string) *rustFix {
 		manifest += "\n[lib]\npath = \"custom.rs\"\n"
 		files["custom.rs"] = "pub fn sample() {}\n"
 	}
-	if kind != "none" {
-		files["Cargo.toml"] = manifest
-	}
+	files["Cargo.toml"] = manifest
 	writeFiles(t, f.dir, files)
 	git(t, f.dir, "init", "-q")
 	git(t, f.dir, "add", "-A")
@@ -154,7 +152,7 @@ func (f *rustFix) build(t *testing.T, extra []string, args ...string) (string, s
 	b := newBuilder(f.dir, &stdout, &stderr)
 	b.env = append(slices.Clone(f.env), extra...)
 	b.color = false
-	code := b.main("v1.0.0", append([]string{"rust", "v1.0.0"}, args...))
+	code := b.main("v1.0.0", append([]string{"v1.0.0"}, args...))
 	return stdout.String(), stderr.String(), code
 }
 
@@ -274,7 +272,6 @@ func TestRustBuildRefusals(t *testing.T) {
 		{"quoted name", "mixed", "an explicit [[bin]] name must be an unescaped double-quoted literal"},
 		{"duplicate name", "mixed", `duplicate binary name "sample"`},
 		{"orphan", "mixed", "orphaned PROGRAM_VERSION declaration in src/other.rs"},
-		{"no manifest", "none", "Cargo.toml is missing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -302,8 +299,6 @@ func TestRustBuildRefusals(t *testing.T) {
 					"src/other.rs": "fn main() {}\n"})
 			case "orphan":
 				writeFiles(t, f.dir, map[string]string{"src/other.rs": "const PROGRAM_VERSION: &str = \"1.0.0\";\n"})
-			case "no manifest":
-				writeFiles(t, f.dir, map[string]string{"src/lib.rs": "pub fn sample() {}\n"})
 			default:
 				if strings.HasPrefix(tc.name, "src/") {
 					writeFiles(t, f.dir, map[string]string{tc.name: "fn main() {}\n"})
@@ -320,13 +315,6 @@ func TestRustBuildRefusals(t *testing.T) {
 		f := newRustFix(t, "mixed")
 		writeFiles(t, f.dir, map[string]string{"src/other.rs": "/* const PROGRAM_VERSION\n: &str = \"1.0.0\"; */\n"})
 		f.pass(t, nil)
-	})
-	t.Run("no package", func(t *testing.T) {
-		t.Parallel()
-		f := newRustFix(t, "none")
-		if out := f.pass(t, nil); !strings.Contains(out, "Skip Rust steps: no Cargo.toml and no .rs files yet") || f.traced(t) != "" {
-			t.Fatalf("trace %q:\n%s", f.traced(t), out)
-		}
 	})
 	// autobins = false turns off Cargo's implicit binaries, so the refusal of
 	// src/main.rs above no longer applies.
@@ -570,32 +558,6 @@ func TestNextPatchTag(t *testing.T) {
 	}
 	if got := b.nextPatchTag(); got != "v0.10.1" {
 		t.Fatalf("got %q", got)
-	}
-}
-
-// The Rust and Swift launchers are the Go launcher with their own stack line.
-func TestLaunchersMatchGo(t *testing.T) {
-	t.Parallel()
-	block := func(path string) string {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, rest, ok1 := strings.Cut(string(data), "# --- build launcher ---\n")
-		body, _, ok2 := strings.Cut(rest, "# --- end build launcher ---\n")
-		if !ok1 || !ok2 {
-			t.Fatalf("%s has no launcher block", path)
-		}
-		return body
-	}
-	goBlock := block("../../canon/stacks/go/build.sh")
-	for stack, path := range map[string]string{
-		"rust": "../../canon/stacks/rust/build.sh", "swift": "../../canon/stacks/swift/build.sh", "doc": "../../canon/doc/build.sh",
-	} {
-		other, line := block(path), "\n_build_stack="+stack+"\n"
-		if !strings.Contains(other, line) || strings.Replace(other, line, "\n_build_stack=go\n", 1) != goBlock {
-			t.Fatalf("the %s launcher block differs from the Go one beyond its _build_stack line", stack)
-		}
 	}
 }
 

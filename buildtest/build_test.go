@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -461,33 +460,5 @@ func TestGoBuildInstallFolder(t *testing.T) {
 				t.Errorf("the compile hook did not run: %v", err)
 			}
 		})
-	}
-}
-
-// TestGoLauncher checks that the Go master is the DOC launcher with only its
-// header and stack changed, and that the four masters pin the same gavel.
-func TestGoLauncher(t *testing.T) {
-	t.Parallel()
-	doc := string(mustRead(t, canonPath("doc/build.sh")))
-	goMaster := doc
-	for _, pair := range [][2]string{
-		{"# build.sh — canonical documentation-repository launcher.\n# Requires Bash 5.0 or later. gavel build runs the Markdown checks, prep and the release.\n",
-			"# build.sh — Go build launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"},
-		{"\n_build_stack=doc\n", "\n_build_stack=go\n"},
-	} {
-		if strings.Count(goMaster, pair[0]) != 1 {
-			t.Fatalf("DOC master lacks %q", pair[0])
-		}
-		goMaster = strings.Replace(goMaster, pair[0], pair[1], 1)
-	}
-	if string(mustRead(t, canonPath("stacks/go/build.sh"))) != goMaster {
-		t.Error("Go master differs from the DOC launcher beyond its header and stack")
-	}
-	pin := regexp.MustCompile(`(?m)^_build_pin=v\d+\.\d+\.\d+$`)
-	want := pin.FindString(doc)
-	for _, path := range []string{"doc/build.sh", "stacks/go/build.sh", "stacks/rust/build.sh", "stacks/swift/build.sh"} {
-		if got := pin.FindAllString(string(mustRead(t, canonPath(path))), -1); want == "" || len(got) != 1 || got[0] != want {
-			t.Errorf("%s pins %q, want one %q", path, got, want)
-		}
 	}
 }

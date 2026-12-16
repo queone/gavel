@@ -147,7 +147,7 @@ func TestRustPrepRun(t *testing.T) {
 		hook := f.hook(t, "grep -q '^checking$' \""+outPath+"\" && : >\""+seen+"\"\n")
 		var stderr bytes.Buffer
 		b := fixtureBuilder(f.dir, append(slices.Clone(f.env), "CARGO_AFTER="+hook), outFile, &stderr)
-		code := b.main("v1.0.0", []string{"rust", "v1.0.0", "prep", "-v", "v1.0.0", "ship"})
+		code := b.main("v1.0.0", []string{"v1.0.0", "prep", "-v", "v1.0.0", "ship"})
 		data, err := os.ReadFile(outPath)
 		if err != nil {
 			t.Fatal(err)
@@ -157,50 +157,6 @@ func TestRustPrepRun(t *testing.T) {
 		if code != 0 || stderr.String() != "cargo note\n" || !exists(seen) ||
 			!strings.Contains(out, "prep: refresh Cargo.lock\n    cargo check --all-targets --all-features --target-dir "+target+"\nchecking\nprep: refresh Cargo.lock: passed\n") {
 			t.Fatalf("exit %d, streamed %v:\n%s%s", code, exists(seen), out, &stderr)
-		}
-	})
-	// As _prep_apply asked _no_package again, a Cargo.toml that appears
-	// after the first check gets the new version.
-	t.Run("package appears", func(t *testing.T) {
-		t.Parallel()
-		f := newRustPrepFix(t, "none")
-		mark := filepath.Join(t.TempDir(), "made")
-		hook := f.hook(t, "case \"$*\" in 'ls-files -co --exclude-standard -- *.rs')\n"+
-			"  [ -e \""+mark+"\" ] || { : >\""+mark+"\"; printf '"+strings.ReplaceAll(rustPrepManifest, "\n", "\\n")+"' >\""+f.dir+"/Cargo.toml\"; } ;;\nesac\n")
-		out, errOut, code := f.prep(t, []string{"FAKE_AFTER=" + hook}, "v1.0.0", "ship")
-		if code != 0 || errOut != "" || !exists(mark) || !strings.Contains(out, "prep: updated Cargo.toml [package].version to 1.0.0\n") ||
-			f.read(t, "Cargo.toml") != strings.Replace(rustPrepManifest, "0.1.0", "1.0.0", 1) {
-			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-		}
-	})
-	// A Cargo.toml that appears after the snapshot keeps its bytes: prep
-	// writes no version to it and refuses the unplanned path.
-	t.Run("package appears late", func(t *testing.T) {
-		t.Parallel()
-		f := newRustPrepFix(t, "none")
-		mark := filepath.Join(t.TempDir(), "made")
-		hook := f.hook(t, "case \"$*\" in write-tree)\n"+
-			"  [ -e \""+mark+"\" ] || { : >\""+mark+"\"; printf '"+strings.ReplaceAll(rustPrepManifest, "\n", "\\n")+"' >\""+f.dir+"/Cargo.toml\"; } ;;\nesac\n")
-		out, errOut, code := f.prep(t, []string{"FAKE_AFTER=" + hook}, "v1.0.0", "ship")
-		if code != 1 || !exists(mark) || strings.Contains(out, "prep: updated Cargo.toml") ||
-			!strings.Contains(errOut, "prep: failed after it began writing;") || f.read(t, "Cargo.toml") != rustPrepManifest || f.calls(t) != "" {
-			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-		}
-	})
-	t.Run("no package", func(t *testing.T) {
-		t.Parallel()
-		f := newRustPrepFix(t, "none")
-		writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
-		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship (AC1)")
-		_, out, _ = strings.Cut(out, markdownPassed)
-		tree := f.tree(t)
-		if code != 0 || errOut != "" || out != "prep: Cargo.toml: absent; no version to update\n"+report(f, "v1.0.0", "ship (AC1)")+tree+"\n" ||
-			f.calls(t) != "" || exists(filepath.Join(f.dir, "Cargo.toml")) {
-			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-		}
-		out, errOut, code = f.release(t, "", nil, nil, "v1.0.0", "ship (AC1)", "--tree="+tree, "--yes")
-		if code != 0 || !strings.Contains(f.remoteRefs(t), "refs/tags/v1.0.0") {
-			t.Fatalf("release: exit %d:\n%s%s", code, out, errOut)
 		}
 	})
 	t.Run("version moved", func(t *testing.T) {
@@ -220,20 +176,15 @@ func TestRustPrepRun(t *testing.T) {
 	})
 	t.Run("dry run", func(t *testing.T) {
 		t.Parallel()
-		for _, kind := range []string{"lib", "none"} {
-			f := newRustPrepFix(t, kind)
-			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
-			before := f.state(t)
-			out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship (AC1)")
-			_, out, _ = strings.Cut(out, markdownPassed)
-			bumps := "  Cargo.toml [package].version: 0.1.0 -> 1.0.0\n  Cargo.lock: create or refresh with cargo check\n"
-			if kind == "none" {
-				bumps = "  Cargo.toml: absent; no version to update\n"
-			}
-			want := "version bumps:\n" + bumps + "changelog rows:\n  CHANGELOG.md: 1.0.0\ndelete completed AC: " + filepath.Join(f.dir, "gavel", "ac1-one.md") + "\n"
-			if code != 0 || out != want || errOut != "" || f.state(t) != before || f.calls(t) != "" {
-				t.Fatalf("%s: exit %d:\n%s%s", kind, code, out, errOut)
-			}
+		f := newRustPrepFix(t, "lib")
+		writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship (AC1)")
+		_, out, _ = strings.Cut(out, markdownPassed)
+		bumps := "  Cargo.toml [package].version: 0.1.0 -> 1.0.0\n  Cargo.lock: create or refresh with cargo check\n"
+		want := "version bumps:\n" + bumps + "changelog rows:\n  CHANGELOG.md: 1.0.0\ndelete completed AC: " + filepath.Join(f.dir, "gavel", "ac1-one.md") + "\n"
+		if code != 0 || out != want || errOut != "" || f.state(t) != before || f.calls(t) != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 		}
 	})
 }
@@ -244,8 +195,6 @@ func TestRustPrepRun(t *testing.T) {
 func TestRustPrepArguments(t *testing.T) {
 	t.Parallel()
 	f := newRustPrepFix(t, "lib")
-	// Two manifests would fail the build's manifest check.
-	writeFiles(t, f.dir, map[string]string{"go.mod": "module example.com/demo\n"})
 	const prepRule = "prep: version must match strict vMAJOR.MINOR.PATCH\n"
 	const tree = "release: --tree is missing; run the release command that prep printed\n"
 	unsupported := func(option string) string { return "unsupported prep option \"" + option + "\"\n" }
@@ -284,7 +233,6 @@ func TestRustPrepRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name, manifest, want string // manifest "" removes Cargo.toml and keeps the sources
 	}{
-		{"missing", "", "prep: Cargo.toml is missing\n"},
 		{"workspace", "[workspace]\nmembers = []\n\n" + rustPrepManifest, "prep: Cargo workspaces are not supported; use a single root package\n"},
 		{"two packages", rustPrepManifest + "[package]\nname = \"other\"\n", "prep: Cargo.toml must contain exactly one root [package] table\n"},
 		{"no package", "[lib]\nname = \"demo\"\n", "prep: Cargo.toml must contain exactly one root [package] table\n"},
@@ -493,29 +441,6 @@ func TestRustPrepChildren(t *testing.T) {
 			}
 		})
 	}
-	// Rust runs only its own scan: an unreadable Swift state file and a
-	// Swift path into the child go unread.
-	t.Run("no Swift scan", func(t *testing.T) {
-		t.Parallel()
-		if os.Geteuid() == 0 {
-			t.Skip("root reads a file whatever its mode")
-		}
-		f := newRustPrepFix(t, "lib")
-		if err := os.MkdirAll(filepath.Join(filepath.Dir(f.dir), "kid"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		writeFiles(t, f.dir, map[string]string{registry: "gavel-children-v1\n../kid\n", ".gitignore": ".build/\n",
-			"Package.swift": "let p = [.package(path: \"../kid\")]\n"})
-		f.commitAll(t)
-		state := filepath.Join(f.dir, ".build", "workspace-state.json")
-		writeFiles(t, f.dir, map[string]string{".build/workspace-state.json": "{}\n"})
-		if err := os.Chmod(state, 0); err != nil {
-			t.Fatal(err)
-		}
-		if out, errOut, code := f.prep(t, nil, "v1.0.0", "ship"); code != 0 || errOut != "" {
-			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-		}
-	})
 }
 
 // TestRustRelease releases a prepared tree with a lightweight tag. With an
@@ -580,7 +505,6 @@ func TestRustRelease(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, message, want string }{
 		{"version", "ship", "release: prepared Cargo.toml [package].version is 1.0.1; require 1.0.0 in DIR; run ./build.sh prep v1.0.0 \"ship\" in the intended repository\n"},
-		{"manifest", "ship", "release: Cargo.toml: Cargo.toml is missing in DIR; run ./build.sh prep v1.0.0 \"ship\" in the intended repository\n"},
 		{"row", "ship\tit", "release: CHANGELOG.md must contain the exact row | 1.0.0 | ship\tit | immediately after Unreleased in DIR; run ./build.sh prep v1.0.0 \"ship\tit\" in the intended repository\n"},
 		{"work tree", "ship", "release: run from the root of a git work tree\n"},
 	} {
@@ -591,10 +515,6 @@ func TestRustRelease(t *testing.T) {
 				"Cargo.toml": strings.Replace(rustPrepManifest, "0.1.0", "1.0.1", 1)})
 			var extra []string
 			switch tc.name {
-			case "manifest":
-				if err := os.Remove(filepath.Join(f.dir, "Cargo.toml")); err != nil {
-					t.Fatal(err)
-				}
 			case "work tree":
 				extra = []string{"GIT_DIR=" + t.TempDir()}
 			}
@@ -633,7 +553,7 @@ func TestRustPrepWrite(t *testing.T) {
 			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
 			var stdout, stderr bytes.Buffer
 			b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{tc.fail, &stdout}, &stderr)
-			code := b.main("v1.0.0", append([]string{"rust", "v1.0.0", "prep"}, tc.args...))
+			code := b.main("v1.0.0", append([]string{"v1.0.0", "prep"}, tc.args...))
 			if code != tc.code || stderr.String() != "report closed\n" || tc.later != "" && strings.Contains(stdout.String(), tc.later) ||
 				tc.code == 0 && !strings.Contains(stdout.String(), "Run below") {
 				t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
@@ -649,7 +569,7 @@ func TestRustPrepWrite(t *testing.T) {
 		before := f.files(t)
 		var stdout, stderr bytes.Buffer
 		b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{"refresh Cargo.lock: passed", &stdout}, &stderr)
-		code := b.main("v1.0.0", []string{"rust", "v1.0.0", "prep", "v1.0.0", "ship (AC1)"})
+		code := b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "ship (AC1)"})
 		errOut := stderr.String()
 		if code != 1 || !strings.HasPrefix(errOut, "report closed\nprep: failed after it began writing;") ||
 			strings.Contains(stdout.String(), "prep: deleted") || strings.Contains(stdout.String(), "Package complete") {

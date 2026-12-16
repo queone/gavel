@@ -40,9 +40,6 @@ func (b *builder) goBuild(verbose bool) error {
 		fmt.Fprintf(b.stdout, "\n%s\n\n", b.yel7("==> Skip Go steps: no .go files yet"))
 		return b.markdownChecks()
 	}
-	if _, err := os.Lstat(filepath.Join(b.dir, "go.mod")); err != nil {
-		return errors.New("build: go.mod is missing; run go mod init <module-path> and retry")
-	}
 	targets, versions, err := b.programVersions()
 	if err != nil {
 		return err
@@ -429,12 +426,9 @@ func tmpRoot(dir string) string {
 // otherwise it leaves it as it is. Go's own parser reads the two lines, through
 // go mod edit -json with the local toolchain, so a trailing comment stays out
 // of the pin and reading never downloads a toolchain. A go.mod that Go cannot
-// parse fails with Go's error. Without go.mod, or without a go command to read
-// it, there is nothing to pin.
+// parse fails with Go's error. Without a go command to read it, there is
+// nothing to pin. gavel build routes here only with a go.mod.
 func (b *builder) pinToolchain() error {
-	if _, err := os.Stat(filepath.Join(b.dir, "go.mod")); err != nil {
-		return nil
-	}
 	cmd := b.command("go", "mod", "edit", "-json", "go.mod")
 	cmd.Env = append(slices.Clone(cmd.Env), "GOTOOLCHAIN=local")
 	var out bytes.Buffer
@@ -471,7 +465,7 @@ func (b *builder) pinToolchain() error {
 }
 
 // noPackage reports whether the repository has no Go code yet: no tracked or
-// unignored .go file, with or without go.mod.
+// unignored .go file.
 func (b *builder) noPackage() bool {
 	if !b.inWorkTree() {
 		return false

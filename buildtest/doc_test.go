@@ -13,7 +13,7 @@ const docVersionRule = "strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa"
 
 func docMaster(t *testing.T) []byte {
 	t.Helper()
-	return pinForTest(t, mustRead(t, canonPath("doc/build.sh")))
+	return pinForTest(t, mustRead(t, canonPath("build.sh")))
 }
 
 // docFixture commits a documentation repository made from the DOC masters.
@@ -375,7 +375,7 @@ func TestDocDocs(t *testing.T) {
 	if !found || !strings.Contains(readme, "`gavel init doc`") || strings.Contains(readme, "DOC still needs") {
 		t.Fatal("README does not cover DOC adoption")
 	}
-	for _, want := range []string{"`canon/doc/AGENTS.md`", "`canon/doc/gavel/editing-guidelines.md`", "`canon/gavel/ac-template.md`", "`canon/doc/build.sh`", "`gavel/editing-cycle.md`", "`gavel/release.md`"} {
+	for _, want := range []string{"`canon/doc/AGENTS.md`", "`canon/doc/gavel/editing-guidelines.md`", "`canon/gavel/ac-template.md`", "`canon/build.sh`", "`gavel/editing-cycle.md`", "`gavel/release.md`"} {
 		if !strings.Contains(move, want) {
 			t.Fatalf("Moving from Govna lacks %s", want)
 		}

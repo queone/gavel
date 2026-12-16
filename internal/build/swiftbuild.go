@@ -31,14 +31,6 @@ func (b *builder) swiftBuild(verbose bool) error {
 	if err := b.buildChildren(); err != nil {
 		return err
 	}
-	if b.swiftNoPackage() {
-		fmt.Fprintf(b.stdout, "\n%s\n", b.yel7("==> Skip Swift steps: no Package.swift and no .swift files yet"))
-		if err := b.markdownChecks(); err != nil {
-			return err
-		}
-		b.swiftNext()
-		return nil
-	}
 	// Codex marks its macOS sandbox with CODEX_SANDBOX=seatbelt, which blocks
 	// writes to the install folder.
 	sandboxed := b.getenv("CODEX_SANDBOX") == "seatbelt"
@@ -74,19 +66,6 @@ func (b *builder) swiftNext() {
 	if next := b.nextPatchTag(); next != "" {
 		fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
 	}
-}
-
-// swiftNoPackage reports whether the repository adopted gavel before its
-// Swift package exists: no Package.swift and no tracked or unignored .swift
-// file.
-func (b *builder) swiftNoPackage() bool {
-	if _, err := os.Lstat(filepath.Join(b.dir, "Package.swift")); err == nil || !b.inWorkTree() {
-		return false
-	}
-	cmd := b.command("git", "ls-files", "-co", "--exclude-standard", "--", "*.swift")
-	var out strings.Builder
-	cmd.Stdout = &out
-	return b.run(cmd) == nil && out.Len() == 0
 }
 
 var (
@@ -231,12 +210,10 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed bool
 	return b.swiftInstall(products, binPath, root, scratch, release, sandboxed)
 }
 
-// swiftPackageCheck refuses a folder that is no Swift package in a Git work
-// tree, or whose manifest SwiftPM cannot read.
+// swiftPackageCheck refuses a folder outside a Git work tree, or whose
+// manifest SwiftPM cannot read. gavel build routes here only with a
+// Package.swift.
 func (b *builder) swiftPackageCheck(args []string) error {
-	if _, err := os.Stat(filepath.Join(b.dir, "Package.swift")); err != nil {
-		return errors.New("build: Package.swift is missing; run from the Swift package root")
-	}
 	if !b.inWorkTree() {
 		return errors.New("build: source discovery requires a Git work tree; initialize Git and retry")
 	}

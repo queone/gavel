@@ -43,7 +43,7 @@ func (f *relFix) prep(t *testing.T, extra []string, args ...string) (string, str
 	}
 	defer stdin.Close()
 	b.stdin = stdin
-	code := b.main("v1.0.0", append([]string{f.stack, "v1.0.0", "prep"}, args...))
+	code := b.main("v1.0.0", append([]string{"v1.0.0", "prep"}, args...))
 	return stdout.String(), stderr.String(), code
 }
 
@@ -82,7 +82,7 @@ func (f *relFix) changelog(t *testing.T) string {
 
 // TestDocPrepClasses prepares a release of each class, before the first
 // commit too, and checks that the dry run changes nothing and that prep runs
-// no go and ignores go.mod.
+// no go.
 func TestDocPrepClasses(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, tag, version, class string }{
@@ -106,7 +106,7 @@ func TestDocPrepClasses(t *testing.T) {
 				t.Fatal(err)
 			}
 			const older = "| 0.0.1 | Start |\n"
-			writeFiles(t, f.dir, map[string]string{"go.mod": "module example.com/doc\n", "gavel/ac3-guide.md": "plan\n", "gavel/ac12-notes.md": "notes\n",
+			writeFiles(t, f.dir, map[string]string{"gavel/ac3-guide.md": "plan\n", "gavel/ac12-notes.md": "notes\n",
 				"gavel/ac4-other.md": "other\n", "CHANGELOG.md": relChangelog + older})
 			if tc.tag != "" {
 				git(t, f.dir, "tag", tc.tag)
@@ -300,7 +300,7 @@ func TestDocPrepRefusals(t *testing.T) {
 			b := newBuilder(f.dir, &stdout, &stderr)
 			b.env = slices.Clone(f.env)
 			b.color = true
-			if code := b.main("v1.0.0", append([]string{"doc", "v1.0.0", "prep"}, tc.args...)); code != 1 || stderr.String() != tc.want {
+			if code := b.main("v1.0.0", append([]string{"v1.0.0", "prep"}, tc.args...)); code != 1 || stderr.String() != tc.want {
 				t.Fatalf("%q: exit %d: %q", tc.args, code, &stderr)
 			}
 		}
@@ -616,7 +616,7 @@ esac
 		b := newBuilder(f.dir, failOn{"Package complete", &stdout}, &stderr)
 		b.env = slices.Clone(f.env)
 		b.color = false
-		code := b.main("v1.0.0", []string{"doc", "v1.0.0", "prep", "v1.0.0", "update"})
+		code := b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "update"})
 		if code != 0 || stderr.String() != "report closed\n" || !strings.HasSuffix(stdout.String(), "Run below to release:\n./build.sh v1.0.0 'update' --tree="+f.tree(t)+"\n") {
 			t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
 		}
@@ -631,7 +631,7 @@ esac
 		b := newBuilder(f.dir, failOn{"Run below", &bytes.Buffer{}}, &stderr)
 		b.env = slices.Clone(f.env)
 		b.color = false
-		code := b.main("v1.0.0", []string{"doc", "v1.0.0", "prep", "v1.0.0", "update"})
+		code := b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "update"})
 		if code != 1 || !strings.Contains(stderr.String(), "report closed\n"+restore) {
 			t.Fatalf("exit %d:\n%s", code, &stderr)
 		}
@@ -745,7 +745,7 @@ func TestDocPrepQuote(t *testing.T) {
 }
 
 // TestDocPrepChild runs prep as a child process of the signal test, for
-// the stack that GAVEL_PREP_CHILD_STACK names.
+// the stack that the fixture's manifest names.
 func TestDocPrepChild(t *testing.T) {
 	dir := os.Getenv("GAVEL_PREP_CHILD_DIR")
 	if dir == "" {
@@ -753,8 +753,7 @@ func TestDocPrepChild(t *testing.T) {
 	}
 	b := newBuilder(dir, os.Stdout, os.Stderr)
 	b.color = false
-	stack := os.Getenv("GAVEL_PREP_CHILD_STACK")
-	os.Exit(b.main("v1.0.0", []string{stack, "v1.0.0", "prep", "v1.0.0", "update AC1"}))
+	os.Exit(b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "update AC1"}))
 }
 
 // TestDocPrepSignal ends DOC, Swift and Rust prep with each signal while a
@@ -809,7 +808,7 @@ case "$1:${GIT_INDEX_FILE##*/}" in `+command+`:`+index+`) : >"`+blocked+`"; whil
 			after := f.hook(t, `echo "end $1" >>"`+trace+`"
 `)
 			cmd := exec.Command(os.Args[0], "-test.run=^TestDocPrepChild$")
-			cmd.Env = append(slices.Clone(f.env), "GAVEL_PREP_CHILD_DIR="+f.dir, "GAVEL_PREP_CHILD_STACK="+f.stack,
+			cmd.Env = append(slices.Clone(f.env), "GAVEL_PREP_CHILD_DIR="+f.dir,
 				"FAKE_BEFORE="+hook, "FAKE_AFTER="+after, "SWIFT_BEFORE="+hook, "SWIFT_AFTER="+after, "CARGO_BEFORE="+hook, "CARGO_AFTER="+after)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 29
+Highest IE number used: 30
 
 ### Deferred
 
@@ -57,6 +57,10 @@ Highest IE number used: 29
     release all run in `gavel`.
   - Each AC that moves work into `gavel` also moves that work's tests into Go unit tests in `internal/build`.
     `buildtest/` keeps only the launcher tests and one end-to-end build per stack. This replaces IE23.
+  - After the `buildtest/` trim and the drift notice move, make prep and release one path in code too:
+    rename `internal/build/docprep.go` to `prep.go`, fold Go prep's own run into the shared apply step, and
+    drop each difference by stack that only matches an old Bash quirk, such as `errexit`. Run the `--version`
+    probe natively, with a timeout and the existing process-group helpers, so `gavel` starts no shell.
 
 - IE29: Make adopting `gavel` a one-line request. Today the Director relays a long instruction for each move:
   follow the README's hand steps, use the installed tag, keep local rules, and leave the private list alone.
@@ -68,3 +72,9 @@ Highest IE number used: 29
     in each `build.sh` already reports drift where the work happens.
   - The request then reads: "Adopt gavel: run the command and finish what it prints." Weigh the work against
     the number of repositories still on Govna.
+
+- IE30: Let `./build.sh` run a project's own checks. `gavel build` runs only its fixed steps, so a project
+  with checks of its own carries rules that tell the agent when to run them: one DOC project runs a
+  publishing-filter script, and one code project wraps the build in a browser-check script. Decide on a small
+  hook, such as running a project check script when one exists, so a tool carries those rules. Settle where
+  the script lives, its arguments for a full and a Markdown-only build, and how its failure is reported.

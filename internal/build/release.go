@@ -526,7 +526,7 @@ func (r *release) validatePrepared() error {
 	if !changelogReleaseRow(data, version, r.message) {
 		return refuse(fmt.Sprintf("CHANGELOG.md must contain the exact row | %s | %s | immediately after Unreleased", version, r.message))
 	}
-	if !r.rust || b.rustNoPackage() {
+	if !r.rust {
 		return nil
 	}
 	cargo, ok := b.cargoVersion(filepath.Join(b.dir, "Cargo.toml"))

@@ -4,9 +4,11 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/version"
 	"io/fs"
+	"path"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -94,8 +96,13 @@ func source(stack, name string) string {
 	return name
 }
 
+// render reads a release's file name. A release with one build.sh at its
+// root, from v0.48.0, serves it for every stack's script key.
 func render(files fs.FS, name, version string) (string, error) {
 	b, err := fs.ReadFile(files, name)
+	if errors.Is(err, fs.ErrNotExist) && path.Base(name) == script {
+		b, err = fs.ReadFile(files, script)
+	}
 	s := string(b)
 	if name == contract || name == doc+"/"+contract {
 		s = strings.Replace(s, "vX.Y.Z", version, 1)

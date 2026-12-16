@@ -31,6 +31,8 @@ Go is required to install the binary for every stack. Run
 Install `parle` v0.25.0 or later for reviews. Run `gavel` for help or `gavel version` for the canon version.
 
 Run `gavel init go`, `gavel init rust`, `gavel init swift` or `gavel init doc` at a new Git repository's root.
+For Go, Rust or Swift, create the manifest first: `go mod init <module-path>`, `cargo init --lib --vcs none`
+or `swift package init --type empty`. The manifest names the stack, and `gavel init` refuses without it.
 It installs the agreement, guides, executable Bash build script and starters, including `.gitignore`.
 It leaves child repositories alone. It refuses if any destination exists.
 Add local rules under `## Project Rules` and
@@ -173,8 +175,7 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
    If a code project has children, install the complete `canon/gavel/children.md` guide. Change only
    the header of `gavel/children.txt` to `gavel-children-v1`. Put `canon/child/AGENTS.md` and
    the executable parent script in each child after preserving any local rules in the parent.
-3. Copy the stack's script to the project root as `build.sh`. Use `canon/doc/build.sh` for DOC.
-   For code, use the script for the language, such as `canon/stacks/swift/build.sh`.
+3. Copy `canon/build.sh` to the project root as `build.sh`; every stack uses the same script.
    Run `chmod +x build.sh` there. Delete the project's tests of Govna's old `build.sh`.
 4. Remove the following files if present, plus any other Govna-only files left in `gavel/`
    by older versions. Check the old release or project history to identify them. Stop and ask
@@ -223,8 +224,9 @@ If `XDG_CONFIG_HOME` is empty or unset, use `$HOME/.config/gavel/adopters.txt`.
 The selected base directory must be absolute. Create the list yourself outside the repository.
 
 The binary selects Go from a root `go.mod`, Rust from a root `Cargo.toml` or Swift from a root
-`Package.swift`. With more than one of these files or none, the project's `build.sh` must match exactly
-one released script. This is how the binary identifies DOC. Otherwise the check is incomplete.
+`Package.swift`, and refuses more than one. With none, the project's `build.sh` must match a released
+script: the shared script names DOC, and an older script names its own stack. Otherwise the check is
+incomplete.
 Keep DOC projects free of those root manifests and `gavel/children.txt`, and expect the Markdown
 check to scan any root `arch.md` or `history.md`.
 
@@ -265,9 +267,7 @@ root as `gavel drift` does against the version in the last commit's line, and se
 when that finds a change. Otherwise the root keeps its older version; an older version alone is not
 drift. Rerun the command after a later change to the root's shared text. The master keeps `vX.Y.Z`.
 In the same way, a release that changes the code under `internal/build` sets `_build_pin` in
-`canon/stacks/go/build.sh`, `canon/stacks/rust/build.sh`, `canon/stacks/swift/build.sh` and
-`canon/doc/build.sh` to the shipping tag. The four share one pin, so a change to any build moves all four,
-and projects drift only when that code changes.
+`canon/build.sh` to the shipping tag, so projects drift only when that code changes.
 The full build fails until you do. When such a release rolls forward, move the pin to the new version too.
 Run the full build from a checkout with all tags. Prep sets the binary version.
 A development build refuses writes if its embedded files differ from its version's fingerprints.

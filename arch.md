@@ -8,7 +8,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 
 | Path | Purpose |
 |---|---|
-| Repository root | `gavel` uses its own `AGENTS.md` agreement and Go `build.sh`. See the [plan](plan.md) and [history](history.md). The [v0.6.0 decision](history.md#v060) explains automatic plan review. |
+| Repository root | `gavel` uses its own `AGENTS.md` agreement and the shared `build.sh`. See the [plan](plan.md) and [history](history.md). The [v0.6.0 decision](history.md#v060) explains automatic plan review. |
 | `gavel/` | The guides this project uses and its active written change plans (ACs). |
 | `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go, Rust, Swift and DOC canon. |
 | `buildtest/` | Build and install tests. `internal/gavel/` tests project file checks. |
@@ -16,9 +16,9 @@ Keeping them separate lets a project set local rules and keep its own records.
 | `canon/gavel/` | The AC template and shared guides for development, builds, releases and children (repositories managed by a parent project). |
 | `canon/starters/` | Initial documents for a new code repository. |
 | `canon/stacks/` | Groups files by programming language. |
-| `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore` and a `build.sh`. |
+| `canon/stacks/<stack>/` | Files specific to Go, Rust or Swift. Each has a `.gitignore`. |
 | `canon/stacks/<stack>/gavel/` | Rust and Swift replacements for selected shared guides. |
-| `canon/doc/` | The agreement and `build.sh` for a documentation-only repository (DOC). |
+| `canon/doc/` | The agreement for a documentation-only repository (DOC), which uses the shared `canon/build.sh`. |
 | `canon/doc/gavel/` | The DOC editing guide. |
 | `canon/doc/starters/` | Initial DOC files, including `.gitignore`. |
 | `canon/child/` | An agreement that sends work on a child repository to the parent that manages it. |
@@ -43,7 +43,7 @@ copies. A `canon/` path names a master.
 | Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. We omitted 37 and 39 because no observed failure justified general data rules. |
 | Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go, Rust and Swift check compiled utility versions and help output. |
-| DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/doc/build.sh` runs `gavel build`, which checks identifiers and `plan.md`. |
+| DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/build.sh` runs `gavel build`, which checks identifiers and `plan.md`. |
 | Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Swift dropped scoped builds because they skipped children. Rust dropped its validation token (52) with prep's builds. |
 | Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
 | Canon copies and their updates | 06 61 62 | `gavel drift` detects relevant changes (06). `gavel init` and `gavel update` install files under the root Project Rules. For 62, each adopter uses an ordinary reviewed AC. |
@@ -135,13 +135,13 @@ For a new Go project, the paths on the right start at the project's root.
 |---|---|
 | `canon/AGENTS.md` | `AGENTS.md` |
 | `canon/gavel/` | Same filenames under `gavel/`. Copy `children.md` only when adding the first child. |
-| `canon/stacks/go/build.sh` | `build.sh` |
+| `canon/build.sh` | `build.sh` |
 | `canon/starters/` | `README.md`, `arch.md`, `plan.md` and `CHANGELOG.md` |
 | `canon/stacks/go/.gitignore` | `.gitignore` |
 
 A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust and Swift each supply
 their own build and release guide and development guidelines.
-For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the table.
+For Rust or Swift, substitute that stack's `.gitignore` in the table.
 Each Bash script is self-contained, but every script's build runs through `gavel build`;
 see [Behavior](#behavior). The Rust build uses Cargo and the Swift build uses SwiftPM. In both,
 a full build installs utilities, and release verifies the prepared tree and commits, tags and pushes
@@ -151,9 +151,10 @@ Each executable target declares its utility version in `ProgramVersion.swift`.
 Go, Rust and Swift give each executable five seconds to report its version, with standard input
 closed to user input. On timeout the build stops the probe's process group and names the utility.
 
-DOC uses the agreement, editing guide, script and four starters under `canon/doc/`, plus the shared
-`canon/gavel/ac-template.md`. It has no children. With no language manifest, the binary identifies
-DOC by matching the installed script to a released DOC script. Its build, run by `gavel build`, checks
+DOC uses the agreement, editing guide and four starters under `canon/doc/`, plus the shared
+`canon/gavel/ac-template.md` and `canon/build.sh`. It has no children. With no language manifest,
+`gavel update` identifies DOC by its script: a released DOC script, or the shared script that every stack
+has had since v0.48.0. Its build, run by `gavel build`, checks
 Markdown and `plan.md`. Prep and the release, both in `gavel build`, take both `vX.Y.Z` and
 dated `vYY.MM.DDa` tags.
 
@@ -234,8 +235,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 ### Builds through `gavel build`
 
 - Every command of every stack, prep and the release included, runs the launcher, which passes the
-  script's arguments to `gavel build <stack> <pin>`. The four launchers differ only in their two header lines and
-  their `_build_stack` line, and all pin the same `gavel`.
+  script's arguments to `gavel build <pin>`. Every project holds the same launcher, `canon/build.sh`; it names
+  no stack.
 - `_build_pin` names a `gavel` release. The launcher runs its own copy from
   `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/<pin>/<uname -s>-<uname -m>/gavel`, or `gavel.exe` on
   Windows. It never runs a `gavel` found on `PATH`. The launcher checks the `gavel` cache
@@ -255,16 +256,22 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   temporary folder `gavel-launch-<uid>`. It reuses a cached pin from either folder before installing,
   including when the normal folder becomes writable again. Under `CODEX_SANDBOX=seatbelt`, when Go's own
   cache is not writable, full builds use `go-cache` in that folder on both cold and warm starts.
-- `go.mod`, `Cargo.toml` and `Package.swift` name the stack. More than one, or one that differs
-  from the launcher's stack, stops the build with exit 1 and names them. With none, the
-  launcher's stack decides, DOC included.
+- `go.mod`, `Cargo.toml` and `Package.swift` name the stack, and with none the stack is DOC. `gavel build`
+  finds it before it routes help, prep, the release or the build. More than one stops every command with
+  exit 1 and names them. A manifest is a regular file, links followed, so a dangling link or a folder
+  with a manifest's name is none. Drift and update count manifests with the same function and also
+  refuse more than one. `gavel init` refuses a Go, Rust or Swift project until its manifest exists and
+  prints the command that creates it: `go mod init <module-path>`, `cargo init --lib --vcs none` or
+  `swift package init --type empty`, which write no `.gitignore`. It also refuses a manifest of another
+  stack, and `gavel init doc` refuses any manifest. `gavel update` refuses a Go, Rust or Swift project
+  from before v0.48.0 that has no manifest, in the same way.
 - The pin moves only in a release that changes the code under `internal/build`. When `gavel`
-  builds itself, the step "Check the launcher's gavel pin" reads the pin from the Go, Rust,
-  Swift and DOC masters, and fails when they differ. If
+  builds itself, the step "Check the launcher's gavel pin" reads the pin from `canon/build.sh`. If
   that tag exists, the non-test files under `internal/build`, untracked and ignored ones too,
   must match it. A pin that the last commit's index holds must have its tag. Otherwise the pin
   must equal the newest release in the index. `internal/build` imports only the standard
-  library; the one line in `cmd/gavel/main.go` that calls it is outside the check.
+  library and its own `manifest` package, which drift and update also call, so the check covers stack
+  detection. The one line in `cmd/gavel/main.go` that calls `internal/build` is outside the check.
 - `gavel build` runs only on Unix systems, as `build.sh` does. `gavel` still compiles elsewhere.
 - Each child builds before the parent pins its Go toolchain, so the child's launcher starts with
   the caller's `GOTOOLCHAIN`.
@@ -298,7 +305,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   and the release, so a trailing comment is not part of the version. Go prep in `gavel` runs no `go`
   command. A `toolchain` line sets the pin when it starts with `go` and a digit; any other `toolchain`
   value, such as `default`, keeps the caller's. With no `toolchain` line, the `go` line sets it, with
-  `.0` added to `X.Y`. With no `go.mod`, or neither line, the caller's value stays. A `go.mod` that Go
+  `.0` added to `X.Y`. With neither line, the caller's value stays. A `go.mod` that Go
   cannot parse stops with Go's error. If `go` cannot start, the pin is left alone.
 - After the commit and before the tag, the release compiles each utility once from the committed
   tree with `-mod=readonly -buildvcs=true`, checks its version, help and build record, and installs
@@ -307,7 +314,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The Rust build
 
-- The Rust build keeps the steps of the Bash build it replaced: children, the no-package skip, the
+- The Rust build keeps the steps of the Bash build it replaced: children, the
   Markdown checks, the `[[bin]]` and `PROGRAM_VERSION` checks, `cargo fmt --check`, Clippy, tests, the
   release build, the version probe, install, and the `Next:` line. A failed
   step exits 1, as in the Go build; the message names Cargo's exit status, or for rustfmt and Clippy
@@ -336,7 +343,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The Swift build
 
-- The Swift build keeps the steps of the Bash build it replaced: children, the no-package skip, the
+- The Swift build keeps the steps of the Bash build it replaced: children, the
   Markdown checks, the Swift 6 check, the `Package.swift` check, `swift format lint --strict`, the
   debug build, tests and release build with `-Xswiftc -warnings-as-errors` in the build's own scratch
   folder, the version probe, install, and the `Next:` line. A failed step exits 1 and names it.
@@ -357,12 +364,12 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   its scratch folder, adds `-debug-info-format none` to the release build, and installs into a
   throwaway folder, even from a release commit.
 - `prep` first runs prep in `gavel`, and a first argument of `v` and three dot-separated numbers runs
-  the release, both before the build flags and the manifest check. They keep the Bash checks, order,
+  the release, both after the manifest check and before the build flags. They keep the Bash checks, order,
   messages, streams and exit codes, and take only `vX.Y.Z`. Prep and release check that no
   `.package(path:)` in `Package.swift` and no edited package in `.build/workspace-state.json` resolves
   into a declared child; prep runs that check between the `plan.md` check and the bare identifier
   check. Git and `swift` run with the caller's `GIT_OPTIONAL_LOCKS`. The release makes a lightweight tag.
-- After its before tree, unless the repository has no package yet, prep checks Swift 6 and
+- After its before tree, prep checks Swift 6 and
   `Package.swift`, then runs `swift package resolve --force-resolved-versions` when `Package.resolved`
   exists, or refuses a package with dependencies and no `Package.resolved`. Prep runs no build.
 - A Swift release does not build or install. After release, `./build.sh` on the tagged commit installs
@@ -373,14 +380,14 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - The DOC build keeps the Bash build it replaced: the bare identifier check and the `plan.md` check,
   with no children and no `Next:` line. The checks write nothing.
 - It takes no flags. One help flag alone prints the DOC usage; any other argument exits 2 with
-  `build: unsupported argument`. Both come before the manifest check.
-- `prep` first runs prep in `gavel`, before the help and manifest checks, so it needs no Go and
-  ignores `go.mod`. It keeps the Bash prep's checks, order, messages, streams, exit codes and
+  `build: unsupported argument`. Both come after the manifest check.
+- `prep` first runs prep in `gavel`, after the manifest check and before the help check, so it needs no
+  Go. It keeps the Bash prep's checks, order, messages, streams, exit codes and
   restore command. Both trees come from the one checked commit, or an empty index before the first
   commit. A signal acts as in the release; after the first write it also prints the restore command.
 - A first argument shaped like a version,
   `v` and three dot-separated numbers with optional letters, is the release. It runs in `gavel` before
-  the help and manifest checks, and keeps the Bash release's messages, prompt, exit codes and recovery
+  the help check and after the manifest check, and keeps the Bash release's messages, prompt, exit codes and recovery
   lines. As in Bash, a signal lets a running Git command finish and starts no other, then removes the
   temporary folder; Git runs with the caller's `GIT_OPTIONAL_LOCKS`.
 

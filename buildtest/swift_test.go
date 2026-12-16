@@ -119,7 +119,7 @@ esac
 // the gavel that TestMain builds.
 func swiftMaster(t *testing.T) []byte {
 	t.Helper()
-	return pinForTest(t, mustRead(t, canonPath("stacks/swift/build.sh")))
+	return pinForTest(t, mustRead(t, canonPath("build.sh")))
 }
 
 // swiftFixture commits a package with three products across two executable
@@ -256,13 +256,13 @@ func swiftProbes(names ...string) string {
 func TestSwiftBuild(t *testing.T) {
 	t.Parallel()
 	master := string(swiftMaster(t))
-	info, err := os.Stat(canonPath("stacks/swift/build.sh"))
+	info, err := os.Stat(canonPath("build.sh"))
 	lower := strings.ToLower(master)
 	if err != nil || info.Mode()&0o111 == 0 || strings.Contains(master, "{{") || strings.Contains(master, "\nsource ") ||
 		strings.Contains(lower, "govna") || strings.Contains(lower, "governa") {
 		t.Fatal("expected standalone executable with gavel names")
 	}
-	if out, err := run(t, ".", "", "-n", canonPath("stacks/swift/build.sh")); err != nil {
+	if out, err := run(t, ".", "", "-n", canonPath("build.sh")); err != nil {
 		t.Fatalf("bash syntax: %v: %s", err, out)
 	}
 	guide := string(mustRead(t, canonPath("stacks/swift/gavel/development-guidelines.md")))
@@ -576,9 +576,10 @@ func TestSwiftChildren(t *testing.T) {
 	swiftRun(t, dir, true, "prep", "-n", "v1.0.0", "message")
 	pointer := string(mustRead(t, filepath.Join(child, "AGENTS.md")))
 	writeBuildFixture(t, filepath.Join(child, "CHANGELOG.md"), []byte("AC12\n"), 0o644)
-	swiftRun(t, child, false, "-m")
+	// The child has no Package.swift, so gavel build checks it as DOC.
+	swiftRun(t, child, false)
 	writeBuildFixture(t, filepath.Join(child, "AGENTS.md"), []byte("\n"+pointer), 0o644)
-	swiftRun(t, child, true, "-m")
+	swiftRun(t, child, true)
 }
 
 // A build with a clean, tagged child installs the child's product into the
@@ -616,27 +617,6 @@ func TestSwiftChildInstall(t *testing.T) {
 	}
 }
 
-// TestSwiftLauncher checks that the Swift master is the DOC launcher with
-// its own header and stack: gavel runs the Swift build, prep and release.
-func TestSwiftLauncher(t *testing.T) {
-	t.Parallel()
-	doc := string(mustRead(t, canonPath("doc/build.sh")))
-	swift := doc
-	for _, pair := range [][2]string{
-		{"# build.sh — canonical documentation-repository launcher.\n# Requires Bash 5.0 or later. gavel build runs the Markdown checks, prep and the release.\n",
-			"# build.sh — Swift build launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"},
-		{"\n_build_stack=doc\n", "\n_build_stack=swift\n"},
-	} {
-		if strings.Count(swift, pair[0]) != 1 {
-			t.Fatalf("DOC master lacks %q", pair[0])
-		}
-		swift = strings.Replace(swift, pair[0], pair[1], 1)
-	}
-	if string(mustRead(t, canonPath("stacks/swift/build.sh"))) != swift {
-		t.Error("Swift master differs from the DOC launcher beyond its header and stack")
-	}
-}
-
 func TestSwiftDocs(t *testing.T) {
 	t.Parallel()
 	readme := string(mustRead(t, "../README.md"))
@@ -648,7 +628,7 @@ func TestSwiftDocs(t *testing.T) {
 	for _, want := range []string{
 		"These steps cover Go, Rust, Swift and DOC.",
 		"`canon/stacks/<stack>/gavel/` for Rust and Swift",
-		"`canon/stacks/swift/build.sh`",
+		"`canon/build.sh`",
 		"Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.\n",
 	} {
 		if !strings.Contains(move, want) {

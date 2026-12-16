@@ -29,6 +29,7 @@ func legacyProject(t *testing.T, files fs.FS, root, stack string) (string, strin
 	put(t, parent, "govna/ac2-old.md", "tracked plan")
 	put(t, parent, "plan.md", "→ govna/ac2-old.md\n")
 	put(t, parent, "README.md", "local starter")
+	putManifest(t, parent, stack)
 	data, err := fs.ReadFile(files, child)
 	must(t, err)
 	put(t, lib, contract, string(data))

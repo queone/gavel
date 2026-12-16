@@ -215,14 +215,14 @@ var launcherPin = regexp.MustCompile(`(?m)^_build_pin=v[0-9]+\.[0-9]+\.[0-9]+$`)
 // the gavel that TestMain builds, so a fixture build runs this working tree.
 func masterScript(t *testing.T) []byte {
 	t.Helper()
-	return pinForTest(t, mustRead(t, canonPath("stacks/go/build.sh")))
+	return pinForTest(t, mustRead(t, canonPath("build.sh")))
 }
 
 // pinForTest keeps the supplied launcher and points it at the fixture binary.
 func pinForTest(t *testing.T, script []byte) []byte {
 	t.Helper()
 	if len(launcherPin.FindAll(script, -1)) != 1 {
-		t.Fatal("the Go launcher must have one _build_pin line")
+		t.Fatal("the launcher must have one _build_pin line")
 	}
 	return launcherPin.ReplaceAll(script, []byte("_build_pin="+gavelVersion))
 }

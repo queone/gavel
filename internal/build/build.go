@@ -1,5 +1,6 @@
 // Package build runs a repository's build for gavel build. The repository's
-// build.sh launcher starts it with the stack and the gavel version it pins.
+// build.sh launcher starts it with the gavel version it pins, and the
+// manifest at the root names the stack.
 package build
 
 import (
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/queone/gavel/internal/build/manifest"
 )
 
 // Module is gavel's own module path. A worktree build runs only there.
@@ -20,12 +23,7 @@ const Module = "github.com/queone/gavel"
 // itself with the code in its working tree.
 const worktree = "worktree"
 
-// manifests maps each stack's manifest to the stack.
-var manifests = []struct{ file, stack string }{
-	{"go.mod", "go"}, {"Cargo.toml", "rust"}, {"Package.swift", "swift"},
-}
-
-// Main runs gavel build with args STACK PIN [flag ...] in the current folder
+// Main runs gavel build with args PIN [flag ...] in the current folder
 // and returns the exit status. version is this gavel's version, vX.Y.Z.
 func Main(version string, args []string, stdout, stderr io.Writer) int {
 	dir, err := os.Getwd()
@@ -42,15 +40,14 @@ func (b *builder) main(version string, args []string) int {
 		fmt.Fprintln(b.stderr, "gavel build: runs only on Unix systems, where build.sh runs")
 		return 2
 	}
-	if len(args) >= 2 && args[1] == worktree {
+	if len(args) >= 1 && args[0] == worktree {
 		b.dropLaunchCopy()
 	}
-	stacks := []string{"go", "rust", "swift", "doc"}
-	if len(args) < 2 || !slices.Contains(stacks, args[0]) {
-		fmt.Fprintln(b.stderr, "gavel build: run ./build.sh, which passes the stack and the gavel version it pins")
+	if len(args) < 1 || args[0] != worktree && !strictTag.MatchString(args[0]) {
+		fmt.Fprintln(b.stderr, "gavel build: run ./build.sh, which passes the gavel version it pins")
 		return 2
 	}
-	stack, pin := args[0], args[1]
+	pin, rest := args[0], args[1:]
 	switch {
 	case pin == worktree && !b.isGavel():
 		fmt.Fprintln(b.stderr, "gavel build: worktree builds only gavel itself; run ./build.sh")
@@ -60,44 +57,40 @@ func (b *builder) main(version string, args []string) int {
 		return 2
 	}
 	b.worktree = pin == worktree
+	stack, code := b.detect()
+	if code != 0 {
+		return code
+	}
 	b.stack = stack
 	if stack == "doc" {
 		// As the DOC main routes it, prep and a version first are the release
-		// commands, which read no manifest.
-		if len(args) > 2 && args[2] == "prep" {
-			return b.prepMain(args[3:])
+		// commands.
+		if len(rest) > 0 && rest[0] == "prep" {
+			return b.prepMain(rest[1:])
 		}
-		if len(args) > 2 && releaseShape.MatchString(args[2]) {
-			return b.releaseMain(args[2:])
+		if len(rest) > 0 && releaseShape.MatchString(rest[0]) {
+			return b.releaseMain(rest)
 		}
-		if code := b.docArgs(args[2:]); code >= 0 {
-			return code
-		}
-		if code := b.detect(stack); code != 0 {
+		if code := b.docArgs(rest); code >= 0 {
 			return code
 		}
 		return b.status(b.markdownChecks())
 	}
-	if stack == "swift" || stack == "rust" || stack == "go" {
-		// As the Swift, Rust and Go mains route them, before the build flags
-		// and the manifest check. The Go main sent any v*.*.* to the release,
-		// which refuses one that is not strict.
-		shape := swiftReleaseShape
-		if stack == "go" {
-			shape = goReleaseShape
-		}
-		if len(args) > 2 && args[2] == "prep" {
-			return b.prepMain(args[3:])
-		}
-		if len(args) > 2 && shape.MatchString(args[2]) {
-			return b.releaseMain(args[2:])
-		}
+	// As the Swift, Rust and Go mains route them, before the build flags. The
+	// Go main sent any v*.*.* to the release, which refuses one that is not
+	// strict.
+	shape := swiftReleaseShape
+	if stack == "go" {
+		shape = goReleaseShape
 	}
-	verbose, markdown, code := b.flags(args[2:])
+	if len(rest) > 0 && rest[0] == "prep" {
+		return b.prepMain(rest[1:])
+	}
+	if len(rest) > 0 && shape.MatchString(rest[0]) {
+		return b.releaseMain(rest)
+	}
+	verbose, markdown, code := b.flags(rest)
 	if code >= 0 {
-		return code
-	}
-	if code := b.detect(stack); code != 0 {
 		return code
 	}
 	if markdown {
@@ -219,26 +212,16 @@ func (b *builder) docArgs(args []string) int {
 	return -1
 }
 
-// detect refuses a folder whose manifests name no stack or another stack
-// than the launcher's.
-func (b *builder) detect(stack string) int {
-	var found []string
-	named := ""
-	for _, m := range manifests {
-		if _, err := os.Lstat(filepath.Join(b.dir, m.file)); err == nil {
-			found = append(found, m.file)
-			named = m.stack
-		}
+// detect finds the stack from the manifest at the root, as drift and update
+// do: go.mod for Go, Cargo.toml for Rust, Package.swift for Swift, and none
+// for DOC. It refuses a folder with more than one.
+func (b *builder) detect() (string, int) {
+	stack, err := manifest.Stack(b.dir)
+	if err != nil {
+		fmt.Fprintf(b.stderr, "build: %v\n", err)
+		return "", 1
 	}
-	switch {
-	case len(found) > 1:
-		fmt.Fprintf(b.stderr, "build: found %s; keep the manifest of one stack\n", strings.Join(found, " and "))
-		return 1
-	case len(found) == 1 && named != stack:
-		fmt.Fprintf(b.stderr, "build: found %s, which names the %s stack, but build.sh is the %s launcher; keep one stack\n", found[0], named, stack)
-		return 1
-	}
-	return 0
+	return stack, 0
 }
 
 // isGavel reports whether the folder is gavel's own repository.

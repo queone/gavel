@@ -202,7 +202,7 @@ func TestSwiftMainChild(t *testing.T) {
 	if err := json.Unmarshal([]byte(os.Getenv("GAVEL_MAIN_CHILD_ARGS")), &args); err != nil {
 		t.Fatal(err)
 	}
-	os.Exit(Main("v1.0.0", append([]string{os.Getenv("GAVEL_MAIN_CHILD_STACK"), "v1.0.0"}, args...), os.Stdout, os.Stderr))
+	os.Exit(Main("v1.0.0", append([]string{"v1.0.0"}, args...), os.Stdout, os.Stderr))
 }
 
 // mainChild runs Main for the fixture's stack in a child process with args
@@ -215,7 +215,7 @@ func (f *relFix) mainChild(t *testing.T, args ...string) (string, string, int) {
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSwiftMainChild$")
 	cmd.Env = append(slices.Clone(f.env), "GAVEL_MAIN_CHILD_DIR="+f.dir, "GAVEL_MAIN_CHILD_ARGS="+string(encoded),
-		"GAVEL_MAIN_CHILD_STACK="+f.stack, "NO_COLOR=1")
+		"NO_COLOR=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
@@ -229,13 +229,10 @@ func (f *relFix) mainChild(t *testing.T, args ...string) (string, string, int) {
 }
 
 // TestSwiftPrepArguments checks the Swift prep and release arguments through
-// Main. They route before the manifest check; a tag that is not strict goes
-// to the build.
+// Main. A tag that is not strict goes to the build.
 func TestSwiftPrepArguments(t *testing.T) {
 	t.Parallel()
 	f := newSwiftPrepFix(t)
-	// Two manifests would fail the build's manifest check.
-	writeFiles(t, f.dir, map[string]string{"go.mod": "module example.com/demo\n"})
 	const prepRule = "prep: version must match strict vMAJOR.MINOR.PATCH\n"
 	const relRule = "; release tag must match strict vMAJOR.MINOR.PATCH\n"
 	const tree = "release: --tree is missing; run the release command that prep printed\n"
@@ -555,7 +552,7 @@ func TestSwiftPrepWrite(t *testing.T) {
 			before := f.files(t)
 			var stdout, stderr bytes.Buffer
 			b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{tc.fail, &stdout}, &stderr)
-			code := b.main("v1.0.0", []string{tc.stack, "v1.0.0", "prep", "v1.0.0", "ship (AC1, AC2)"})
+			code := b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "ship (AC1, AC2)"})
 			errOut := stderr.String()
 			if code != tc.code || !strings.HasPrefix(errOut, "report closed\n") || strings.Contains(stdout.String(), "Run below") == (tc.code == 1) ||
 				strings.Contains(errOut, "it overwrites them") != (tc.code == 1) {
@@ -588,7 +585,7 @@ func TestSwiftPrepWrite(t *testing.T) {
 			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
 			var stdout, stderr bytes.Buffer
 			b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{tc.fail, &stdout}, &stderr)
-			code := b.main("v1.0.0", append([]string{"swift", "v1.0.0", "prep"}, tc.args...))
+			code := b.main("v1.0.0", append([]string{"v1.0.0", "prep"}, tc.args...))
 			if code != 1 || stderr.String() != "report closed\n" || tc.later != "" && strings.Contains(stdout.String(), tc.later) {
 				t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
 			}

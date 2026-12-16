@@ -100,12 +100,22 @@ func fresh(t *testing.T, dir, stack string) string {
 	must(t, err)
 	v := current(t)
 	repo(t, dir)
+	putManifest(t, dir, stack)
 	must(t, os.Chdir(dir))
 	defer os.Chdir(cwd)
 	if Run(v, []string{"init", stack}, os.Stdout, os.Stderr) != 0 {
 		t.Fatal("init failed")
 	}
 	return dir
+}
+
+// putManifest gives a code project its stack's manifest. Every stack has the
+// same build.sh, so gavel tells a code project from DOC by its manifest.
+func putManifest(t *testing.T, dir, stack string) {
+	t.Helper()
+	if manifest := map[string]string{"go": "go.mod", "rust": "Cargo.toml", "swift": "Package.swift"}[stack]; manifest != "" {
+		put(t, dir, manifest, "")
+	}
 }
 
 //gavel:serial it changes the working folder
@@ -116,7 +126,8 @@ func TestInstallAndUpgrade(t *testing.T) {
 		names := append([]string{script, ".gitignore"}, shared...)
 		for _, name := range append(names, starters...) {
 			key := source(stack, name)
-			data := get(t, "../../canon", key)
+			data, err := render(masters, key, current(t))
+			must(t, err)
 			if name == contract {
 				data = strings.Replace(data, "vX.Y.Z", current(t), 1)
 			}

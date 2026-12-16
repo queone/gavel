@@ -10,7 +10,7 @@ import (
 	"github.com/queone/gavel/internal/gavel"
 )
 
-const programVersion = "0.47.0"
+const programVersion = "0.48.0"
 
 const description = `Install, update and check shared project files
 github.com/queone/gavel
@@ -19,14 +19,14 @@ Usage
   gavel init go|rust|swift|doc
   gavel update [PATH ...]
   gavel drift [PATH ... | --all]
-  gavel build STACK PIN [-v] [-m]
+  gavel build PIN [-v] [-m]
   gavel version
 
 Commands
   init      Write shared files and starters in a new Git repository
   update    Check all targets, then write shared files and keep local sections
   drift     Check shared files offline without writing files
-  build     Build the repository; ./build.sh runs it with its stack and pin
+  build     Build the repository; ./build.sh runs it with its pin
   version   Print the embedded canon version without writing files
 
 Options

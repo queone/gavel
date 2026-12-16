@@ -275,7 +275,7 @@ func TestGoPrepRefusals(t *testing.T) {
 				// One stream for both shows the order the reader sees.
 				var both bytes.Buffer
 				b := fixtureBuilder(f.dir, f.env, &both, &both)
-				b.main("v1.0.0", append([]string{"go", "v1.0.0", "prep"}, args...))
+				b.main("v1.0.0", append([]string{"v1.0.0", "prep"}, args...))
 				warning, refusal := strings.Index(both.String(), "primary cmd/widget"), strings.Index(both.String(), "prep: ")
 				if warning < 0 || refusal < warning {
 					t.Fatalf("the warning does not come first:\n%s", &both)
@@ -389,7 +389,7 @@ func TestGoPrepDryRun(t *testing.T) {
 	// prep command, a write of its own, still prints.
 	var stdout, stderr bytes.Buffer
 	b := fixtureBuilder(f.dir, f.env, failOn{"--- dry run", &stdout}, &stderr)
-	if code := b.main("v1.0.0", []string{"go", "v1.0.0", "prep", "-n", "v1.0.0", "ship (AC1)"}); code != 0 || stderr.String() != "report closed\n" ||
+	if code := b.main("v1.0.0", []string{"v1.0.0", "prep", "-n", "v1.0.0", "ship (AC1)"}); code != 0 || stderr.String() != "report closed\n" ||
 		!strings.HasSuffix(stdout.String(), "\nprep command:\n  ./build.sh prep v1.0.0 'ship (AC1)'\n") || strings.Contains(stdout.String(), "--- dry run") {
 		t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
 	}
@@ -708,8 +708,8 @@ func TestGoReleaseSignal(t *testing.T) {
 	f := newGoFix(t, goModFile, "widget")
 	f.goPrepared(t)
 	blocked := filepath.Join(t.TempDir(), "blocked")
-	cmd, out := startRelease(t, f, blocked, "GAVEL_RELEASE_CHILD_YES=1", "GAVEL_RELEASE_CHILD_STACK=go",
-		"GAVEL_RELEASE_CHILD_MESSAGE=ship", "GO_BLOCK="+blocked)
+	cmd, out := startRelease(t, f, blocked, "GAVEL_RELEASE_CHILD_YES=1", "GAVEL_RELEASE_CHILD_MESSAGE=ship",
+		"GO_BLOCK="+blocked)
 	owned, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-go-release.*"))
 	if len(owned) != 1 {
 		t.Fatalf("temporary folder %v", owned)

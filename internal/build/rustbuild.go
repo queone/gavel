@@ -38,11 +38,8 @@ func (b *builder) rustBuild(verbose bool) error {
 	// Codex marks its macOS sandbox with CODEX_SANDBOX=seatbelt, which blocks
 	// writes to the Cargo install root.
 	sandboxed := b.getenv("CODEX_SANDBOX") == "seatbelt"
-	noPackage := b.rustNoPackage()
-	if !noPackage {
-		if _, err := lookPath("cargo", b.getenv("PATH")); err != nil {
-			return errors.New("build: cargo is required; install the Rust toolchain from https://rustup.rs/ and retry")
-		}
+	if _, err := lookPath("cargo", b.getenv("PATH")); err != nil {
+		return errors.New("build: cargo is required; install the Rust toolchain from https://rustup.rs/ and retry")
 	}
 	root, err := physical(b.dir)
 	if err != nil {
@@ -52,7 +49,7 @@ func (b *builder) rustBuild(verbose bool) error {
 	if err != nil {
 		return err
 	}
-	if err := b.rustPhases(verbose, root, target, sandboxed, noPackage); err != nil {
+	if err := b.rustPhases(verbose, root, target, sandboxed); err != nil {
 		return err
 	}
 	if err := b.cleanup(); err != nil {
@@ -62,18 +59,6 @@ func (b *builder) rustBuild(verbose bool) error {
 		fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
 	}
 	return nil
-}
-
-// rustNoPackage reports whether the repository adopted gavel before its Rust
-// package exists: no Cargo.toml and no tracked or unignored .rs file.
-func (b *builder) rustNoPackage() bool {
-	if _, err := os.Stat(filepath.Join(b.dir, "Cargo.toml")); err == nil || !b.inWorkTree() {
-		return false
-	}
-	cmd := b.command("git", "ls-files", "-co", "--exclude-standard", "--", "*.rs")
-	var out strings.Builder
-	cmd.Stdout = &out
-	return b.run(cmd) == nil && out.Len() == 0
 }
 
 // within reports whether path is root or lies below it.
@@ -118,11 +103,7 @@ func (b *builder) cargoTarget(root string, owned *string) (string, error) {
 
 // rustPhases runs the Markdown checks and the Cargo steps, then installs each
 // validated utility.
-func (b *builder) rustPhases(verbose bool, root, target string, sandboxed, noPackage bool) error {
-	if noPackage {
-		fmt.Fprintf(b.stdout, "\n%s\n", b.yel7("==> Skip Rust steps: no Cargo.toml and no .rs files yet"))
-		return b.markdownChecks()
-	}
+func (b *builder) rustPhases(verbose bool, root, target string, sandboxed bool) error {
 	bins, err := b.loadBinTargets()
 	if err != nil {
 		return err

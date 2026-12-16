@@ -2,6 +2,7 @@ package buildtest
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,34 +22,33 @@ func eachMaster(t *testing.T, check func(*testing.T, string, []byte)) {
 	}
 }
 
-func TestSharedMasterSections(t *testing.T) {
+// TestOneLauncher checks that canon holds one build.sh for every stack: it
+// names no stack, pins one gavel, parses, and the root keeps a copy of it.
+func TestOneLauncher(t *testing.T) {
 	t.Parallel()
-	base := mustRead(t, canonPath("doc/build.sh"))
-	if !bytes.Equal(mustRead(t, canonPath("stacks/go/build.sh")), mustRead(t, "../build.sh")) {
-		t.Fatal("root script differs from Go master")
+	master := mustRead(t, canonPath("build.sh"))
+	header := "#!/usr/bin/env bash\n# build.sh — gavel launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"
+	if !bytes.HasPrefix(master, []byte(header)) || len(launcherPin.FindAll(master, -1)) != 1 || bytes.Contains(master, []byte("_build_stack")) {
+		t.Error("canon/build.sh lacks the header or one _build_pin line, or names a stack")
 	}
-	section := func(t *testing.T, script []byte, name string) []byte {
-		t.Helper()
-		start, end := []byte("# --- "+name), []byte("# --- end "+name+" ---\n")
-		if bytes.Count(script, start) != 1 || bytes.Count(script, end) != 1 {
-			t.Fatal("missing or duplicate marker", name)
-		}
-		part, _, ok := bytes.Cut(script[bytes.Index(script, start):], end)
-		if !ok || len(part) <= len(start) {
-			t.Fatal("empty or reversed section", name)
-		}
-		return part
+	if info, err := os.Stat(canonPath("build.sh")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("canon/build.sh mode: %v %v", info, err)
 	}
-	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		// gavel runs every check, prep and release; the launcher tests check
-		// that each master is the DOC launcher with its own header and stack.
-		if !bytes.Equal(section(t, base, "drift notice"), section(t, master, "drift notice")) {
-			t.Errorf("%s drift notice differs from DOC", stack)
+	err := filepath.WalkDir(canonPath("."), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "build.sh" && path != canonPath("build.sh") {
+			t.Errorf("another build.sh master: %s", path)
 		}
-		if out, err := run(t, t.TempDir(), string(master), "-n"); err != nil {
-			t.Fatal(err, out)
-		}
+		return err
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(master, mustRead(t, "../build.sh")) {
+		t.Error("root build.sh differs from canon/build.sh")
+	}
+	if out, err := run(t, t.TempDir(), string(master), "-n"); err != nil {
+		t.Fatal(err, out)
+	}
 }
 
 // The fixture has a prepared row, a local origin, and optionally a prior commit.
@@ -61,6 +61,16 @@ func approvalFixture(t *testing.T, stack string, master []byte, state string) (s
 		setVar(t, "PATH", fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+getVar(t, "PATH"))
 		setVar(t, "FAKE_GOPATH", t.TempDir())
 		setVar(t, "FAKE_VERSION", "1.2.3")
+	}
+	if stack != "go" {
+		// gavel build finds the stack from the manifest: rust has Cargo.toml,
+		// swift Package.swift, and doc none.
+		if err := os.Remove(filepath.Join(dir, "go.mod")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stack == "swift" {
+		writeBuildFixture(t, filepath.Join(dir, "Package.swift"), []byte("// swift-tools-version: 6.0\n"), 0o644)
 	}
 	if stack == "rust" {
 		writeBuildFixture(t, filepath.Join(dir, "Cargo.toml"), []byte(strings.Replace(crateManifest, "0.1.0", "1.2.3", 1)), 0o644)

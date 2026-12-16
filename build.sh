@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh — Go build launcher.
+# build.sh — gavel launcher.
 # Requires Bash 5.0 or later. gavel build runs the build, prep and the release.
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
   printf 'build.sh: needs Bash 5.0 or later; this is Bash %s (%s). Install a newer Bash, such as with brew install bash, put it first on PATH, and rerun ./build.sh.\n' "$BASH_VERSION" "$BASH" >&2
@@ -10,10 +10,10 @@ set -euo pipefail
 # ── build ────────────────────────────────────────────────────────────────────
 
 # --- build launcher ---
-# gavel build runs the build. _build_pin names the gavel version that builds
-# this repository; it moves only in a release that changes what gavel build does.
-_build_pin=v0.46.0
-_build_stack=go
+# gavel build finds the stack from the manifests and runs the build. _build_pin
+# names the gavel version that builds this repository; it moves only in a
+# release that changes what gavel build does.
+_build_pin=v0.48.0
 _build_module=github.com/queone/gavel
 
 # _launch_private reports whether path $1 is a real entry that this user
@@ -121,7 +121,7 @@ build_launch() {
     export GAVEL_LAUNCH_COPY="$self"
     shopt -s execfail
     set +e
-    exec "$self/$name" build "$_build_stack" worktree "$@"
+    exec "$self/$name" build worktree "$@"
     rm -rf -- "$self"
     return 126
   fi
@@ -153,7 +153,7 @@ build_launch() {
       # A warm full build needs the same Go cache as a cold one. Help and
       # Markdown can start without Go.
       case ${1:-} in '' | -v | --verbose) _launch_gocache "$private" || return 1 ;; esac
-      exec "$binary" build "$_build_stack" "$_build_pin" "$@"
+      exec "$binary" build "$_build_pin" "$@"
     fi
     if [ -z "$install_dir" ] && _launch_writable "$cache/$key"; then
       install_dir="$cache/$key"
@@ -165,7 +165,7 @@ build_launch() {
   fi
   _launch_gocache "$private" || return 1
   _launch_install "$install_dir" "$name" || return 1
-  exec "$install_dir/$name" build "$_build_stack" "$_build_pin" "$@"
+  exec "$install_dir/$name" build "$_build_pin" "$@"
 }
 # --- end build launcher ---
 

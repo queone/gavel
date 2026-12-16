@@ -142,7 +142,7 @@ type swiftFix struct {
 	rename                                       func(from, to string) error
 }
 
-// newSwiftFix commits a Swift package of kind bin, two, lib or none.
+// newSwiftFix commits a Swift package of kind bin, two or lib.
 func newSwiftFix(t *testing.T, kind string) *swiftFix {
 	t.Helper()
 	root := t.TempDir()
@@ -174,11 +174,9 @@ func newSwiftFix(t *testing.T, kind string) *swiftFix {
 		"PROBES="+f.probes, "PROBE_PIDS="+filepath.Join(root, "pids"), "SAMPLE_BIN="+filepath.Join(root, "product"),
 		"HELP="+swiftHelp, "PRODUCTS="+strings.Join(names, " "), "DESCRIBE="+swiftDescribe(t, specs))
 	files := map[string]string{"plan.md": planHead + "- IE1: Keep this.\n"}
-	if kind != "none" {
-		files["Package.swift"] = "// swift-tools-version: 6.0\n"
-		files["Sources/kit/Kit.swift"] = "public let kit = 1\n"
-		files["Tests/sampleTests/SampleTests.swift"] = "import Testing\n"
-	}
+	files["Package.swift"] = "// swift-tools-version: 6.0\n"
+	files["Sources/kit/Kit.swift"] = "public let kit = 1\n"
+	files["Tests/sampleTests/SampleTests.swift"] = "import Testing\n"
 	for _, s := range specs {
 		files[s.path+"/main.swift"] = "print(programVersion)\n"
 		files[s.path+"/ProgramVersion.swift"] = "let programVersion = \"1.2.3\"\n"
@@ -200,7 +198,7 @@ func (f *swiftFix) build(t *testing.T, extra []string, args ...string) (string, 
 	if f.rename != nil {
 		b.rename = f.rename
 	}
-	code := b.main("v1.0.0", append([]string{"swift", "v1.0.0"}, args...))
+	code := b.main("v1.0.0", append([]string{"v1.0.0"}, args...))
 	return stdout.String(), stderr.String(), code
 }
 
@@ -431,20 +429,6 @@ func TestSwiftBuildRefusals(t *testing.T) {
 			}
 		})
 	}
-	t.Run("no package", func(t *testing.T) {
-		t.Parallel()
-		f := newSwiftFix(t, "none")
-		git(t, f.dir, "tag", "v0.1.0")
-		out := f.pass(t, nil)
-		if !strings.Contains(out, "Skip Swift steps: no Package.swift and no .swift files yet") ||
-			!strings.Contains(out, "./build.sh prep v0.1.1") || f.read(t, f.trace) != "" {
-			t.Fatalf("trace %q:\n%s", f.read(t, f.trace), out)
-		}
-		writeFiles(t, f.dir, map[string]string{"Sources/sample/main.swift": "print(1)\n"})
-		if _, errOut, code := f.build(t, nil); code != 1 || !strings.Contains(errOut, "Package.swift is missing") {
-			t.Fatalf("exit %d: %s", code, errOut)
-		}
-	})
 }
 
 // AT3: describe output that names an unsafe or duplicate product, a product

@@ -23,7 +23,7 @@ func TestPrepChangelogChecks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dir := writeNoPackageFixture(t, false)
+			dir := writeNoPackageFixture(t, true)
 			if tc.changelog == "" {
 				if err := os.Remove(filepath.Join(dir, "CHANGELOG.md")); err != nil {
 					t.Fatal(err)

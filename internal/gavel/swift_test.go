@@ -20,7 +20,8 @@ func TestSwiftInit(t *testing.T) {
 	names := append([]string{script, ".gitignore"}, shared...)
 	for _, name := range append(names, starters...) {
 		key := source("swift", name)
-		data := get(t, "../../canon", key)
+		data, err := render(masters, key, current(t))
+		must(t, err)
 		if name == contract {
 			data = strings.Replace(data, "vX.Y.Z", current(t), 1)
 		}
@@ -102,12 +103,11 @@ func TestSwiftSelection(t *testing.T) {
 		put(t, dir, manifest, "")
 		put(t, dir, "Package.swift", "")
 		baseline(t, dir)
-		if got, err := r.stack(dir); err != nil || got != stack {
-			t.Fatal(stack, got, err)
+		// Two manifests are refused, as gavel build refuses them.
+		if got, err := r.stack(dir); err == nil {
+			t.Fatal(stack, got)
 		}
-		invoke(t, 0, "drift", dir)
-		put(t, dir, script, get(t, dir, script)+"# local edit\n")
-		if out := invoke(t, 2, "drift", dir); !strings.Contains(out, "cannot identify Go, Rust, Swift or DOC") {
+		if out := invoke(t, 2, "drift", dir); !strings.Contains(out, "keep the manifest of one stack") {
 			t.Fatal(out)
 		}
 	}

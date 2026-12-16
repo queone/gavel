@@ -203,6 +203,12 @@ func (r *run) project(dir, stack string) {
 			return
 		}
 	}
+	if r.command == "init" || r.command == "update" {
+		if err := checkManifest(dir, stack, r.command); err != nil {
+			r.fail(err)
+			return
+		}
+	}
 	p := projectCheck{run: r, folder: folder}
 	version := p.check(dir, stack, contract, "")
 	for _, name := range owned(stack)[1:] {

@@ -260,7 +260,7 @@ func TestUpdateSelectionWithChildren(t *testing.T) {
 	untouched := snapshot(t, filepath.Dir(other))
 	secondBefore := snapshot(t, filepath.Dir(second))
 	thirdBefore := snapshot(t, filepath.Dir(third))
-	expected := get(t, "../../canon", "stacks/go/build.sh")
+	expected := get(t, "../../canon", script)
 	t.Chdir(first)
 	update := func(paths ...string) {
 		t.Helper()

@@ -139,7 +139,6 @@ func TestPrepGuardsModuleMajorVersion(t *testing.T) {
 		{"third major with second suffix", "example.com/tool/v2", "v3.0.0", "example.com/tool/v3"},
 		{"second major with suffix", "example.com/tool/v2", "v2.0.0", ""},
 		{"first major without suffix", "example.com/tool", "v1.4.0", ""},
-		{"second major without a go.mod", "", "v2.0.0", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

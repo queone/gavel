@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gavel` v0.47.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`gavel` v0.48.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
 `## Project Practices` in guides, and all of `build.sh` and `gavel/ac-template.md`.
 Update these only with `gavel update`. Report faults in the `gavel` repository.
 Edit local sections below those headings here.
@@ -140,7 +140,7 @@ Edit local sections below those headings here.
 - Keep `build.sh` and the guides under `gavel/` as byte copies of their masters in `canon/`.
 - Before prep, add the shipping version's fingerprints with the command in `README.md`. The command
   also moves the root identity when the release changes the root's shared text.
-- In a release that changes `internal/build`, also set the Go launcher's `_build_pin` to the shipping version.
+- In a release that changes `internal/build`, also set `_build_pin` in `canon/build.sh` to the shipping version.
 
 The rules below apply only to work on the canon, the set of files under `canon/`.
 
@@ -151,8 +151,8 @@ The rules below apply only to work on the canon, the set of files under `canon/`
   form that still does it.
 - Judge a new or changed canon rule in a Plain session, one that has loaded no project contract; make the
   edit under the contract.
-- Find each master by folder: `canon/` holds the CODE files, and its `gavel/` guides serve each stack that
-  has no copy of its own; `canon/stacks/<stack>/` what differs by stack; `canon/doc/` the DOC files;
+- Find each master by folder: `canon/` holds the CODE files and `build.sh`, which every stack uses, and its
+  `gavel/` guides serve each stack that has no copy of its own; `canon/stacks/<stack>/` what differs by stack; `canon/doc/` the DOC files;
   `canon/child/` and `canon/orphan/` the child notes. DOC also uses `canon/gavel/ac-template.md`.
   Starters are in `starters/` folders and each `.gitignore`.
 - Make each change to shared text in every master that holds it.

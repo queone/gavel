@@ -186,7 +186,7 @@ func (f *relFix) release(t *testing.T, input string, approved func(), extra []st
 	defer stdin.Close()
 	b.stdin = stdin
 	b.approved = approved
-	code := b.main("v1.0.0", append([]string{f.stack, "v1.0.0"}, args...))
+	code := b.main("v1.0.0", append([]string{"v1.0.0"}, args...))
 	return stdout.String(), stderr.String(), code
 }
 
@@ -217,17 +217,14 @@ func (f *relFix) hook(t *testing.T, script string) string {
 func TestDocReleaseSuccess(t *testing.T) {
 	t.Parallel()
 	const message = "Publish Sam's guide to $HOME  "
-	for _, state := range []string{"existing", "unborn", "retry", "manifest", "upstream"} {
+	for _, state := range []string{"existing", "unborn", "retry", "upstream"} {
 		t.Run(state, func(t *testing.T) {
 			t.Parallel()
 			kind := state
-			if state == "manifest" || state == "upstream" {
+			if state == "upstream" {
 				kind = "existing"
 			}
 			f := newRelFix(t, kind, "v1.2.3", message)
-			if state == "manifest" {
-				writeFiles(t, f.dir, map[string]string{"go.mod": "module example.com/doc\n"})
-			}
 			if state == "upstream" {
 				git(t, f.dir, "push", "-q", "-u", "origin", "main")
 			}
@@ -268,9 +265,6 @@ func TestDocReleaseSuccess(t *testing.T) {
 				sequence, files = "- reuse the displayed clean HEAD commit\n", "\nRetry commit files:\n"
 			}
 			files += "A\tCHANGELOG.md\n"
-			if state == "manifest" {
-				files += "A\tgo.mod\n"
-			}
 			files += "\nrelease sequence:\n"
 			sequence += "- git tag -a v1.2.3 -m 'Publish Sam'\\''s guide to $HOME  ' --cleanup=verbatim\n" +
 				"- git push origin v1.2.3\n- git " + push + "\n" +
@@ -741,8 +735,8 @@ func waitExit(t *testing.T, cmd *exec.Cmd) int {
 }
 
 // TestDocReleaseChild runs a release as a child process of the signal and
-// environment tests, from the real process environment and stdin. The stack
-// and message default to doc and update.
+// environment tests, from the real process environment and stdin. The
+// message defaults to update.
 func TestDocReleaseChild(t *testing.T) {
 	dir := os.Getenv("GAVEL_RELEASE_CHILD_DIR")
 	if dir == "" {
@@ -750,8 +744,8 @@ func TestDocReleaseChild(t *testing.T) {
 	}
 	b := newBuilder(dir, os.Stdout, os.Stderr)
 	b.color = false
-	stack, message := cmp.Or(os.Getenv("GAVEL_RELEASE_CHILD_STACK"), "doc"), cmp.Or(os.Getenv("GAVEL_RELEASE_CHILD_MESSAGE"), "update")
-	args := []string{stack, "v1.0.0", "v1.0.0", message, "--tree=" + os.Getenv("GAVEL_RELEASE_CHILD_TREE")}
+	message := cmp.Or(os.Getenv("GAVEL_RELEASE_CHILD_MESSAGE"), "update")
+	args := []string{"v1.0.0", "v1.0.0", message, "--tree=" + os.Getenv("GAVEL_RELEASE_CHILD_TREE")}
 	if os.Getenv("GAVEL_RELEASE_CHILD_YES") != "" {
 		args = append(args, "--yes")
 	}

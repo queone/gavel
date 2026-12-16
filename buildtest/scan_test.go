@@ -385,9 +385,18 @@ func TestMarkdownChangeLists(t *testing.T) {
 		if stack == "doc" {
 			return
 		}
+		// A code project takes -m; gavel build finds its stack from the manifest.
+		manifest := map[string][2]string{"go": {"go.mod", goModOnlyContent}, "rust": {"Cargo.toml", crateManifest},
+			"swift": {"Package.swift", "// swift-tools-version:5.9\n"}}[stack]
+		fixture := func(t *testing.T) string {
+			dir := scanFixture(t, master)
+			writeBuildFixture(t, filepath.Join(dir, manifest[0]), []byte(manifest[1]), 0o644)
+			gitCommitAll(t, dir)
+			return dir
+		}
 		for _, target := range []string{"diff", "others", "initial"} {
 			t.Run(target, func(t *testing.T) {
-				dir := scanFixture(t, master)
+				dir := fixture(t)
 				if target == "initial" {
 					gitFixture(t, dir, "checkout", "--orphan", "fresh")
 					gitFixture(t, dir, "rm", "--cached", "build.sh")
@@ -404,7 +413,7 @@ func TestMarkdownChangeLists(t *testing.T) {
 			})
 		}
 		t.Run("unreadable excludes", func(t *testing.T) {
-			dir := scanFixture(t, master)
+			dir := fixture(t)
 			locked := t.TempDir()
 			excludes := filepath.Join(locked, "excludes")
 			writeBuildFixture(t, excludes, []byte("*.tmp\n"), 0o644)
@@ -414,13 +423,18 @@ func TestMarkdownChangeLists(t *testing.T) {
 			if err == nil || !strings.Contains(out, "excludes") || !strings.Contains(out, "check Git diagnostics") || strings.Contains(out, "run ./build.sh") {
 				t.Fatal(err, out)
 			}
+			// The Rust and Swift full builds need their toolchains; Go's skips
+			// its steps with no Go file.
+			if stack != "go" {
+				return
+			}
 			if out, err := run(t, dir, "", "./build.sh"); err == nil || !strings.Contains(out, listFailure) {
 				t.Fatal(err, out)
 			}
 		})
 		for _, tracked := range []bool{true, false} {
 			t.Run(fmt.Sprintf("locked tracked=%v", tracked), func(t *testing.T) {
-				dir := scanFixture(t, master)
+				dir := fixture(t)
 				locked := filepath.Join(dir, "pkg")
 				file := filepath.Join(locked, "source.go")
 				writeBuildFixture(t, file, []byte("package pkg\n"), 0o644)
@@ -450,7 +464,7 @@ func TestMarkdownChangeLists(t *testing.T) {
 		}
 		for _, eol := range []string{"lf", "crlf"} {
 			t.Run(eol, func(t *testing.T) {
-				dir := scanFixture(t, master)
+				dir := fixture(t)
 				gitFixture(t, dir, "config", "core.safecrlf", "warn")
 				appendFixtureLine(t, filepath.Join(dir, ".git/info/attributes"), "*.md text eol="+eol)
 				data := "Changed\n"
@@ -645,7 +659,7 @@ func planHead(highest int) string {
 // on a no-package repo with plan.md uncommitted over committed, if any.
 func runPlanCheck(t *testing.T, markdown bool, plan, committed string) (string, int) {
 	t.Helper()
-	dir := writeNoPackageFixture(t, false)
+	dir := writeNoPackageFixture(t, true)
 	if committed != "" {
 		writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(committed), 0o644)
 		gitFixture(t, dir, "add", "plan.md")

@@ -7,8 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/queone/gavel/internal/build/manifest"
 )
 
 func readFile(path string) (string, fs.FileMode, error) {
@@ -138,40 +141,66 @@ func (p *projectCheck) children(dir string) ([]string, error) {
 	return result, nil
 }
 
-func (r *run) stack(dir string) (string, error) {
-	var stack string
-	for file, lang := range map[string]string{"go.mod": "go", "Cargo.toml": "rust", "Package.swift": "swift"} {
-		info, err := os.Stat(filepath.Join(dir, file))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if info.Mode().IsRegular() {
-			if stack != "" {
-				stack = ""
-				break
+// checkManifest refuses init or update unless the manifests at dir's root
+// name stack, so the manifest alone names a project's stack. For a missing
+// manifest it names the command that creates it.
+func checkManifest(dir, stack, command string) error {
+	found, err := manifest.Stack(dir)
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	if found == stack {
+		return nil
+	}
+	if command == "init" {
+		command += " " + stack
+	}
+	if found == doc {
+		for _, m := range manifest.Files {
+			if m.Stack != stack {
+				continue
 			}
-			stack = lang
+			if _, err := os.Lstat(filepath.Join(dir, m.File)); err == nil {
+				return fmt.Errorf("%s: %s is not a regular file; remove it, then in that folder run %s and rerun gavel %s", dir, m.File, m.Create, command)
+			}
+			return fmt.Errorf("%s: no %s; in that folder, run %s, then rerun gavel %s", dir, m.File, m.Create, command)
 		}
 	}
-	if stack != "" {
+	for _, m := range manifest.Files {
+		if m.Stack == found {
+			return fmt.Errorf("%s: found %s, which names %s; run gavel init %s", dir, m.File, found, found)
+		}
+	}
+	return fmt.Errorf("%s: cannot identify Go, Rust, Swift or DOC", dir)
+}
+
+func (r *run) stack(dir string) (string, error) {
+	stack, err := manifest.Stack(dir)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", dir, err)
+	}
+	if stack != doc {
 		return stack, nil
 	}
+	// With no manifest, a released script names its stack. From v0.48.0
+	// every stack has the same build.sh, which names DOC, as gavel build
+	// takes a folder with no manifest.
 	s, _, err := readFile(filepath.Join(dir, script))
 	if err == nil {
+		var matched []string
 		for _, lang := range stacks {
 			if r.index.known("", "", source(lang, script), s) {
-				if stack != "" {
-					return "", fmt.Errorf("%s: ambiguous build script", dir)
-				}
-				stack = lang
+				matched = append(matched, lang)
 			}
 		}
+		switch {
+		case len(matched) == 1:
+			return matched[0], nil
+		case slices.Contains(matched, doc):
+			return doc, nil
+		case len(matched) > 1:
+			return "", fmt.Errorf("%s: ambiguous build script", dir)
+		}
 	}
-	if stack == "" {
-		return "", fmt.Errorf("%s: cannot identify Go, Rust, Swift or DOC", dir)
-	}
-	return stack, nil
+	return "", fmt.Errorf("%s: cannot identify Go, Rust, Swift or DOC", dir)
 }

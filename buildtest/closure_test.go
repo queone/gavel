@@ -17,7 +17,7 @@ func TestHelperClosure(t *testing.T) {
 	if err := scanShellHelperClosure(string(masterScript(t))).validate(); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command(bash5, "-n", canonPath("stacks/go/build.sh")).CombinedOutput(); err != nil {
+	if out, err := exec.Command(bash5, "-n", canonPath("build.sh")).CombinedOutput(); err != nil {
 		t.Fatalf("bash syntax: %v: %s", err, out)
 	}
 }

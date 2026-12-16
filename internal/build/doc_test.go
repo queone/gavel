@@ -53,7 +53,7 @@ func (f *docFix) build(args ...string) (string, string, int) {
 	locks := slices.DeleteFunc(slices.Clone(b.env), func(entry string) bool { return !isLocks(entry) })
 	b.env = append(slices.DeleteFunc(fixtureEnv(), isLocks), locks...)
 	b.color = false
-	code := b.main("v1.0.0", append([]string{"doc", "v1.0.0"}, args...))
+	code := b.main("v1.0.0", append([]string{"v1.0.0"}, args...))
 	return stdout.String(), stderr.String(), code
 }
 
@@ -127,6 +127,52 @@ func TestDocHelp(t *testing.T) {
 	}
 }
 
+// TestDetectStack runs the stack that the one manifest at the root names,
+// and DOC with none; two manifests stop every command, help included. A
+// dangling link or a folder is no manifest. The
+// old form, with a stack before the pin, is refused.
+func TestDetectStack(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ manifest, stack string }{
+		{"", "doc"}, {"go.mod", "go"}, {"Cargo.toml", "rust"}, {"Package.swift", "swift"},
+	} {
+		f := newDocFix(t)
+		if tc.manifest != "" {
+			writeFiles(t, f.dir, map[string]string{tc.manifest: ""})
+		}
+		b := newBuilder(f.dir, &bytes.Buffer{}, &bytes.Buffer{})
+		if stack, code := b.detect(); stack != tc.stack || code != 0 {
+			t.Fatalf("%q: stack %q, exit %d", tc.manifest, stack, code)
+		}
+		if out, _, code := f.build("-h"); code != 0 || (out == docUsage) != (tc.stack == "doc") {
+			t.Fatalf("%q: -h exit %d:\n%s", tc.manifest, code, out)
+		}
+	}
+	// As drift and update do, a dangling link and a folder are no manifest.
+	f := newDocFix(t)
+	if err := os.Symlink("missing", filepath.Join(f.dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(f.dir, "Cargo.toml"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, code := f.build("-h"); code != 0 || out != docUsage {
+		t.Fatalf("dangling go.mod link: -h exit %d:\n%s", code, out)
+	}
+	f = newDocFix(t)
+	writeFiles(t, f.dir, map[string]string{"go.mod": "", "Package.swift": ""})
+	for _, args := range [][]string{nil, {"-h"}, {"prep", "v1.0.0", "ship"}, {"v1.0.0", "ship", "--tree=abc"}} {
+		if out, errOut, code := f.build(args...); code != 1 || out != "" || errOut != "build: found go.mod and Package.swift; keep the manifest of one stack\n" {
+			t.Fatalf("%q: exit %d:\n%s%s", args, code, out, errOut)
+		}
+	}
+	var stderr bytes.Buffer
+	b := newBuilder(f.dir, &bytes.Buffer{}, &stderr)
+	if code := b.main("v1.0.0", []string{"go", "v1.0.0"}); code != 2 || stderr.String() != "gavel build: run ./build.sh, which passes the gavel version it pins\n" {
+		t.Fatalf("old form: exit %d: %s", code, &stderr)
+	}
+}
+
 // TestDocArguments refuses every argument but one help flag, with exit 2,
 // before any check and with no write.
 func TestDocArguments(t *testing.T) {
@@ -183,24 +229,5 @@ func TestDocChildSentence(t *testing.T) {
 	writeFiles(t, f.dir, map[string]string{"AGENTS.md": "# AGENTS.md\n\n" + pointer})
 	if out, errOut, code := f.build(); code != 1 || !strings.Contains(errOut, "a child repository allows them nowhere") {
 		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-	}
-}
-
-// TestDocManifest refuses a DOC build in a folder whose manifest names
-// another stack, while help still works there.
-func TestDocManifest(t *testing.T) {
-	t.Parallel()
-	f := newDocFix(t)
-	writeFiles(t, f.dir, map[string]string{"go.mod": "module example.com/doc\n"})
-	want := "build: found go.mod, which names the go stack, but build.sh is the doc launcher; keep one stack\n"
-	if out, errOut, code := f.build(); code != 1 || errOut != want || out != "" {
-		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-	}
-	if out, errOut, code := f.build("--help"); code != 0 || errOut != "" || !strings.Contains(out, "--tree=TREE") {
-		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-	}
-	code, err := os.ReadFile("build.go")
-	if err != nil || bytes.Contains(code, []byte("does not build the")) {
-		t.Fatal("build.go still refuses a stack", err)
 	}
 }
