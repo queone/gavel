@@ -2,6 +2,25 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.38.0
+
+Changed:
+- The review rule on fixing a whole kind of hole gains a second sentence: when that kind recurs in a
+  later round, the agent shows why the next fix covers every in-scope case, or asks the Director before
+  making it. Review rounds 4 to 8 of the v0.34.0 Go build move each patched one more path of a kind that
+  no source check could cover; this rule would have stopped that at round 5.
+
+Decisions:
+- The rule keeps the option to ask the Director to put a kind out of scope.
+- A recurrence that the agent can show is fully covered, such as a rename where it removes the old name
+  and compiles every affected target, needs no question.
+- Only the next fix waits for the Director; other work goes on.
+- There is no limit on review rounds; the existing cap stays as it is.
+
+Risks:
+- After release, the next review loop that finds a kind again should show the coverage or ask the
+  Director before the next fix.
+
 ## v0.37.0
 
 Changed:

@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.38.0 | Show coverage or ask when a fixed kind of hole recurs (AC38) |
 | 0.37.0 | Install development Go builds into a private folder (AC37) |
 | 0.36.1 | Let the index writer move the root ownership line (AC36) |
 | 0.36.0 | Label builds from a changed checkout as vX.Y.Z+dirty (AC35) |

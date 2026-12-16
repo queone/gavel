@@ -63,11 +63,6 @@ Highest IE number used: 28
   - Each AC that moves work into `gavel` also moves that work's tests into Go unit tests in `internal/build`.
     `buildtest/` keeps only the launcher tests and one end-to-end build per stack. This replaces IE23.
 
-- IE25: Tighten the canon review rule "Fix the kind of hole a finding shows across the whole change" in each
-  master that holds it, to: "Fix the kind of hole a finding shows across the whole change. When a later round
-  finds a new case of a kind you fixed, reassess the design: show why your fix closes the kind, or ask the
-  Director." Named mistake: review rounds 4 to 8 of AC 33, the Go build move.
-
 - IE28: When the Rust and Swift builds move into gavel, give them the Go rule: only a clean, tagged commit
   installs into the shared bin folder, and any other build installs into a private folder for that
   repository.

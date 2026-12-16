@@ -118,6 +118,8 @@ Edit local sections below those headings here.
 - For a change, ask the reviewer to check scope, side effects, and each Summary promise.
 - Leave a finding on the wording of a plan's test to the code review.
 - Fix the kind of hole a finding shows across the whole change, or ask the Director to put that kind out of scope.
+  If that kind recurs in a later round, show why the next fix covers every in-scope case, or ask the Director
+  before making it.
 - Open each review request with the Director's own words and the text of each `plan.md` idea they name.
 - List together each choice the request did not make, yours or one the reviewer names; ask a numbered
   question, with your recommendation, only where the Director has a real choice.
