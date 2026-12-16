@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.46.0 | Run Go prep and release in gavel, reading go.mod with Go's parser (AC46) |
 | 0.45.0 | Run Rust prep and release in gavel with no prep build (AC45) |
 | 0.44.0 | Run Swift prep and release in gavel with no prep build (AC44) |
 | 0.43.0 | Run DOC prep in gavel through the shared launcher (AC43) |

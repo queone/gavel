@@ -78,13 +78,18 @@ func (b *builder) main(version string, args []string) int {
 		}
 		return b.status(b.markdownChecks())
 	}
-	if stack == "swift" || stack == "rust" {
-		// As the Swift and Rust mains route them, before the build flags and
-		// the manifest check.
+	if stack == "swift" || stack == "rust" || stack == "go" {
+		// As the Swift, Rust and Go mains route them, before the build flags
+		// and the manifest check. The Go main sent any v*.*.* to the release,
+		// which refuses one that is not strict.
+		shape := swiftReleaseShape
+		if stack == "go" {
+			shape = goReleaseShape
+		}
 		if len(args) > 2 && args[2] == "prep" {
 			return b.prepMain(args[3:])
 		}
-		if len(args) > 2 && swiftReleaseShape.MatchString(args[2]) {
+		if len(args) > 2 && shape.MatchString(args[2]) {
 			return b.releaseMain(args[2:])
 		}
 	}

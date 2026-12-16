@@ -40,9 +40,9 @@ func TestSharedMasterSections(t *testing.T) {
 		return part
 	}
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if !prepInGavel(stack) {
-			// Go is the base, so its sections need only their markers;
-			// TestVersionProbeOutput and the release tests check what they do.
+		if stack == "go" {
+			// Go is the base, so its sections need only their markers. They
+			// stay, unused, until the Bash prep and release are cut.
 			for _, name := range []string{"version probe deadline", "bare identifier scan", "plan.md check", "CHANGELOG checks",
 				"AC cleanup", "release core", "clean-tag prep", "drift notice"} {
 				section(t, master, name)
@@ -317,24 +317,23 @@ func checkMessages(t *testing.T, dir, tag string, release bool, extraPrepFlags .
 	}
 }
 
-// docShellGit names why a DOC, Swift or Rust case that fakes git with a shell
-// function moved to the unit tests.
-const docShellGit = "the DOC, Swift and Rust prep run in gavel, which a shell git function cannot reach; see internal/build/docprep_test.go"
+// docShellGit names why a case that fakes git with a shell function moved to
+// the unit tests.
+const docShellGit = "prep runs in gavel, which a shell git function cannot reach; see internal/build/docprep_test.go and goprep_test.go"
 
-// releaseMoved names why a DOC, Swift or Rust case that replaces a release
-// shell function moved to the unit tests.
-const releaseMoved = "the DOC, Swift and Rust releases run in gavel; see internal/build/docrelease_test.go, swiftprep_test.go and rustprep_test.go"
+// releaseMoved names why a case that replaces a release shell function moved
+// to the unit tests.
+const releaseMoved = "the releases run in gavel; see internal/build/docrelease_test.go, swiftprep_test.go, rustprep_test.go and goprep_test.go"
 
-// prepInGavel reports whether gavel runs the stack's prep and release, so
-// its master holds no Bash prep, release or Markdown scan.
-func prepInGavel(stack string) bool { return stack != "go" }
+// prepInGavel reports whether gavel runs the stack's prep and release. It now
+// holds for every stack; the Go master's Bash prep and release no longer run.
+func prepInGavel(string) bool { return true }
 
-// isDocProject reports whether dir holds the DOC, Swift or Rust launcher,
-// whose prep runs in gavel.
+// isDocProject reports whether dir holds a launcher whose prep runs in gavel.
 func isDocProject(t *testing.T, dir string) bool {
 	t.Helper()
 	script := mustRead(t, filepath.Join(dir, "build.sh"))
-	for _, stack := range []string{"doc", "swift", "rust"} {
+	for _, stack := range []string{"doc", "swift", "rust", "go"} {
 		if bytes.Contains(script, []byte("\n_build_stack="+stack+"\n")) {
 			return true
 		}

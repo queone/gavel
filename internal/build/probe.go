@@ -115,7 +115,7 @@ var bareURL = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Z
 // when the file readme exists, its Usage block; an empty readme checks none.
 // module is the URL that line 3 names, without a scheme; an empty module, for
 // Swift, checks only the form of line 3.
-func (b *builder) validateHelp(binary, utility, declared, module, readme string) error {
+func (b *builder) validateHelp(binary, utility, declared, module, readme string, onlyRegular bool) error {
 	fail := func(msg string) error { return fmt.Errorf("utility %s: %s", utility, msg) }
 	dir, err := b.probeDir("help")
 	if err != nil {
@@ -222,6 +222,12 @@ func (b *builder) validateHelp(binary, utility, declared, module, readme string)
 	// and reads only a regular file, so a pipe or device cannot stall the build.
 	path := filepath.Join(b.dir, readme)
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	// The Go release, as Bash's [ -f ] after the probes, compares only a
+	// regular file or a link to one, so it cannot refuse after the commit
+	// for a README the build would refuse.
+	if info, err := os.Stat(path); onlyRegular && (err != nil || !info.Mode().IsRegular()) {
 		return nil
 	}
 	data, err := readRegular(path)

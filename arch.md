@@ -159,9 +159,9 @@ dated `vYY.MM.DDa` tags.
 
 ### Shared prep and release checks
 
-The Go script holds six sections for the identifier scan, plan check, changelog checks, AC
-cleanup, clean-tag check and release code. DOC, Swift and Rust prep and release run the Go port of
-those sections in `gavel build`, with the same checks, so their scripts hold none of them.
+The Go script still holds six sections for the identifier scan, plan check, changelog checks, AC
+cleanup, clean-tag check and release code, but no command runs them. Prep and release for every
+stack run the Go port of those sections in `gavel build`, with the same checks.
 The identifier scan waits for
 `git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
 even if it returned some paths. Git lists only candidate Markdown paths. The scan
@@ -234,9 +234,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### Builds through `gavel build`
 
-- The Go script keeps prep and release in Bash. Every other Go command, and every DOC, Rust and
-  Swift command, runs the launcher, which passes the script's arguments to
-  `gavel build <stack> <pin>`. The four launchers differ only in their `_build_stack` line, and all
+- Every command of every stack, prep and the release included, runs the launcher, which passes the
+  script's arguments to `gavel build <stack> <pin>`. The four launchers differ only in their `_build_stack` line, and all
   pin the same `gavel`.
 - `_build_pin` names a `gavel` release. The launcher runs its own copy from
   `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/<pin>/<uname -s>-<uname -m>/gavel`, or `gavel.exe` on
@@ -289,6 +288,23 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - The Codex sandbox keeps its throwaway install folder, even for a release commit. Outside the sandbox,
   `staticcheck` still installs into the bin folder. A repository gets this rule when its pin moves to
   v0.37.0; a child on an older pin keeps the old install.
+
+### The Go prep and release
+
+- Go prep and release keep the Bash checks, order, messages, streams and exit codes. Their errors
+  print plain, with no color. Prep may run with a detached `HEAD`; the release may not.
+- Prep refuses a version target that is a symbolic link or sits under one, before its first write and
+  again just before it writes that file, as it does for `CHANGELOG.md`. Bash wrote through the link.
+- `gavel` pins `GOTOOLCHAIN` from `go.mod` with `GOTOOLCHAIN=local go mod edit -json`, for the build
+  and the release, so a trailing comment is not part of the version. Go prep in `gavel` runs no `go`
+  command. A `toolchain` line sets the pin when it starts with `go` and a digit; any other `toolchain`
+  value, such as `default`, keeps the caller's. With no `toolchain` line, the `go` line sets it, with
+  `.0` added to `X.Y`. With no `go.mod`, or neither line, the caller's value stays. A `go.mod` that Go
+  cannot parse stops with Go's error. If `go` cannot start, the pin is left alone.
+- After the commit and before the tag, the release compiles each utility once from the committed
+  tree with `-mod=readonly -buildvcs=true`, checks its version, help and build record, and installs
+  every utility into `$(go env GOPATH)/bin`. A library compiles nothing. With an upstream, the release
+  pushes the branch with `git push origin`, as Rust's does.
 
 ### The Rust build
 

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -31,7 +33,9 @@ func (b *builder) goBuild(verbose bool) error {
 	if err := b.buildChildren(); err != nil {
 		return err
 	}
-	b.pinToolchain()
+	if err := b.pinToolchain(); err != nil {
+		return err
+	}
 	if b.noPackage() {
 		fmt.Fprintf(b.stdout, "\n%s\n\n", b.yel7("==> Skip Go steps: no .go files yet"))
 		return b.markdownChecks()
@@ -201,7 +205,7 @@ func (b *builder) goBuild(verbose bool) error {
 		if module == "" {
 			return fmt.Errorf("utility %s: help probe needs the module line in go.mod", target)
 		}
-		if err := b.validateHelp(compiled, target, versions[i], module, "cmd/"+target+"/README.md"); err != nil {
+		if err := b.validateHelp(compiled, target, versions[i], module, "cmd/"+target+"/README.md", false); err != nil {
 			return err
 		}
 	}
@@ -422,39 +426,48 @@ func tmpRoot(dir string) string {
 }
 
 // pinToolchain sets GOTOOLCHAIN from go.mod's toolchain or go directive;
-// otherwise it leaves it as it is.
-func (b *builder) pinToolchain() {
-	data, err := os.ReadFile(filepath.Join(b.dir, "go.mod"))
-	if err != nil {
-		return
+// otherwise it leaves it as it is. Go's own parser reads the two lines, through
+// go mod edit -json with the local toolchain, so a trailing comment stays out
+// of the pin and reading never downloads a toolchain. A go.mod that Go cannot
+// parse fails with Go's error. Without go.mod, or without a go command to read
+// it, there is nothing to pin.
+func (b *builder) pinToolchain() error {
+	if _, err := os.Stat(filepath.Join(b.dir, "go.mod")); err != nil {
+		return nil
 	}
-	directive, toolchain := "", ""
-	for line := range strings.Lines(string(data)) {
-		statement, _, _ := strings.Cut(line, "//")
-		fields := strings.Fields(statement)
-		if len(fields) != 2 {
-			continue
+	cmd := b.command("go", "mod", "edit", "-json", "go.mod")
+	cmd.Env = append(slices.Clone(cmd.Env), "GOTOOLCHAIN=local")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, b.stderr
+	if err := b.run(cmd); err != nil {
+		// A go that cannot start leaves the pin alone, and the first go
+		// command that needs it reports why. Go's own refusal is printed.
+		if cmd.Process == nil {
+			return nil
 		}
-		switch {
-		case fields[0] == "toolchain" && toolchain == "":
-			toolchain = fields[1]
-		case fields[0] == "go" && directive == "":
-			directive = fields[1]
+		if _, ok := errors.AsType[*exec.ExitError](err); ok {
+			return errQuiet
 		}
+		return fmt.Errorf("build: read go.mod: %v", err)
 	}
-	if toolchain != "" {
-		if regexp.MustCompile(`^go[0-9]`).MatchString(toolchain) {
-			b.setenv("GOTOOLCHAIN", toolchain)
+	var mod struct{ Go, Toolchain string }
+	if err := json.Unmarshal(out.Bytes(), &mod); err != nil {
+		return fmt.Errorf("build: read go.mod: go mod edit -json printed invalid JSON: %v", err)
+	}
+	if mod.Toolchain != "" {
+		if regexp.MustCompile(`^go[0-9]`).MatchString(mod.Toolchain) {
+			b.setenv("GOTOOLCHAIN", mod.Toolchain)
 		}
-		return
+		return nil
 	}
-	if directive == "" {
-		return
+	if mod.Go == "" {
+		return nil
 	}
-	if regexp.MustCompile(`^[0-9]+\.[0-9]+$`).MatchString(directive) {
-		directive += ".0"
+	if regexp.MustCompile(`^[0-9]+\.[0-9]+$`).MatchString(mod.Go) {
+		mod.Go += ".0"
 	}
-	b.setenv("GOTOOLCHAIN", "go"+directive)
+	b.setenv("GOTOOLCHAIN", "go"+mod.Go)
+	return nil
 }
 
 // noPackage reports whether the repository has no Go code yet: no tracked or
@@ -525,7 +538,15 @@ var versionToken = regexp.MustCompile(`^[[:alnum:]_\x{80}-\x{10FFFF}]+|^"([^"\\]
 // without the Go toolchain, and returns the value of a lone string literal.
 // A newline ends a declaration, as Go's semicolon rule does.
 func programVersion(data []byte) (int, string) {
-	state, endmark, value := "", "", ""
+	count, value, _ := programVersionAt(data)
+	return count, value
+}
+
+// programVersionAt is programVersion that also returns the byte offset of the
+// first declaration's value, after its opening quote, as the Bash reader's
+// position did.
+func programVersionAt(data []byte) (int, string, int) {
+	state, endmark, value, offset, start := "", "", "", 0, 0
 	group, valid := false, false
 	parens, count := 0, 0
 	finish := func() {
@@ -568,7 +589,7 @@ func programVersion(data []byte) (int, string) {
 			state = "literal"
 			// An unterminated quote is a token of its own, with no value.
 			if count == 1 && len(t) >= 2 {
-				value = t[1 : len(t)-1]
+				value, offset = t[1:len(t)-1], start+1
 			}
 		default:
 			state = "other"
@@ -576,7 +597,10 @@ func programVersion(data []byte) (int, string) {
 	}
 	text := string(data)
 	text = strings.TrimSuffix(text, "\n")
+	consumed := 0 // the bytes of the lines before this one
 	for line := range strings.SplitSeq(text, "\n") {
+		end := consumed + len(line)
+		consumed = end + 1
 		for line != "" {
 			if endmark != "" {
 				i := strings.Index(line, endmark)
@@ -603,6 +627,7 @@ func programVersion(data []byte) (int, string) {
 				continue
 			}
 			loc := versionToken.FindStringIndex(line)
+			start = end - len(line)
 			token(line[:loc[1]])
 			line = line[loc[1]:]
 		}
@@ -611,7 +636,7 @@ func programVersion(data []byte) (int, string) {
 	if !valid {
 		value = ""
 	}
-	return count, value
+	return count, value, offset
 }
 
 // regularOrAbsent fails when path exists and is not a regular file.

@@ -227,7 +227,9 @@ func sortedLines(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// TestPinToolchain sets GOTOOLCHAIN from go.mod as the Bash build did.
+// TestPinToolchain sets GOTOOLCHAIN from go.mod as Go's own parser reads
+// it: a trailing comment stays out of the pin, and a go.mod that Go cannot
+// parse fails with Go's error.
 func TestPinToolchain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, gomod, preset, want string }{
@@ -237,9 +239,11 @@ func TestPinToolchain(t *testing.T) {
 		{"two-part go directive gains .0", "module example.com/widget\n\ngo 1.27\n", "", "go1.27.0"},
 		{"prerelease go directive passes through", "module example.com/widget\n\ngo 1.28rc1\n", "", "go1.28rc1"},
 		{"pin replaces a preset value", "module example.com/widget\n\ngo 1.27.0\n", "local", "go1.27.0"},
+		{"a newer Go is read without a download", "module example.com/widget\n\ngo 1.99.0\ntoolchain go1.99.1\n", "auto", "go1.99.1"},
 		{"no go directive leaves the preset", "module example.com/widget\n", "local", "local"},
 		{"missing go.mod leaves the preset", "", "local", "local"},
-		{"non-version toolchain directive leaves the preset", "module example.com/widget\n\ngo 1.27.0\ntoolchain default\n", "local", "local"},
+		{"non-version toolchain directive leaves the preset", "module example.com/widget\n\ngo 1.27.0\ntoolchain default\n", "go1.20.0", "go1.20.0"},
+		{"a line Go refuses fails", "module example.com/widget\n\ngo 1.27 extra\n", "local", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -247,14 +251,56 @@ func TestPinToolchain(t *testing.T) {
 			if tc.gomod != "" {
 				writeFiles(t, dir, map[string]string{"go.mod": tc.gomod})
 			}
-			b := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{})
-			b.env = []string{"GOTOOLCHAIN=" + tc.preset}
-			b.pinToolchain()
-			if got := b.getenv("GOTOOLCHAIN"); got != tc.want {
-				t.Fatalf("GOTOOLCHAIN=%q, want %q", got, tc.want)
+			var stderr bytes.Buffer
+			b := newBuilder(dir, &bytes.Buffer{}, &stderr)
+			b.env = []string{"GOTOOLCHAIN=" + tc.preset, "PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+			err := b.pinToolchain()
+			if tc.want == "" {
+				if err == nil || !strings.Contains(stderr.String(), "go directive expects exactly one argument") || b.getenv("GOTOOLCHAIN") != tc.preset {
+					t.Fatalf("err %v, GOTOOLCHAIN=%q:\n%s", err, b.getenv("GOTOOLCHAIN"), &stderr)
+				}
+				return
+			}
+			if got := b.getenv("GOTOOLCHAIN"); err != nil || got != tc.want {
+				t.Fatalf("GOTOOLCHAIN=%q, want %q (%v):\n%s", got, tc.want, err, &stderr)
 			}
 		})
 	}
+	// A go that cannot start, found or not, leaves the pin alone.
+	for name, bin := range map[string]string{"missing": "", "no interpreter": "#!/nonexistent/sh\n"} {
+		t.Run("go that cannot start: "+name, func(t *testing.T) {
+			t.Parallel()
+			dir, path := t.TempDir(), t.TempDir()
+			writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.27.0\n"})
+			if bin != "" {
+				writeFiles(t, path, map[string]string{"go": bin})
+				if err := os.Chmod(filepath.Join(path, "go"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stderr bytes.Buffer
+			b := newBuilder(dir, &bytes.Buffer{}, &stderr)
+			b.env = []string{"GOTOOLCHAIN=local", "PATH=" + path}
+			if err := b.pinToolchain(); err != nil || b.getenv("GOTOOLCHAIN") != "local" || stderr.Len() > 0 {
+				t.Fatalf("err %v, GOTOOLCHAIN=%q:\n%s", err, b.getenv("GOTOOLCHAIN"), &stderr)
+			}
+		})
+	}
+	// A go that starts, but whose stderr cannot be copied, fails the pin.
+	t.Run("stderr copy fails", func(t *testing.T) {
+		t.Parallel()
+		dir, path := t.TempDir(), t.TempDir()
+		writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.27.0\n"})
+		writeFiles(t, path, map[string]string{"go": "#!/bin/sh\necho warning >&2\necho '{\"Go\":\"1.27.0\"}'\n"})
+		if err := os.Chmod(filepath.Join(path, "go"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b := newBuilder(dir, &bytes.Buffer{}, failOn{"warning", &bytes.Buffer{}})
+		b.env = []string{"GOTOOLCHAIN=local", "PATH=" + path}
+		if err := b.pinToolchain(); err == nil || !strings.HasPrefix(err.Error(), "build: read go.mod: ") || b.getenv("GOTOOLCHAIN") != "local" {
+			t.Fatalf("err %v, GOTOOLCHAIN=%q", err, b.getenv("GOTOOLCHAIN"))
+		}
+	})
 }
 
 // TestChildKeepsToolchain builds a child before the parent pins its own Go

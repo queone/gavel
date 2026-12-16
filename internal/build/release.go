@@ -16,10 +16,12 @@ import (
 
 // releaseShape is the loose form of a release version that the DOC launcher
 // sends to the release, so that the release refuses a malformed version.
-// swiftReleaseShape is the form that the Swift and Rust mains send there.
+// swiftReleaseShape is the form that the Swift and Rust mains send there, and
+// goReleaseShape the glob v*.*.* of the Go main.
 var (
 	releaseShape      = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$`)
 	swiftReleaseShape = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+	goReleaseShape    = regexp.MustCompile(`(?s)^v.*\..*\..*$`)
 )
 
 var (
@@ -40,12 +42,13 @@ const (
 // errFailed ends a release step whose message is already printed.
 var errFailed = errors.New("release step failed")
 
-// release holds one DOC, Swift or Rust release run, as the Bash release kept
-// it in globals.
+// release holds one DOC, Swift, Rust or Go release run, as the Bash release
+// kept it in globals.
 type release struct {
 	b        *builder
 	swift    bool // the Swift release: a strict version, the child check and a lightweight tag
 	rust     bool // the Rust release: as Swift, with the Cargo.toml version check
+	golang   bool // the Go release: as Rust, with Go's checks and its utilities built before the tag
 	tag      string
 	message  string
 	tree     string   // --tree, the tree prep prepared
@@ -59,7 +62,7 @@ type release struct {
 // The Swift and Rust rel_main check --tree before the tag, and only a strict
 // tag.
 func (b *builder) releaseMain(args []string) int {
-	strict := b.stack == "swift" || b.stack == "rust"
+	strict := b.stack == "swift" || b.stack == "rust" || b.stack == "go"
 	usage, rule := releaseUsage, "strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa"
 	valid := isReleaseVersion
 	if strict {
@@ -69,7 +72,10 @@ func (b *builder) releaseMain(args []string) int {
 		fmt.Fprintln(b.stderr, usage)
 		return 2
 	}
-	r := &release{b: b, swift: b.stack == "swift", rust: b.stack == "rust", tag: args[0], message: args[1], approved: b.approved}
+	r := &release{b: b, swift: b.stack == "swift", rust: b.stack == "rust", golang: b.stack == "go", tag: args[0], message: args[1], approved: b.approved}
+	// The release's version probe wants the exact version, even in gavel's
+	// own checkout.
+	b.worktree = false
 	for _, arg := range args[2:] {
 		switch {
 		case arg == "-y" || arg == "--yes":
@@ -107,6 +113,15 @@ func (b *builder) releaseMain(args []string) int {
 	}
 	// The Bash release runs Git with the caller's GIT_OPTIONAL_LOCKS.
 	b.useCallerLocks()
+	// The Go main pinned the toolchain before the release's first go command.
+	if r.golang {
+		if err := b.pinToolchain(); err != nil {
+			if err.Error() != "" {
+				fmt.Fprintln(b.stderr, err)
+			}
+			return 1
+		}
+	}
 	if r.coreMain() != nil {
 		return 1
 	}
@@ -154,9 +169,14 @@ func awkQuote(text string) string { return goQuote(strings.TrimSuffix(text, "\n"
 // shellQuote quotes one shell argument in single quotes.
 func shellQuote(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
-// fail prints a release failure in red on standard error.
+// fail prints a release failure on standard error: in red, but plain in Go,
+// whose Bash _failure printed no color.
 func (b *builder) fail(format string, args ...any) error {
-	fmt.Fprintln(b.stderr, b.red3(fmt.Sprintf(format, args...)))
+	text := fmt.Sprintf(format, args...)
+	if b.stack != "go" {
+		text = b.red3(text)
+	}
+	fmt.Fprintln(b.stderr, text)
 	return errFailed
 }
 
@@ -213,20 +233,29 @@ func (r *release) coreMain() error {
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(root, "gavel-release.")
+	prefix := "gavel-release."
+	if r.golang {
+		prefix = "gavel-go-release."
+	}
+	b.mu.Lock()
+	dir, err := os.MkdirTemp(root, prefix)
+	if err == nil {
+		b.owned = dir
+	}
+	b.mu.Unlock()
 	if err != nil {
 		return b.fail("release: create invocation-owned temporary directory failed")
 	}
-	b.mu.Lock()
-	b.owned = dir
-	b.mu.Unlock()
 	stop := b.trapSignalsAfterChild()
 	defer stop()
 	r.dir = dir
 	b.setenv("TMPDIR", root)
 	err = r.run()
-	// As in Bash, a failed removal prints its error but keeps the release's status.
-	_ = b.cleanup()
+	// As in Bash, a failed removal prints its error but keeps the release's
+	// status; the Go release fails a release that passed.
+	if cleanupErr := b.cleanup(); err == nil && cleanupErr != nil && r.golang {
+		err = errFailed
+	}
 	return err
 }
 
@@ -277,7 +306,7 @@ func (r *release) run() error {
 	if err := r.validate(); err != nil {
 		return err
 	}
-	branch, head, err := b.checkedHead("release")
+	branch, head, err := b.checkedHead("release", false)
 	if err != nil {
 		return err
 	}
@@ -330,7 +359,7 @@ func (r *release) run() error {
 	if r.approved != nil {
 		r.approved()
 	}
-	currentBranch, currentHead, err := b.checkedHead("release")
+	currentBranch, currentHead, err := b.checkedHead("release", false)
 	if err != nil {
 		return err
 	}
@@ -384,8 +413,15 @@ func (r *release) run() error {
 			return b.fail("  %s", undo)
 		}
 	}
+	// The Go release compiles, checks and installs its utilities before the tag.
+	if r.golang {
+		if err := r.goAfterCommit(); err != nil {
+			return err
+		}
+		completed += ", release compilation and installation"
+	}
 	// A DOC release makes an annotated tag that holds the release message; a
-	// Swift or Rust release makes a lightweight tag.
+	// Swift, Rust or Go release makes a lightweight tag.
 	if err := r.step("git tag", completed, r.tagArgs()...); err != nil {
 		return err
 	}
@@ -403,8 +439,8 @@ func (r *release) run() error {
 }
 
 // strict reports whether the release takes only a strict version and makes a
-// lightweight tag, as the Swift and Rust releases do.
-func (r *release) strict() bool { return r.swift || r.rust }
+// lightweight tag, as the Swift, Rust and Go releases do.
+func (r *release) strict() bool { return r.swift || r.rust || r.golang }
 
 // tagArgs is the git tag command of _release_stack_tag.
 func (r *release) tagArgs() []string {
@@ -414,9 +450,13 @@ func (r *release) tagArgs() []string {
 	return []string{"tag", "-a", r.tag, "-m", r.message, "--cleanup=verbatim"}
 }
 
-// validate repeats the version, message and Git checks of the release.
+// validate repeats the version, message and Git checks of the release. The
+// Go release checks the work tree here, and the rest in goValidatePrepared.
 func (r *release) validate() error {
 	b := r.b
+	if r.golang {
+		return b.ensureGitRepo("release")
+	}
 	switch {
 	case r.strict() && !strictTag.MatchString(r.tag):
 		return b.fail("release: version must match strict vMAJOR.MINOR.PATCH")
@@ -443,7 +483,7 @@ func (r *release) choosePush() {
 	r.push = []string{"push", "-u", "origin", "HEAD"}
 	if _, code := r.b.gitOut(true, nil, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); code == 0 {
 		r.push = []string{"push", "origin", "HEAD"}
-		if r.rust {
+		if r.rust || r.golang {
 			r.push = []string{"push", "origin"}
 		}
 	}
@@ -455,6 +495,9 @@ func (r *release) choosePush() {
 // release then checks the prepared Cargo.toml version.
 func (r *release) validatePrepared() error {
 	b := r.b
+	if r.golang {
+		return r.goValidatePrepared()
+	}
 	if r.strict() {
 		if err := b.childOverrides("release"); err != nil {
 			return err
@@ -592,6 +635,9 @@ func (r *release) preview(retry bool, head, base, candidate string) error {
 		fmt.Fprintln(b.stdout, "- git add -A and verify the staged tree")
 		fmt.Fprintf(b.stdout, "- git commit --cleanup=verbatim -m %s and verify the committed tree\n", awkQuote(r.message))
 	}
+	if r.golang {
+		r.goSequence()
+	}
 	if r.strict() {
 		fmt.Fprintf(b.stdout, "- git tag %s\n", r.tag)
 	} else {
@@ -694,10 +740,16 @@ func (r *release) step(name, completed string, args ...string) error {
 
 // checkedHead checks the branch policy and returns HEAD's branch ref and
 // commit; the commit is empty before the first commit. Release always needs
-// an attached branch.
-func (b *builder) checkedHead(prefix string) (string, string, error) {
+// an attached branch; Go prep, with detached, also takes a detached commit.
+func (b *builder) checkedHead(prefix string, detached bool) (string, string, error) {
 	branchRef, code := b.gitOut(true, nil, "symbolic-ref", "-q", "HEAD")
 	switch {
+	case code == 1 && detached:
+		commit, code := b.gitOut(true, nil, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+		if code != 0 || commit == "" {
+			return "", "", b.fail("%s: cannot read HEAD", prefix)
+		}
+		return "", commit, nil
 	case code == 1:
 		return "", "", b.fail("%s: HEAD is detached; check out the release branch and rerun the %s command", prefix, prefix)
 	case code != 0 || !strings.HasPrefix(branchRef, "refs/heads/"):

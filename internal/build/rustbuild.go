@@ -190,7 +190,7 @@ func (b *builder) rustPhases(verbose bool, root, target string, sandboxed, noPac
 		if url == "" {
 			return fmt.Errorf("utility %s: help probe needs repository in the [package] table of Cargo.toml; add the utility's URL", bin.name)
 		}
-		if err := b.validateHelp(compiled, bin.name, bin.version, url, "src/bin/"+bin.name+"/README.md"); err != nil {
+		if err := b.validateHelp(compiled, bin.name, bin.version, url, "src/bin/"+bin.name+"/README.md", false); err != nil {
 			return err
 		}
 	}

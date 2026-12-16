@@ -81,9 +81,13 @@ func (b *builder) prepMain(args []string) int {
 		usage, short = swiftPrepUsage, `usage: prep vX.Y.Z "release message"`
 	case "rust":
 		usage, short, quote = rustPrepUsage, `usage: prep vX.Y.Z "release message"`, sedQuote
+	case "go":
+		usage, short = goPrepUsage, `usage: prep vX.Y.Z "release message" [--dry-run|-n]`
 	}
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
-		if b.errexitWrite(usage) != nil {
+		// The Go prep_main also ran under errexit.
+		if _, err := fmt.Fprint(b.stdout, usage); err != nil && (b.errexit() || b.stack == "go") {
+			fmt.Fprintln(b.stderr, err)
 			return 1
 		}
 		return 0
@@ -110,7 +114,11 @@ func (b *builder) prepMain(args []string) int {
 		b.fail("%s", short)
 		return 2
 	}
-	if b.prepRun(dry, verbose, positional[0], positional[1]) != nil {
+	run := b.prepRun
+	if b.stack == "go" {
+		run = func(dry, _ bool, version, message string) error { return b.goPrepRun(dry, version, message) }
+	}
+	if run(dry, verbose, positional[0], positional[1]) != nil {
 		return 1
 	}
 	return 0
@@ -167,7 +175,7 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	if _, code := b.gitOut(true, nil, "rev-parse", "-q", "--verify", "refs/tags/"+version); code == 0 {
 		return b.fail("prep: tag %s already exists", version)
 	}
-	_, base, err := b.checkedHead("prep")
+	_, base, err := b.checkedHead("prep", false)
 	if err != nil {
 		return err
 	}
@@ -195,8 +203,8 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 			return errFailed
 		}
 	}
-	if err := b.changelogPrepCheck(p.stripped); err != nil {
-		return err
+	if reason := b.changelogPrepReason(p.stripped, "CHANGELOG.md"); reason != "" {
+		return b.fail("prep: %s", reason)
 	}
 	current := ""
 	if p.rust {
@@ -281,12 +289,13 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	return err
 }
 
-// changelogPrepCheck is _changelog_prep_check: CHANGELOG.md is a regular file
-// in the canonical shape with no row for version yet.
-func (b *builder) changelogPrepCheck(version string) error {
+// changelogPrepReason is _changelog_prep_check: CHANGELOG.md is a regular
+// file in the canonical shape with no row for version yet. It returns the
+// reason it fails, naming the file as shown, or "".
+func (b *builder) changelogPrepReason(version, shown string) string {
 	path := filepath.Join(b.dir, "CHANGELOG.md")
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return b.fail("prep: no canonical CHANGELOG.md target was found")
+		return "no canonical CHANGELOG.md target was found"
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -294,7 +303,7 @@ func (b *builder) changelogPrepCheck(version string) error {
 		fmt.Fprintln(b.stderr, err)
 	}
 	if err != nil || !changelogShape(data) {
-		return b.fail("prep: CHANGELOG.md does not use the canonical changelog heading and two-column table shape")
+		return shown + " does not use the canonical changelog heading and two-column table shape"
 	}
 	count := 0
 	for _, line := range changelogLines(data) {
@@ -304,9 +313,9 @@ func (b *builder) changelogPrepCheck(version string) error {
 		}
 	}
 	if count != 0 {
-		return b.fail("prep: CHANGELOG.md already has a row for %s (prep is not idempotent on CHANGELOG)", version)
+		return fmt.Sprintf("%s already has a row for %s (prep is not idempotent on CHANGELOG)", shown, version)
 	}
-	return nil
+	return ""
 }
 
 // acRefs is _prep_parse_ac_refs: the numbers of AC references in message,
@@ -434,23 +443,11 @@ func (p *prep) apply(tmp string) error {
 			return err
 		}
 	}
-	if err := p.insertRow(); err != nil {
-		return err
+	if reason := p.insertRow("CHANGELOG.md"); reason != "" {
+		return b.fail("prep: %s", reason)
 	}
-	for i, path := range p.acfiles {
-		if err := unlink(path); err != nil {
-			fmt.Fprintln(b.stderr, err)
-			fmt.Fprintf(b.stderr, "prep: delete %s: failed\n", path)
-			return errFailed
-		}
-		// As in _prep_delete_ac_files, a failed write prints its error, and
-		// the last one's status is the deletion step's.
-		if _, err := fmt.Fprintf(b.stdout, "prep: deleted %s\n", path); err != nil {
-			fmt.Fprintln(b.stderr, err)
-			if i == len(p.acfiles)-1 {
-				return errFailed
-			}
-		}
+	if err := p.deleteACFiles(); err != nil {
+		return err
 	}
 	if p.after, err = b.captureTree(tmp, "after.index", p.base, "prep"); err != nil {
 		return err
@@ -517,20 +514,42 @@ func gitWord(stack string) string {
 	return "Git"
 }
 
+// deleteACFiles is _prep_delete_ac_files.
+func (p *prep) deleteACFiles() error {
+	b := p.b
+	for i, path := range p.acfiles {
+		if err := unlink(path); err != nil {
+			fmt.Fprintln(b.stderr, err)
+			fmt.Fprintf(b.stderr, "prep: delete %s: failed\n", path)
+			return errFailed
+		}
+		// As in _prep_delete_ac_files, a failed write prints its error, and
+		// the last one's status is the deletion step's.
+		if _, err := fmt.Fprintf(b.stdout, "prep: deleted %s\n", path); err != nil {
+			fmt.Fprintln(b.stderr, err)
+			if i == len(p.acfiles)-1 {
+				return errFailed
+			}
+		}
+	}
+	return nil
+}
+
 // insertRow is _prep_apply_changelog_insert: the release row goes right after
-// the Unreleased row, and the file is rewritten in place.
-func (p *prep) insertRow() error {
+// the Unreleased row, and the file is rewritten in place. It returns the
+// reason it fails, naming the file as shown, or "".
+func (p *prep) insertRow(shown string) string {
 	b := p.b
 	path := filepath.Join(b.dir, "CHANGELOG.md")
 	if isLink(path) {
-		return b.fail("prep: CHANGELOG.md is a symbolic link; use a regular file for CHANGELOG.md")
+		return shown + " is a symbolic link; use a regular file for CHANGELOG.md"
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		fmt.Fprintln(b.stderr, err)
 	}
 	if err != nil || !changelogShape(data) {
-		return b.fail("prep: CHANGELOG.md does not use the canonical changelog heading and two-column table shape")
+		return shown + " does not use the canonical changelog heading and two-column table shape"
 	}
 	var out bytes.Buffer
 	done := false
@@ -542,9 +561,9 @@ func (p *prep) insertRow() error {
 		}
 	}
 	if err := os.WriteFile(path, out.Bytes(), 0o666); err != nil {
-		return b.fail("prep: write failed: CHANGELOG.md")
+		return "write failed: " + shown
 	}
-	return nil
+	return ""
 }
 
 // checkPlannedPaths is _prep_check_planned_paths: Git's changed paths are

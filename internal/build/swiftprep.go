@@ -58,8 +58,11 @@ func (b *builder) childOverrides(label string) error {
 		return nil
 	}
 	scan := b.overrideCandidates
-	if b.stack == "rust" {
+	switch b.stack {
+	case "rust":
 		scan = b.rustOverrideCandidates
+	case "go":
+		scan = b.goOverrideCandidates
 	}
 	candidates, err := scan()
 	if err != nil {
@@ -78,8 +81,11 @@ func (b *builder) childOverrides(label string) error {
 		for i, entry := range entries {
 			if strings.HasPrefix(resolved+"/", dirs[i]+"/") {
 				recovery := overrideRecovery
-				if b.stack == "rust" {
+				switch b.stack {
+				case "rust":
 					recovery = rustOverrideRecovery(dirs[i])
+				case "go":
+					recovery = goOverrideRecovery(dirs[i])
 				}
 				fmt.Fprintf(b.stderr, "%s: %s %s builds against declared child %s; %s\n", label, c.kind, c.path, entry, recovery)
 				found = true

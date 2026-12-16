@@ -223,7 +223,7 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed bool
 		if !p.shared {
 			readme = filepath.Join(p.target, "README.md")
 		}
-		if err := b.validateHelp(artifact, p.name, p.version, "", readme); err != nil {
+		if err := b.validateHelp(artifact, p.name, p.version, "", readme, false); err != nil {
 			return err
 		}
 	}

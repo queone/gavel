@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # build.sh — build launcher and self-contained release / release-prep tooling.
 #
-# The build runs in the gavel version that _build_pin names. Prep and release
-# live here as focused functions behind a guarded main.
+# The build, prep and the release run in the gavel version that _build_pin
+# names. The Bash prep and release functions below no longer run.
 # Requires Bash 5.0 or later; the check below stops an older Bash with an
 # install hint.
 #
@@ -143,7 +143,7 @@ _validate_release_message() { # $1=prefix $2=message
 # --- build launcher ---
 # gavel build runs the build. _build_pin names the gavel version that builds
 # this repository; it moves only in a release that changes what gavel build does.
-_build_pin=v0.45.0
+_build_pin=v0.46.0
 _build_stack=go
 _build_module=github.com/queone/gavel
 
@@ -2872,21 +2872,10 @@ _drift_notice() {
 main() {
   _color_init
   _drift_notice 3>&2 2>/dev/null || :
-  # The build runs in gavel, which pins the toolchain itself. Installing gavel
-  # must not take this repository's pin, which can be older than gavel's.
-  if [ "${1:-}" != prep ] && [[ ${1:-} != v*.*.* ]]; then
-    build_launch "$@"
-    return $?
-  fi
-  _pin_go_toolchain
-
-  if [ "${1:-}" = prep ]; then
-    shift
-    prep_main "$@"
-    return $?
-  fi
-
-  rel_main "$@"
+  # gavel runs the build, prep and the release, and pins the toolchain itself.
+  # Installing gavel must not take this repository's pin, which can be older
+  # than gavel's.
+  build_launch "$@"
 }
 
 rel_main() {

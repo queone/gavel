@@ -377,13 +377,18 @@ func TestGoBuildPinsToolchainFromGoMod(t *testing.T) {
 			}
 		})
 	}
-	t.Run("main pins before prep", func(t *testing.T) {
+	// gavel pins for the release too, and its prep runs no go, so main hands
+	// every command to the launcher with no pin of its own.
+	t.Run("main launches with no pin", func(t *testing.T) {
 		dir := t.TempDir()
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), script, 0o755)
 		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
-		out, err := run(t, dir, "", "-c", "unset GOTOOLCHAIN\nsource ./build.sh\nmain prep -h >/dev/null\nprintf '%s' \"${GOTOOLCHAIN:-}\"\n")
-		if err != nil || out != "go1.27.0" {
-			t.Fatalf("GOTOOLCHAIN after main prep -h=%q err=%v, want go1.27.0", out, err)
+		command := "unset GOTOOLCHAIN\nsource ./build.sh\n_pin_go_toolchain() { echo pinned; }\n" +
+			"build_launch() { printf '%s|%s\\n' \"$*\" \"${GOTOOLCHAIN:-}\"; }\n" +
+			"main prep -h\nmain prep v1.2.3 'update' -n\nmain v1.2.3 'update' --tree=abc\nmain --fix\n"
+		want := "prep -h|\nprep v1.2.3 update -n|\nv1.2.3 update --tree=abc|\n--fix|\n"
+		if out, err := run(t, dir, "", "-c", command); err != nil || out != want {
+			t.Fatalf("main err=%v, got:\n%s\nwant:\n%s", err, out, want)
 		}
 	})
 	// The build pins in gavel, so go run takes no pin from this repository,

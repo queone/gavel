@@ -2,6 +2,37 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.46.0
+
+Changed:
+- A Go project's `./build.sh prep` and its release command run in `gavel build go` through the
+  launcher. The Go master's `main` now sends every command to `gavel build` and pins nothing itself;
+  its Bash prep and release stay in the file, unused, until a later release cuts them.
+- The Go prep and release keep the Bash checks and their order, messages, streams and exit codes: the
+  `programVersion` and README usage bumps, detached prep, the child override check with its
+  `go mod edit -dropreplace` advice, the compile, check and install of every utility after the commit
+  and before the tag, the lightweight tag, and `git push origin` when the branch has an upstream.
+- `gavel` reads the `go` and `toolchain` lines of `go.mod` with `GOTOOLCHAIN=local go mod edit -json`,
+  for the build and the release, so a trailing comment no longer enters the pin. This closes the
+  v0.34.0 risk about that comment. A `go.mod` that Go cannot parse stops with Go's error.
+- The Go prep and release tests are Go unit tests in `internal/build`. The `buildtest/` fakes of `go`
+  hand `go mod edit` to the real Go.
+
+Decisions:
+- `gavel` adds no `golang.org/x/mod` dependency; Go itself parses `go.mod` (the Director, 2026-12-16).
+- Go prep refuses a version target that is a symbolic link or sits under one, before its first write, as
+  it does for `CHANGELOG.md` (the Director, 2026-12-16). Bash wrote through the link, and the restore
+  command could not bring back the file it pointed at.
+- This release runs prep and the release with the v0.45.0 script, because in `gavel` the launcher runs
+  the working tree's code, and this release would otherwise be the new release code's first run (the
+  Director, 2026-12-16). Just before prep, the dry runs of the new code and of the v0.45.0 script must
+  print the same output.
+
+Risks:
+- After release, check that tag v0.46.0 is on the remote and that `gavel version` prints v0.46.0.
+- After release, at the next `gavel` release: the new Go prep and release run for real for the first
+  time. Check that prep, then the printed release command, push the tag and the branch.
+
 ## v0.45.0
 
 Changed:

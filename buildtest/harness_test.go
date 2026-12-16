@@ -530,13 +530,25 @@ func runRelease(t *testing.T, dir, version string, args ...string) (string, erro
 	return string(out), err
 }
 
+// realModEdit hands go mod edit to the real go later on PATH, untraced, so the
+// build and the release read go.mod with Go's own parser.
+const realModEdit = `if [ "${1:-}" = mod ] && [ "${2:-}" = edit ]; then
+  self=$(cd "${0%/*}" && pwd -P)
+  IFS=: read -r -a dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do
+    if [ -x "$dir/go" ] && [ "$(cd "$dir" 2>/dev/null && pwd -P)" != "$self" ]; then exec "$dir/go" "$@"; fi
+  done
+  exit 127
+fi
+`
+
 // fakeReleaseGo stands in for the Go toolchain during a release: it compiles a
 // shell utility that reports FAKE_VERSION and the committed revision. It
 // traces each call in FAKE_TRACE when set; FAKE_DIRTY=1 reports a dirty build,
 // and FAKE_BAD_HELP_TARGET names a utility whose help breaks the help rules.
 const fakeReleaseGo = `#!/bin/bash
 set -euo pipefail
-[ -z "${FAKE_TRACE:-}" ] || printf '%s\n' "$*" >>"$FAKE_TRACE"
+` + realModEdit + `[ -z "${FAKE_TRACE:-}" ] || printf '%s\n' "$*" >>"$FAKE_TRACE"
 case "$1" in
 env)
   case "$2" in
@@ -609,7 +621,7 @@ exit 0
 // go test -json and go list -json.
 const fakeGoScript = `#!/bin/bash
 set -euo pipefail
-printf '%s\n' "$*" >>"$FAKE_TRACE"
+` + realModEdit + `printf '%s\n' "$*" >>"$FAKE_TRACE"
 printf '%s\n' "${GOTOOLCHAIN:-}" >>"$FAKE_TRACE.toolchain"
 printf '%s\t%s\t%s\t%s\n' "$1" "${GOCACHE:-}" "${STATICCHECK_CACHE:-}" "${GOBIN:-}" >>"$FAKE_TRACE.env"
 case "$1" in

@@ -340,7 +340,7 @@ func TestGoLibraryReleasesFromItsTagAlone(t *testing.T) {
 	gitCommitAll(t, dir)
 	remote := addBareOrigin(t, dir)
 	trace := filepath.Join(t.TempDir(), "go.trace")
-	bin := fakeBinDir(t, map[string]string{"go": "#!/bin/bash\nprintf '%s\\n' \"$*\" >>\"$FAKE_TRACE\"\n[ \"$1\" != build ]\n"})
+	bin := fakeBinDir(t, map[string]string{"go": "#!/bin/bash\n" + realModEdit + "printf '%s\\n' \"$*\" >>\"$FAKE_TRACE\"\n[ \"$1\" != build ]\n"})
 	var prepOut string
 	for _, args := range [][]string{{"prep", "v0.2.0", "library release"}, nil} {
 		if args == nil {
