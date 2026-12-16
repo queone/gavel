@@ -2,6 +2,33 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.39.0
+
+Changed:
+- A Rust project's `./build.sh` runs `gavel build rust <pin>` through the Go launcher, pin and cache.
+  Prep and release stay in Bash. The build keeps the Rust steps; a failed step exits 1, and probe and
+  usage messages read as in the Go build.
+- The Rust build gets the Go help check. Help line 3 must be the root package's `repository` value, read
+  with `cargo metadata --no-deps --offline`; `src/bin/<utility>/README.md` is checked when present.
+- A Rust build installs into Cargo's bin folder only from a clean commit with a `vX.Y.Z` tag at `HEAD`.
+  Any other build outside the Codex sandbox installs into the repository's private folder.
+- Prep's fallback build is a full `./build.sh`, children included.
+- The pin check reads both the Go and the Rust master and fails when their pins differ.
+- The Go build creates its own folder under the cleanup lock, so a signal cannot leave it behind.
+- The Rust build tests are Go unit tests in `internal/build`; `buildtest/` keeps one end-to-end build and
+  the prep, release and signal cases.
+
+Decisions:
+- A Rust project needs a Go toolchain for the first build on a new pin, to install `gavel`.
+- After release, `./build.sh` on the tagged commit installs Rust utilities into Cargo's bin folder. The
+  Go guide gets no such line, because Go's release already installs.
+- The build reads `repository` with Cargo, so every form Cargo reads works, an inherited value included.
+- The line-based `[[bin]]` reader stays, a ported Bash limit: it reads literal values and refuses others.
+
+Risks:
+- After release, in a Rust adopter pinned to v0.39.0: the first build installs `gavel` once, a changed
+  tree installs privately, and a build on the released tag installs into `~/.cargo/bin`.
+
 ## v0.38.0
 
 Changed:

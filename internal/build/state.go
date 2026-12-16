@@ -20,6 +20,7 @@ type builder struct {
 	env            []string
 	color          bool
 	worktree       bool
+	stack          string                      // go or rust, from the launcher
 	rename         func(from, to string) error // os.Rename; a test can make it fail
 
 	mu      sync.Mutex
@@ -99,6 +100,7 @@ func (b *builder) wrap(code, text string) string {
 }
 
 func (b *builder) yel7(text string) string { return b.wrap("38;5;227", text) }
+func (b *builder) yel5(text string) string { return b.wrap("38;5;220", text) }
 func (b *builder) grn3(text string) string { return b.wrap("38;5;34", text) }
 func (b *builder) cya4(text string) string { return b.wrap("38;5;44", text) }
 func (b *builder) red3(text string) string { return b.wrap("38;5;124", text) }

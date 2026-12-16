@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/queone/gavel/internal/gavel"
@@ -109,7 +108,23 @@ func TestGovnaMove(t *testing.T) {
 				}
 			case "rust":
 				dir = fakeRust(t, "lib")
-				build = func() { rustRun(t, dir, true) }
+				// As for Go, the build runs the pinned copies, then drift checks the shipped one.
+				build = func() {
+					paths := []string{filepath.Join(dir, "build.sh"), filepath.Join(filepath.Dir(dir), "child", "build.sh")}
+					shipped, modes := map[string][]byte{}, map[string]os.FileMode{}
+					for _, path := range paths {
+						info, err := os.Stat(path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						shipped[path], modes[path] = mustRead(t, path), info.Mode().Perm()
+						writeBuildFixture(t, path, pinForTest(t, shipped[path]), modes[path])
+					}
+					rustRun(t, dir, true)
+					for _, path := range paths {
+						writeBuildFixture(t, path, shipped[path], modes[path])
+					}
+				}
 			default:
 				dir = fakeSwift(t, "lib")
 				build = func() { swiftRun(t, dir, true) }
@@ -207,7 +222,8 @@ func TestFormerChild(t *testing.T) {
 
 func TestScriptNames(t *testing.T) {
 	t.Parallel()
-	for _, master := range [][]byte{masterScript(t), rustMaster(t), swiftMaster(t)} {
+	// The Rust build runs in gavel as the Go build does; its names are unit tests.
+	for _, master := range [][]byte{masterScript(t), swiftMaster(t)} {
 		dir := t.TempDir()
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0755)
 		gitCommitAll(t, dir)
@@ -220,12 +236,5 @@ func TestScriptNames(t *testing.T) {
 				t.Fatalf("%s %v %q", key, err, out)
 			}
 		}
-	}
-	dir := fakeRust(t, "lib")
-	setVar(t, "GOVNA_PREP_CARGO_TARGET_DIR", "invalid")
-	rustRun(t, dir, true)
-	setVar(t, "GAVEL_PREP_CARGO_TARGET_DIR", "invalid")
-	if out := rustRun(t, dir, false); !strings.Contains(out, "shared Cargo target must be an absolute path") {
-		t.Fatal(out)
 	}
 }

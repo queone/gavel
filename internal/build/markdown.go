@@ -80,6 +80,9 @@ func (b *builder) markdownChecks() error {
 	if err := b.planCheck(); err != nil {
 		return err
 	}
+	if b.stack == "rust" {
+		return nil
+	}
 	files, _ := b.listFiles("*_test.go")
 	if len(files) > 0 && b.lintTestNaming(files) {
 		return errors.New("test naming violations found (see above)")

@@ -252,7 +252,7 @@ func TestDriftNotice(t *testing.T) {
 	}
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		build := "build_main"
-		if stack == "go" {
+		if stack == "go" || stack == "rust" {
 			build = "build_launch"
 		}
 		for _, c := range cases {

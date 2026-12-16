@@ -18,3 +18,5 @@ func ownGroup() *syscall.SysProcAttr { return nil }
 func killGroup(int) {}
 
 func searchable(string) bool { return true }
+
+func writable(string) bool { return true }

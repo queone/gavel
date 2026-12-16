@@ -26,3 +26,6 @@ func killGroup(leader int) { _ = syscall.Kill(-leader, syscall.SIGKILL) }
 // searchable reports whether the process may execute the file or search the
 // folder at path.
 func searchable(path string) bool { return syscall.Access(path, 1) == nil }
+
+// writable reports whether the process may write the file or folder at path.
+func writable(path string) bool { return syscall.Access(path, 2) == nil }

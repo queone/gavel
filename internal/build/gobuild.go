@@ -44,13 +44,15 @@ func (b *builder) goBuild(verbose bool) error {
 		return err
 	}
 
+	// The lock keeps a signal from landing between creating the folder and
+	// recording it.
+	b.mu.Lock()
 	owned, err := os.MkdirTemp(tmpRoot(b.getenv("TMPDIR")), "gavel-go-build.")
+	b.owned = owned
+	b.mu.Unlock()
 	if err != nil {
 		return errors.New("build: create owned temporary directory failed")
 	}
-	b.mu.Lock()
-	b.owned = owned
-	b.mu.Unlock()
 
 	// Codex marks its macOS sandbox with CODEX_SANDBOX=seatbelt. A build there
 	// installs into its own temporary folder and leaves the real bin folder alone.
@@ -195,7 +197,11 @@ func (b *builder) goBuild(verbose bool) error {
 		if err := b.validateVersion(compiled, target, versions[i]); err != nil {
 			return err
 		}
-		if err := b.validateHelp(compiled, target, versions[i]); err != nil {
+		module := goModule(b.dir, true)
+		if module == "" {
+			return fmt.Errorf("utility %s: help probe needs the module line in go.mod", target)
+		}
+		if err := b.validateHelp(compiled, target, versions[i], module, "cmd/"+target+"/README.md"); err != nil {
 			return err
 		}
 	}

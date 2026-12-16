@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# build.sh — canonical Rust build, release-prep, and release tooling.
-# Requires Bash 5.0 or later and delegates language work to Cargo.
+# build.sh — Rust build launcher and release-prep and release tooling.
+# The build runs in the gavel version that _build_pin names. Prep and release
+# stay here and delegate language work to Cargo.
+# Requires Bash 5.0 or later.
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
   printf 'build.sh: needs Bash 5.0 or later; this is Bash %s (%s). Install a newer Bash, such as with brew install bash, put it first on PATH, and rerun ./build.sh.\n' "$BASH_VERSION" "$BASH" >&2
   exit 1
@@ -101,6 +103,173 @@ _failure() {
   printf '%s\n' "$(red3 "$1")" >&2
 }
 
+# --- build launcher ---
+# gavel build runs the build. _build_pin names the gavel version that builds
+# this repository; it moves only in a release that changes what gavel build does.
+_build_pin=v0.39.0
+_build_stack=rust
+_build_module=github.com/queone/gavel
+
+# _launch_private reports whether path $1 is a real entry that this user
+# owns and no one else can write. A folder with an access control list is
+# refused: ls marks it with +, and on macOS ls -le lists its entries.
+_launch_private() { # $1=folder
+  local mode
+  [ ! -L "$1" ] && [ -O "$1" ] || return 1
+  if [[ $OSTYPE == darwin* ]]; then
+    mode=$(LC_ALL=C ls -lde -- "$1") || return 1
+  else
+    mode=$(LC_ALL=C ls -ld -- "$1") || return 1
+  fi
+  [[ $mode != *$'\n'* && ${mode:5:1} != w && ${mode:8:1} != w && ${mode:10:1} != + ]]
+}
+
+# _launch_writable reports whether this user can write in folder $1, creating
+# it closed to others when absent. The Codex sandbox can deny a write that the
+# permission bits allow, so it writes a probe.
+_launch_writable() { # $1=folder
+  local probe=''
+  case "$1" in /*) ;; *) return 1 ;; esac
+  if (umask 077 && mkdir -p -- "$1") 2>/dev/null && probe=$(mktemp -d "$1/.gavel-probe.XXXXXX" 2>/dev/null) &&
+    { : >"$probe/probe"; } 2>/dev/null && rm -rf -- "$probe" 2>/dev/null; then
+    return 0
+  fi
+  [ -z "$probe" ] || rm -rf -- "$probe" 2>/dev/null || :
+  return 1
+}
+
+# _launch_folder makes folder $1 for the launcher's own files, and refuses it
+# unless only this user can write it.
+_launch_folder() { # $1=folder
+  if (umask 077 && mkdir -p -- "$1") && [ -d "$1" ] && _launch_private "$1" && _launch_writable "$1"; then
+    return 0
+  fi
+  printf 'build.sh: %s must be a folder that only you can write; remove it and rerun ./build.sh\n' "$1" >&2
+  return 1
+}
+
+# _launch_gocache points GOCACHE into the private temporary folder $1 inside
+# the Codex sandbox, where the default cache can be read-only.
+_launch_gocache() { # $1=private temporary folder
+  local cache
+  [ "${CODEX_SANDBOX:-}" = seatbelt ] || return 0
+  cache=${GOCACHE:-}
+  if [ -z "$cache" ]; then
+    cache=$(GOTOOLCHAIN=local go env GOCACHE 2>/dev/null) || cache=''
+  fi
+  ! _launch_writable "$cache" || return 0
+  _launch_folder "$1" || return 1
+  GOCACHE="$1/go-cache"
+  _launch_folder "$GOCACHE" || return 1
+  export GOCACHE
+}
+
+# _launch_install installs the pinned gavel into the validated cache folder $1. It
+# installs into a private stage first, then moves the finished binary into
+# place, so two builds started at once cannot break each other.
+_launch_install() { # $1=cache folder $2=binary name
+  local stage
+  if ! stage=$(mktemp -d "$1/.install.XXXXXX"); then
+    printf 'build.sh: cannot write %s\n' "$1" >&2
+    return 1
+  fi
+  trap 'rm -rf -- "$stage"; exit 129' HUP
+  trap 'rm -rf -- "$stage"; exit 130' INT
+  trap 'rm -rf -- "$stage"; exit 143' TERM
+  if ! GOBIN="$stage" go install "$_build_module/cmd/gavel@$_build_pin" ||
+    [ ! -f "$stage/$2" ] || [ -L "$stage/$2" ] || ! chmod 700 "$stage/$2" ||
+    ! _launch_private "$stage/$2" || ! mv -f -- "$stage/$2" "$1/$2"; then
+    rm -rf -- "$stage"
+    trap - HUP INT TERM
+    printf 'build.sh: cannot install gavel %s; a first install needs its Go modules and a usable Go toolchain\n' "$_build_pin" >&2
+    return 1
+  fi
+  rm -rf -- "$stage"
+  trap - HUP INT TERM
+}
+
+# build_launch runs gavel build. In gavel itself it builds ./cmd/gavel into a
+# private folder for this run, which that binary removes as it starts.
+# Elsewhere it runs the pinned release from a cache that only this user can
+# write, keyed by pin, OS and architecture, and installs it there once. Start-up
+# works offline once the pinned binary is cached.
+build_launch() {
+  local name=gavel cache key private self dir binary install_dir=''
+  case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) name=gavel.exe ;; esac
+  private="$(_tmp_root)/gavel-launch-$(id -u)"
+  if [ -f cmd/gavel/main.go ] && [ "$(_go_module .)" = "$_build_module" ]; then
+    _launch_gocache "$private" || return 1
+    self=$(mktemp -d "$(_tmp_root)/gavel-self.XXXXXX") || return 1
+    trap 'rm -rf -- "$self"; exit 129' HUP
+    trap 'rm -rf -- "$self"; exit 130' INT
+    trap 'rm -rf -- "$self"; exit 143' TERM
+    if ! go build -o "$self/$name" ./cmd/gavel; then
+      rm -rf -- "$self"
+      return 1
+    fi
+    trap - HUP INT TERM
+    # The binary removes the folder this names as it starts. When it cannot
+    # start, as from a temporary folder that forbids running programs, the
+    # shell goes on here and removes it. Bash exits on a failed exec under
+    # set -e even with execfail, so errexit goes first.
+    export GAVEL_LAUNCH_COPY="$self"
+    shopt -s execfail
+    set +e
+    exec "$self/$name" build "$_build_stack" worktree "$@"
+    rm -rf -- "$self"
+    return 126
+  fi
+  key="$_build_pin/$(uname -s)-$(uname -m)"
+  for cache in "${XDG_CACHE_HOME:-${HOME:-}/.cache}/gavel" "$private"; do
+    [[ $cache == /* ]] || continue
+    # A later cache can already hold the pin even when the first became
+    # writable again. Only inspect it on that path if it has an executable.
+    if [ -n "$install_dir" ] && [ ! -x "$cache/$key/$name" ]; then
+      continue
+    fi
+    for dir in "$cache" "$cache/$_build_pin" "$cache/$key"; do
+      if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+        (umask 077 && mkdir -p -- "$dir") 2>/dev/null || continue 2
+      fi
+      if [ ! -d "$dir" ] || ! _launch_private "$dir"; then
+        printf 'build.sh: %s must be a folder that only you can write; remove it and rerun ./build.sh\n' "$dir" >&2
+        return 1
+      fi
+    done
+    binary="$cache/$key/$name"
+    if [ -e "$binary" ] || [ -L "$binary" ]; then
+      if [ ! -f "$binary" ] || ! _launch_private "$binary"; then
+        printf 'build.sh: %s must be a regular file that only you can write\n' "$binary" >&2
+        return 1
+      fi
+    fi
+    if [ -x "$binary" ]; then
+      # A warm full build needs the same Go cache as a cold one. Help and
+      # Markdown can start without Go.
+      case ${1:-} in '' | -v | --verbose) _launch_gocache "$private" || return 1 ;; esac
+      exec "$binary" build "$_build_stack" "$_build_pin" "$@"
+    fi
+    if [ -z "$install_dir" ] && _launch_writable "$cache/$key"; then
+      install_dir="$cache/$key"
+    fi
+  done
+  if [ -z "$install_dir" ]; then
+    printf 'build.sh: cannot write the launcher cache or its fallback %s\n' "$private" >&2
+    return 1
+  fi
+  _launch_gocache "$private" || return 1
+  _launch_install "$install_dir" "$name" || return 1
+  exec "$install_dir/$name" build "$_build_stack" "$_build_pin" "$@"
+}
+# --- end build launcher ---
+
+_go_module() { # $1=root [$2=strip]
+  local path
+  path=$(awk '$1 == "module" { print $2; exit }' "$1/go.mod" 2>/dev/null)
+  [ -z "${2:-}" ] || case "$path" in */v[1-9] | */v[1-9][0-9] | */v[1-9][0-9][0-9]) path=${path%/*} ;; esac
+  printf '%s' "$path"
+}
+
 _require_cargo() {
   if ! command -v cargo >/dev/null 2>&1; then
     _failure \
@@ -119,8 +288,6 @@ _path_is_within() {
 _cargo_target=''
 _cargo_target_owned=0
 _repo_root=''
-# _sandboxed is 1 in a full build under the Codex sandbox marker.
-_sandboxed=0
 
 _cleanup_cargo_target() {
   local target="${_cargo_target:-}"
@@ -252,84 +419,6 @@ _run_isolated() {
   fi
 }
 
-# _sandbox_mark sets _sandboxed for a build that ./build.sh starts. Codex sets
-# CODEX_SANDBOX=seatbelt inside its macOS sandbox, which blocks writes to the
-# Cargo install root. Prep's post-change build carries a shared Cargo target
-# and ignores the marker.
-_sandbox_mark() {
-  _sandboxed=0
-  if [ "${CODEX_SANDBOX:-}" = seatbelt ] && [ -z "${GAVEL_PREP_CARGO_TARGET_DIR:-}" ]; then
-    _sandboxed=1
-  fi
-}
-
-# _sandbox_heading prints the Codex sandbox step heading under the marker.
-_sandbox_heading() {
-  [ "$_sandboxed" -eq 1 ] || return 0
-  printf '\n%s\n\n' "$(yel7 "==> Codex sandbox: command installs use this build's temporary folder")"
-}
-
-# _sandbox_closing prints the closing line after the not updated lines.
-_sandbox_closing() {
-  [ "$_sandboxed" -eq 1 ] || return 0
-  printf '    %s\n' 'Codex sandbox: installed commands were not updated; run ./build.sh outside the sandbox to install.'
-}
-
-# _cargo_install_root prints the resolved Cargo install root. Under the marker
-# it creates nothing: it resolves the root through its nearest existing
-# ancestor in place of creating the parent folder.
-_cargo_install_root() {
-  local root parent leaf resolved
-  if [ -n "${CARGO_HOME:-}" ]; then
-    root="$CARGO_HOME"
-  elif [ -n "${HOME:-}" ]; then
-    root="$HOME/.cargo"
-  else
-    _failure \
-      'build: resolve Cargo install root: set CARGO_HOME or HOME to an external writable directory'
-    return 1
-  fi
-  case "$root" in
-  /*) ;;
-  *) root="$_repo_root/$root" ;;
-  esac
-  if _path_is_within "$root" "$_repo_root"; then
-    _failure \
-      'build: Cargo install root resolves inside the repository; set CARGO_HOME outside the repository'
-    return 1
-  fi
-  parent=$(dirname "$root")
-  leaf=$(basename "$root")
-  if [ "$_sandboxed" -eq 1 ]; then
-    while [ ! -d "$parent" ]; do
-      leaf="$(basename "$parent")/$leaf"
-      parent=$(dirname "$parent")
-    done
-  else
-    mkdir -p "$parent" || {
-      _failure 'build: create Cargo install parent: failed; check CARGO_HOME or HOME permissions'
-      return 1
-    }
-  fi
-  resolved=$(cd "$parent" 2>/dev/null && pwd -P) || {
-    _failure 'build: resolve Cargo install root: failed; check CARGO_HOME or HOME'
-    return 1
-  }
-  root="$resolved/$leaf"
-  if [ -e "$root" ]; then
-    root=$(cd "$root" 2>/dev/null && pwd -P) || {
-      _failure 'build: resolve Cargo install root: failed; check CARGO_HOME or HOME'
-      return 1
-    }
-  fi
-  if _path_is_within "$root" "$_repo_root"; then
-    _failure \
-      'build: Cargo install root resolves inside the repository; set CARGO_HOME outside the repository'
-    return 1
-  fi
-  printf '%s' "$root"
-}
-
 _run_cargo() {
   local step="$1" component="$2"
   shift 2
@@ -351,292 +440,6 @@ _run_cargo() {
     ;;
   esac
   return "$rc"
-}
-
-build_usage() {
-  cat <<'EOF'
-Usage: build [-v|--verbose] [-m|--markdown]
-
-  -v, --verbose   show verbose Cargo output
-  -m, --markdown  run only the Markdown checks for a Markdown-only change
-  -h, -?, --help  show this help
-
-EOF
-}
-
-_bin_targets=()
-_bin_paths=()
-_has_lib=0
-
-_manifest_error() {
-  _failure "build: inspect Cargo targets: $1"
-  return 1
-}
-
-_path_has_symlink() {
-  local remaining="$1" part current=''
-  while :; do
-    part=${remaining%%/*}
-    current="${current:+$current/}$part"
-    [ ! -L "$current" ] || return 0
-    [ "$remaining" = "$part" ] && break
-    remaining=${remaining#*/}
-  done
-  return 1
-}
-
-_load_bin_targets() {
-  _bin_targets=()
-  _bin_paths=()
-  _has_lib=0
-  [ -f Cargo.toml ] ||
-    _manifest_error 'Cargo.toml is missing; restore the root manifest and retry' ||
-    return 1
-  local auto_bins=1 auto_lib=1 parsed rc=0 kind name path seen_names='' seen_paths='' sorted
-  parsed=$(LC_ALL=C awk '
-    function error(message) { print "ERROR\t" message; failed=1 }
-    function flush_bin() {
-      if (!in_bin) return
-      if (name == "") error("an explicit [[bin]] table is missing a literal name")
-      if (path == "") error("an explicit [[bin]] table is missing a literal path")
-      if (name != "" && path != "") print "BIN\t" name "\t" path
-      name=""; path=""; have_name=0; have_path=0; in_bin=0
-    }
-    {
-      sub(/\r$/, "")
-      if ($0 ~ /^[[:space:]]*\[/) in_package=($0 ~ /^[[:space:]]*\[package\]/)
-      if (in_package && $0 ~ /^[[:space:]]*autobins[[:space:]]*=[[:space:]]*false[[:space:]]*(#.*)?$/) print "NO_BINS"
-      if (in_package && $0 ~ /^[[:space:]]*autolib[[:space:]]*=[[:space:]]*false[[:space:]]*(#.*)?$/) print "NO_LIB"
-      if ($0 ~ /^[[:space:]]*\[\[bin\]\][[:space:]]*(#.*)?$/) {
-        flush_bin(); in_bin=1; next
-      }
-      if ($0 ~ /^[[:space:]]*\[lib\][[:space:]]*(#.*)?$/) {
-        flush_bin(); print "LIB"; next
-      }
-      if ($0 ~ /^[[:space:]]*\[\[?bin([].]|[[:space:]])/) {
-        flush_bin(); error("unsupported bin-like table header"); next
-      }
-      if ($0 ~ /^[[:space:]]*\[/) {
-        flush_bin(); next
-      }
-      if (!in_bin) next
-      if ($0 ~ /^[[:space:]]*name[[:space:]]*=/) {
-        if (have_name) { error("an explicit [[bin]] table repeats name"); next }
-        have_name=1
-        value=$0
-        sub(/^[[:space:]]*name[[:space:]]*=[[:space:]]*"/, "", value)
-        if (value == $0 || value !~ /"[[:space:]]*(#.*)?$/) {
-          error("an explicit [[bin]] name must be an unescaped double-quoted literal")
-          next
-        }
-        sub(/"[[:space:]]*(#.*)?$/, "", value)
-        if (value ~ /["\\]/) {
-          error("an explicit [[bin]] name must not contain escapes")
-          next
-        }
-        name=value; next
-      }
-      if ($0 ~ /^[[:space:]]*path[[:space:]]*=/) {
-        if (have_path) { error("an explicit [[bin]] table repeats path"); next }
-        have_path=1
-        value=$0
-        sub(/^[[:space:]]*path[[:space:]]*=[[:space:]]*"/, "", value)
-        if (value == $0 || value !~ /"[[:space:]]*(#.*)?$/) {
-          error("an explicit [[bin]] path must be an unescaped double-quoted literal")
-          next
-        }
-        sub(/"[[:space:]]*(#.*)?$/, "", value)
-        if (value ~ /["\\]/) {
-          error("an explicit [[bin]] path must not contain escapes")
-          next
-        }
-        path=value; next
-      }
-      if ($0 ~ /^[[:space:]]*["'\'']/ ||
-          $0 ~ /^[[:space:]]*(name|path)[.]/) {
-        error("quoted or dotted keys are unsupported in explicit [[bin]] tables")
-      }
-    }
-    END { flush_bin(); if (failed) exit 1 }
-  ' Cargo.toml) || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    local detail
-    detail=$(printf '%s\n' "$parsed" |
-      LC_ALL=C awk -F '	' '$1=="ERROR"{print $2; exit}')
-    [ -n "$detail" ] || detail='could not parse explicit [[bin]] tables'
-    _manifest_error "$detail; use the documented literal manifest shape and retry"
-    return 1
-  fi
-
-  while IFS="$(printf '\t')" read -r kind name path; do
-    case "$kind" in
-    NO_BINS) auto_bins=0; continue ;;
-    NO_LIB) auto_lib=0; continue ;;
-    LIB) _has_lib=1; continue ;;
-    BIN) ;;
-    *) continue ;;
-    esac
-    case "$name" in
-    '' | *[!A-Za-z0-9_.-]* | [!A-Za-z0-9_]*)
-      _manifest_error "unsafe binary name $(_quote "$name"); use ASCII letters, digits, underscore, dot, or hyphen"
-      return 1
-      ;;
-    esac
-    if [[ $name =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      _manifest_error "binary name $(_quote "$name") is reserved for release dispatch; rename it and retry"
-      return 1
-    fi
-    case "
-$seen_names
-" in *"
-$name
-"*)
-      _manifest_error "duplicate binary name $(_quote "$name"); use unique names"
-      return 1
-      ;;
-    esac
-    case "
-$seen_paths
-" in *"
-$path
-"*)
-      _manifest_error "duplicate binary path $(_quote "$path"); use unique paths"
-      return 1
-      ;;
-    esac
-    case "$path" in
-    '' | /* | . | .. | ./* | */./* | */. | ../* | */../* | */.. | *//*)
-      _manifest_error "unsafe binary path $(_quote "$path"); use a normalized repository-relative path"
-      return 1
-      ;;
-    esac
-    if _path_has_symlink "$path"; then
-      _manifest_error "binary path $(_quote "$path") traverses a symlink; use a repository file path"
-      return 1
-    fi
-    [ -f "$path" ] || {
-      _manifest_error "binary path $(_quote "$path") is not a regular file; restore it and retry"
-      return 1
-    }
-    [ -f "tests/${name}_cli.rs" ] || {
-      _manifest_error "binary $(_quote "$name") is missing $(_quote "tests/${name}_cli.rs"); add its integration test and retry"
-      return 1
-    }
-    seen_names="${seen_names}${seen_names:+
-}$name"
-    seen_paths="${seen_paths}${seen_paths:+
-}$path"
-    _bin_targets+=("$name")
-    _bin_paths+=("$path")
-  done <<EOF
-$parsed
-EOF
-  if (( auto_bins )); then
-    local candidate declared
-    for candidate in src/main.rs src/bin/*.rs src/bin/*/main.rs; do
-      [[ -f $candidate ]] || continue
-      declared=0
-      for path in "${_bin_paths[@]}"; do
-        if [[ $candidate == "$path" ]]; then declared=1; break; fi
-      done
-      if (( !declared )); then
-        _manifest_error "implicit binary $candidate; declare it with an explicit [[bin]] name and path"
-        return 1
-      fi
-    done
-  fi
-  if (( auto_lib )) && [[ -f src/lib.rs ]]; then _has_lib=1; fi
-  if (( ! ${#_bin_targets[@]} )); then
-    if (( _has_lib )); then return 0; fi
-    _manifest_error 'no library or explicit [[bin]] targets; declare a target and retry'
-    return 1
-  fi
-  local index records=''
-  index=0
-  while [ "$index" -lt "${#_bin_targets[@]}" ]; do
-    records="${records}${records:+
-}${_bin_targets[$index]}	${_bin_paths[$index]}"
-    index=$((index + 1))
-  done
-  sorted=$(printf '%s\n' "$records" | LC_ALL=C sort)
-  _bin_targets=()
-  _bin_paths=()
-  while IFS="$(printf '\t')" read -r name path; do
-    if [ -n "$name" ]; then
-      _bin_targets+=("$name")
-      _bin_paths+=("$path")
-    fi
-  done <<EOF
-$sorted
-EOF
-}
-
-_utility_version_value=''
-
-_read_utility_version() { # $1=utility name $2=declared path
-  local utility="$1" path="$2" result reason value
-  result=$(LC_ALL=C awk '
-    BEGIN { mentions=0; declarations=0; value="" }
-    /PROGRAM_VERSION/ { mentions++ }
-    match($0, /^[[:space:]]*(pub([[:space:]]*\([^)]*\))?[[:space:]]+)?const[[:space:]]+PROGRAM_VERSION[[:space:]]*:[[:space:]]*&str[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*;/) {
-      declarations++
-      declaration=substr($0, RSTART, RLENGTH)
-      sub(/^.*=[[:space:]]*"/, "", declaration)
-      sub(/"[[:space:]]*;[[:space:]]*$/, "", declaration)
-      value=declaration
-    }
-    END {
-      if (mentions == 0) { print "missing"; exit }
-      if (declarations == 0) { print "malformed"; exit }
-      if (declarations > 1) { print "duplicate"; exit }
-      if (value !~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/) {
-        print "malformed"; exit
-      }
-      print "ok\t" value
-    }' "$path")
-  reason=$(printf '%s\n' "$result" | LC_ALL=C awk -F '\t' 'NR==1 { print $1 }')
-  if [ "$reason" != ok ]; then
-    _failure "build: validate utility declaration: $utility: $reason PROGRAM_VERSION declaration in $path; require exactly one literal PROGRAM_VERSION: &str strict stable MAJOR.MINOR.PATCH value"
-    return 1
-  fi
-  value=$(printf '%s\n' "$result" | LC_ALL=C awk -F '\t' 'NR==1 { print $2 }')
-  _utility_version_value="$value"
-}
-
-_validate_utility_declarations() {
-  local index=0
-  printf '\n%s\n' "$(yel7 '==> Validate utility version declarations')"
-  while [ "$index" -lt "${#_bin_targets[@]}" ]; do
-    _read_utility_version "${_bin_targets[$index]}" "${_bin_paths[$index]}" || return 1
-    printf '    %s: PROGRAM_VERSION = %s\n' \
-      "$(cya4 "${_bin_targets[$index]}")" "$(grn3 "\"$_utility_version_value\"")"
-    index=$((index + 1))
-  done
-  _validate_orphan_utility_declarations
-}
-
-_validate_orphan_utility_declarations() {
-  local files file path index declared
-  files=$(LC_ALL=C grep -r -l -E \
-    --include='*.rs' --exclude-dir=.git --exclude-dir=target \
-    'const[[:space:]]+PROGRAM_VERSION[[:space:]]*:[[:space:]]*&str[[:space:]]*=' \
-    . 2>/dev/null || true)
-  while IFS= read -r file || [ -n "$file" ]; do
-    [ -n "$file" ] || continue
-    path=${file#./}
-    declared=0
-    index=0
-    while [ "$index" -lt "${#_bin_paths[@]}" ]; do
-      if [ "${_bin_paths[$index]}" = "$path" ]; then declared=1; break; fi
-      index=$((index + 1))
-    done
-    if [ "$declared" -ne 1 ]; then
-      _failure "build: validate utility declaration: orphaned PROGRAM_VERSION declaration in $path; move it into one declared [[bin]].path or remove it"
-      return 1
-    fi
-  done <<EOF
-$files
-EOF
 }
 
 # --- version probe deadline ---
@@ -695,60 +498,6 @@ _run_version_probe() { # status variable, utility, binary, stdout, stderr, worki
 }
 # --- end version probe deadline ---
 
-_validate_compiled_utility() { # $1=utility $2=declared version
-  local utility="$1" version="$2" binary stdout stderr rc=0
-  binary="$_cargo_target/release/$utility"
-  stdout="$_cargo_target/gavel-version-stdout"
-  stderr="$_cargo_target/gavel-version-stderr"
-  [ -x "$binary" ] || {
-    _failure "build: validate utility output: $utility: compiled binary $binary is missing or not executable; restore the Cargo target and retry"
-    return 1
-  }
-  _run_version_probe rc "$utility" "$binary" "$stdout" "$stderr" . || return 1
-  if [ "$rc" -ne 0 ]; then
-    _failure "build: validate utility output: $utility: --version failed with exit status $rc; print $utility v$version"
-    return 1
-  fi
-  if [ -s "$stderr" ]; then
-    _failure "build: validate utility output: $utility: --version wrote to stderr; write only the accepted version line to stdout"
-    return 1
-  fi
-  if ! printf '%s\n' "$utility v$version" | cmp -s - "$stdout"; then
-    _failure "build: validate utility output: $utility: expected exactly $utility v$version plus one newline on stdout; print the v form and rebuild"
-    return 1
-  fi
-  rm -f "$stdout" "$stderr"
-  printf '    %s: %s\n' "$(cya4 "$utility")" "$(grn3 "--version = v$version")"
-}
-
-_run_cargo_install() { # $1=utility $2=version $3=output $4=verbose; rest=cargo
-  local utility="$1" version="$2" output="$3" verbose="$4" state rc=0 log
-  shift 4
-  if [ -e "$output" ]; then state='Replacing'; else state='Installing'; fi
-  if [ "$verbose" -eq 1 ]; then
-    _run_cargo "cargo install $utility" '' "$@" || return $?
-  else
-    log=$(mktemp "$_cargo_target/gavel-rust-install.XXXXXX") || {
-      _failure "build: install utility: $utility: create output log failed; check temporary-directory permissions"
-      return 1
-    }
-    printf '    %s\n' "$(grn3 "$*")"
-    "$@" >"$log" 2>&1 || rc=$?
-    if [ "$rc" -ne 0 ]; then
-      cat "$log" >&2
-      rm -f "$log"
-      _failure "build: install utility: $utility: cargo install failed with exit status $rc; resolve the reported Cargo error and retry"
-      return "$rc"
-    fi
-    rm -f "$log"
-  fi
-  if [ "$_sandboxed" -eq 1 ]; then
-    printf '    not updated: %s\n' "$(cya4 "$output")"
-  else
-    printf '    %s %s %s\n' "$(yel5 "$state")" "$(cya4 "$output")" "$(grn3 "v$version")"
-  fi
-}
-
 # _no_package succeeds when the repository adopted gavel before its Rust
 # package exists: no Cargo.toml and no tracked or unignored .rs file.
 _no_package() {
@@ -757,108 +506,6 @@ _no_package() {
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
   sources=$(git ls-files -co --exclude-standard -- '*.rs' 2>/dev/null) || return 1
   [ -z "$sources" ]
-}
-
-_no_package_notice() {
-  printf '\n%s\n' "$(yel7 '==> Skip Rust steps: no Cargo.toml and no .rs files yet')"
-}
-
-_build_all_phases() {
-  local verbose="$1" install="$2" index target path version output
-  if _no_package; then
-    _no_package_notice
-    _bare_id_check || return 1
-    _plan_check || return 1
-    return 0
-  fi
-  _load_bin_targets || return 1
-  _validate_utility_declarations || return 1
-
-  _sandbox_heading
-  _bare_id_check || return 1
-  _plan_check || return 1
-  printf '\n'
-  printf '%s\n' "$(yel7 '==> Check Rust formatting')"
-  _run_cargo 'cargo fmt --check' rustfmt cargo fmt --check || return $?
-
-  printf '\n%s\n' "$(yel7 '==> Run Clippy')"
-  if [ "$verbose" -eq 1 ]; then
-    _run_cargo 'cargo clippy' clippy \
-      cargo clippy --verbose --all-targets --all-features \
-      --target-dir "$_cargo_target" -- -D warnings ||
-      return $?
-  else
-    _run_cargo 'cargo clippy' clippy \
-      cargo clippy --all-targets --all-features \
-      --target-dir "$_cargo_target" -- -D warnings || return $?
-  fi
-
-  printf '\n%s\n' "$(yel7 '==> Run tests')"
-  if [ "$verbose" -eq 1 ]; then
-    _run_cargo 'cargo test' '' \
-      cargo test --verbose --all-targets --all-features \
-      --target-dir "$_cargo_target" || return $?
-  else
-    _run_cargo 'cargo test' '' \
-      cargo test --all-targets --all-features \
-      --target-dir "$_cargo_target" || return $?
-  fi
-
-  printf '\n%s\n' "$(yel7 '==> Build release artifacts')"
-  if [ "$verbose" -eq 1 ]; then
-    _run_cargo 'cargo build --release' '' \
-      cargo build --verbose --release --target-dir "$_cargo_target" || return $?
-  else
-    _run_cargo 'cargo build --release' '' \
-      cargo build --release --target-dir "$_cargo_target" || return $?
-  fi
-
-  if (( ! ${#_bin_targets[@]} )); then
-    _sandbox_closing
-    return 0
-  fi
-  printf '\n%s\n' "$(yel7 '==> Validate compiled utility versions')"
-  index=0
-  while [ "$index" -lt "${#_bin_targets[@]}" ]; do
-    target="${_bin_targets[$index]}"
-    path="${_bin_paths[$index]}"
-    _read_utility_version "$target" "$path" || return 1
-    version="$_utility_version_value"
-    _validate_compiled_utility "$target" "$version" || return 1
-    index=$((index + 1))
-  done
-
-  [ "$install" -eq 1 ] || return 0
-  local install_root install_dest install_offline=''
-  install_root=$(_cargo_install_root) || return 1
-  install_dest="$install_root"
-  if [ "$_sandboxed" -eq 1 ]; then
-    # The sandbox blocks the network, which cargo install uses to check for
-    # yanked crates.
-    install_dest="$_cargo_target/gavel-sandbox-install"
-    install_offline=--offline
-  fi
-  index=0
-  while [ "$index" -lt "${#_bin_targets[@]}" ]; do
-    target="${_bin_targets[$index]}"
-    path="${_bin_paths[$index]}"
-    _read_utility_version "$target" "$path" || return 1
-    version="$_utility_version_value"
-    output="$install_root/bin/$target"
-    printf '\n%s %s\n' "$(yel7 '==> Building and installing')" "$(grn3 "$target")"
-    if [ "$verbose" -eq 1 ]; then
-      _run_cargo_install "$target" "$version" "$output" "$verbose" \
-        cargo install --verbose --path . --bin "$target" \
-        --all-features --locked ${install_offline:+"$install_offline"} --root "$install_dest" \
-        --target-dir "$_cargo_target" || return $?
-    else
-      _run_cargo_install "$target" "$version" "$output" "$verbose" \
-        cargo install --path . --bin "$target" --all-features \
-        --locked ${install_offline:+"$install_offline"} --root "$install_dest" --target-dir "$_cargo_target" || return $?
-    fi
-    index=$((index + 1))
-  done
-  _sandbox_closing
 }
 
 _sha256_stream() {
@@ -917,94 +564,9 @@ _validation_token() {
   printf 'v3:%s:%s\n' "$head" "$fingerprint"
 }
 
-build_run() {
-  local verbose="$1" validation_token next_tag
-  _build_children build.sh || return 1
-  _sandbox_mark
-  if ! _no_package; then _require_cargo || return 1; fi
-  _run_isolated _build_all_phases "$verbose" 1 || return $?
-  validation_token=$(_validation_token) || return 1
-  printf '\n%s\n    %s\n' "$(yel7 '==> Validation token:')" "$validation_token"
-  if next_tag=$(_next_patch_tag) && [ -n "$next_tag" ]; then
-    printf '\nNext: ./build.sh prep -t %s %s "<release message>"\n' "$validation_token" "$next_tag"
-  fi
-}
-
-_next_patch_tag() {
-  local tags
-  tags=$(git tag --list 2>/dev/null) || return 1
-  printf '%s\n' "$tags" | awk '
-    /^v[0-9]+\.[0-9]+\.[0-9]+$/ {
-      split(substr($0, 2), a, ".")
-      mj=a[1]+0; mn=a[2]+0; pt=a[3]+0
-      if (!found || mj>bj || (mj==bj && (mn>bn || (mn==bn && pt>bp)))) {
-        bj=mj; bn=mn; bp=pt; found=1
-      }
-    }
-    END { if (found) printf "v%d.%d.%d", bj, bn, bp+1 }'
-}
-
 _refresh_cargo_lock() {
   _run_cargo 'cargo check' '' \
     cargo check --all-targets --all-features --target-dir "$_cargo_target"
-}
-
-# _markdown_change_set lists every path that differs from HEAD, plus every
-# untracked path, or every listed path when HEAD does not exist yet.
-_markdown_change_set() {
-  if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
-    # This read-only diff never writes converted content.
-    _markdown_git -c core.quotePath=false -c core.safecrlf=false diff --name-only --no-renames HEAD -- || return 1
-    _markdown_git -c core.quotePath=false ls-files -o --exclude-standard || return 1
-  else
-    _markdown_git -c core.quotePath=false ls-files -co --exclude-standard || return 1
-  fi
-}
-
-# _markdown_only_check refuses --markdown unless every changed path is Markdown.
-_markdown_only_check() {
-  local changes path
-  git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
-    { printf 'build: --markdown needs a Git work tree; run ./build.sh\n' >&2; return 1; }
-  changes=$(_markdown_change_set) ||
-    { printf 'build: --markdown could not list the changed files; check Git diagnostics and file access, then retry\n' >&2; return 1; }
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    case "$path" in
-    *.md) ;;
-    *)
-      printf 'build: --markdown covers Markdown-only changes; %s changed; run ./build.sh\n' "$path" >&2
-      return 1
-      ;;
-    esac
-  done <<EOF_CHANGES
-$changes
-EOF_CHANGES
-}
-
-# Markdown-only checks are never Package evidence.
-markdown_run() {
-  _markdown_only_check || return 1
-  printf '\n%s\n\n' "$(yel7 '==> Markdown checks only; run ./build.sh before Package')"
-  _bare_id_check || return 1
-  _plan_check || return 1
-}
-
-build_main() {
-  # Skip optional index refreshes, so an ordinary build writes nothing to Git metadata.
-  export GIT_OPTIONAL_LOCKS=0
-  if [ "$#" -eq 1 ]; then
-    case "$1" in -h | -\? | --help) build_usage; return 0 ;; esac
-  fi
-  local verbose=0 markdown=0 arg
-  for arg in "$@"; do
-    case "$arg" in
-    -v | --verbose) verbose=1 ;;
-    -m | --markdown) markdown=1 ;;
-    *) _failure "unsupported build argument: $arg"; return 2 ;;
-    esac
-  done
-  if (( markdown )); then markdown_run; else build_run "$verbose"; fi
 }
 
 _is_strict_stable_semver() { # $1=version -> success when MAJOR.MINOR.PATCH
@@ -1158,7 +720,8 @@ _prep_apply() {
   fi
   _prep_writing=1
   if [ "$fallback" -eq 1 ]; then
-    _prep_phase 'fallback pre-change build' _build_all_phases 0 0 || return 1
+    _prep_phase 'fallback pre-change build' env \
+      GAVEL_PREP_CARGO_TARGET_DIR="$_cargo_target" ./build.sh || return 1
   fi
 
   if _no_package; then
@@ -2984,7 +2547,7 @@ main() {
     rel_main "$@"
     return $?
   fi
-  build_main "$@"
+  build_launch "$@"
 }
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then

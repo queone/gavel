@@ -27,14 +27,16 @@ Keep repo-specific practices in `## Project Practices`; the shared text above it
 - Print `<name> v<version>` for `--version`.
 - Print the utility name in bold white followed by ` v<version>` in plain text as line one.
 - Print a one-line description with no trailing period in gray as line two.
-- Print the utility's URL alone, with no scheme, in dark gray as line three.
+- Print the utility's URL alone, with no scheme, in dark gray as line three. The build checks it against
+  `repository` in the `[package]` table of `Cargo.toml`.
 - Leave line four blank.
 - Order sections as `Usage`, `Commands`, `Options`, one optional utility-specific section, `Examples`.
 - Keep `Usage` and `Options` in every utility.
 - Keep `Commands` only in a multi-command utility.
 - Keep `Examples` last when present.
 - Move help `Overview` content to the README and `Notes` content to `arch.md` Behavior.
-- Keep a utility README's `### Usage` text block byte-equal to the utility's plain help output.
+- Keep a utility README's `### Usage` text block byte-equal to the utility's plain help output. The build
+  checks `src/bin/<utility>/README.md` when it exists.
 - Emit no escape sequence when output is not a color terminal.
 - Describe each command by what it reads or writes.
 - State whether each command changes files.

@@ -16,6 +16,7 @@ func pinRepo(t *testing.T) string {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		launcherMaster:             "#!/bin/sh\n_build_pin=v1.0.0\n",
+		rustLauncherMaster:         "#!/bin/sh\n_build_pin=v1.0.0\n",
 		"internal/build/b.go":      "package build\n",
 		"internal/build/b_test.go": "package build\n",
 		indexPath:                  `{"v1.0.0": {}}` + "\n",
@@ -122,9 +123,11 @@ func TestCheckPin(t *testing.T) {
 		{name: "untracked code", files: map[string]string{"internal/build/new.go": "package build\n"}, want: "internal/build changed since v1.0.0"},
 		{name: "ignored code", files: map[string]string{".gitignore": "new.go\n", "internal/build/new.go": "package build\n"}, want: "internal/build changed since v1.0.0"},
 		{name: "next pin is the newest entry", files: map[string]string{
-			launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n", indexPath: `{"v1.0.0": {}, "v1.1.0": {}}` + "\n",
+			launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n", rustLauncherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n",
+			indexPath: `{"v1.0.0": {}, "v1.1.0": {}}` + "\n",
 		}},
-		{name: "next pin without its entry", files: map[string]string{launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n"},
+		{name: "next pin without its entry", files: map[string]string{
+			launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n", rustLauncherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n"},
 			want: "_build_pin=v1.1.0 has no tag, so it must be the newest release index entry, v1.0.0"},
 		{name: "released pin without its tag", setup: func(t *testing.T, dir string) { git(t, dir, "tag", "-d", "v1.0.0") },
 			want: "_build_pin=v1.0.0 is in the last commit's release index but has no tag here"},
@@ -148,6 +151,11 @@ func TestCheckPin(t *testing.T) {
 			git(t, dir, "tag", "-f", "v1.0.0")
 		}},
 		{name: "no pin line", files: map[string]string{launcherMaster: "#!/bin/sh\n"}, want: "has no _build_pin=vX.Y.Z line"},
+		{name: "no Rust pin line", files: map[string]string{rustLauncherMaster: "#!/bin/sh\n"},
+			want: rustLauncherMaster + " has no _build_pin=vX.Y.Z line"},
+		{name: "Rust pin differs", files: map[string]string{
+			rustLauncherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n", indexPath: `{"v1.0.0": {}, "v1.1.0": {}}` + "\n",
+		}, want: launcherMaster + " pins v1.0.0 but " + rustLauncherMaster + " pins v1.1.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

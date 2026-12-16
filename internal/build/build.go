@@ -60,6 +60,7 @@ func (b *builder) main(version string, args []string) int {
 		return 2
 	}
 	b.worktree = pin == worktree
+	b.stack = stack
 	verbose, markdown, code := b.flags(args[2:])
 	if code >= 0 {
 		return code
@@ -69,6 +70,9 @@ func (b *builder) main(version string, args []string) int {
 	}
 	if markdown {
 		return b.status(b.markdownRun())
+	}
+	if stack == "rust" {
+		return b.status(b.rustBuild(verbose))
 	}
 	return b.status(b.goBuild(verbose))
 }
@@ -143,7 +147,7 @@ func (b *builder) flags(args []string) (verbose, markdown bool, code int) {
 func (b *builder) usage() {
 	fmt.Fprintf(b.stdout, "%s %s\n", b.bold(b.whi5("Usage:")), "build [-v|--verbose] [-m|--markdown]")
 	for _, line := range [][2]string{
-		{"-v, --verbose", "run go test in verbose mode"},
+		{"-v, --verbose", verboseHelp[b.stack]},
 		{"-m, --markdown", "run only the Markdown checks for a Markdown-only change"},
 		{"-h, -?, --help", "show this help"},
 	} {
@@ -173,7 +177,7 @@ func (b *builder) detect(stack string) int {
 	case len(found) == 1 && named != stack:
 		fmt.Fprintf(b.stderr, "build: found %s, which names the %s stack, but build.sh is the %s launcher; keep one stack\n", found[0], named, stack)
 		return 1
-	case stack != "go":
+	case stack != "go" && stack != "rust":
 		fmt.Fprintf(b.stderr, "build: gavel build does not build the %s stack yet; its build.sh builds it\n", stack)
 		return 2
 	}

@@ -94,14 +94,11 @@ func (b *builder) validateVersion(binary, utility, declared string) error {
 
 var customSection = regexp.MustCompile(`^[A-Z][a-z]+$`)
 
-// validateHelp checks the compiled utility's help against the help rules and
-// its README's Usage block.
-func (b *builder) validateHelp(binary, utility, declared string) error {
+// validateHelp checks the compiled utility's help against the help rules and,
+// when the file readme exists, its Usage block. module is the URL that line 3
+// names, without a scheme.
+func (b *builder) validateHelp(binary, utility, declared, module, readme string) error {
 	fail := func(msg string) error { return fmt.Errorf("utility %s: %s", utility, msg) }
-	module := goModule(b.dir, true)
-	if module == "" {
-		return fail("help probe needs the module line in go.mod")
-	}
 	dir, err := b.probeDir("help")
 	if err != nil {
 		return fail("create help probe workspace: check temporary-directory permissions and retry")
@@ -194,7 +191,6 @@ func (b *builder) validateHelp(binary, utility, declared string) error {
 	if !options {
 		return fail("help has no Options section")
 	}
-	readme := "cmd/" + utility + "/README.md"
 	if data, err := os.ReadFile(filepath.Join(b.dir, readme)); err == nil {
 		if !bytes.Equal(usageBlock(data), help) {
 			return fail(readme + " '### Usage' text block differs from the help; paste the plain help output there")

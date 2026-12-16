@@ -3,6 +3,10 @@
 ## Build and Test Rules
 
 - Keep one build command, `./build.sh`, and route formatting, checks, tests, and packaging through it.
+- Expect `./build.sh` to run the `gavel` release that its `_build_pin` line names. The first build on a new
+  pin installs that release with `go install`, so it needs a usable Go toolchain.
+- Expect a build to install utilities into Cargo's bin folder only from a clean commit with a `vX.Y.Z` tag
+  at `HEAD`. Any other build installs them into a private folder for the repository and prints its path.
 - Keep release work out of routine implementation.
 - Require formatting, static checks, automated tests, and behavior-aligned docs to pass.
 - Run `./build.sh --markdown` (`-m`) when only Markdown files changed since the last commit. It runs only the
@@ -20,8 +24,9 @@
    - Omit the token to make prep run a full build first; `GAVEL_PREP_VALIDATION_TOKEN` stands in for `-t`.
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
-   - A full build runs after prep edits. It installs the package's utilities. A library-only
-     package has nothing to install. Prep sets the package version and leaves utility versions alone.
+   - A full build runs after prep edits. It installs the package's utilities into the repository's
+     private folder. A library-only package has nothing to install. Prep sets the package version and
+     leaves utility versions alone.
    - A failure after writes prints recovery commands for the planned files and any lockfile.
      Restoring those files overwrites later edits. It does not undo a utility installation.
 2. **Run the printed release command.**
@@ -30,6 +35,7 @@
      tag and push. Release does not rebuild or reinstall. If the new commit fails verification,
      the script prints a command to undo that commit and keep the files.
    - Append `--yes` (`-y`) only under `AGENTS.md` `## Release`, after its changed-path list.
+   - After release, run `./build.sh` on the tagged commit to install the utilities into Cargo's bin folder.
 
 ## CHANGELOG Conventions
 
