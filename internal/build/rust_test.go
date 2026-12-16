@@ -114,7 +114,7 @@ func newRustFix(t *testing.T, kind string) *rustFix {
 	}
 	env := slices.DeleteFunc(fixtureEnv(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
-		return key == "CODEX_SANDBOX" || key == sharedTargetVar || slices.Contains(gitLocation, key)
+		return key == "CODEX_SANDBOX" || slices.Contains(gitLocation, key)
 	})
 	f.env = append(env, "PATH="+bin+":"+os.Getenv("PATH"), "CARGO_HOME="+f.cargoHome, "XDG_CACHE_HOME="+f.cache,
 		"HOME="+root, "TMPDIR="+tmp, "TRACE="+f.trace, "ARGS="+f.args, "SAMPLE_BIN="+filepath.Join(root, "sample"),
@@ -210,7 +210,7 @@ func exists(path string) bool {
 }
 
 // Each package kind runs the Cargo steps in order, installs only a binary,
-// and prints the validation token and the next prep command.
+// and prints the next prep command, with no validation token.
 func TestRustBuildSteps(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"bin", "mixed", "lib", "custom"} {
@@ -223,8 +223,8 @@ func TestRustBuildSteps(t *testing.T) {
 			if kind == "bin" || kind == "mixed" {
 				want += "metadata\ninstall\n"
 			}
-			if f.traced(t) != want || !strings.Contains(out, "==> Validation token:\n    v3:") ||
-				!strings.Contains(out, "\nNext: ./build.sh prep -t v3:") || !strings.Contains(out, " v0.1.1 \"<release message>\"") {
+			if f.traced(t) != want || strings.Contains(out, "token") || strings.Contains(out, "v3:") ||
+				!strings.HasSuffix(out, "\nNext: ./build.sh prep v0.1.1 \"<release message>\"\n") {
 				t.Fatalf("trace %q:\n%s", f.traced(t), out)
 			}
 			if installed := exists(filepath.Join(f.cargoHome, "bin", "sample")); installed != strings.HasSuffix(want, "install\n") {
@@ -469,7 +469,8 @@ func TestRustInstallFolder(t *testing.T) {
 }
 
 // The Codex sandbox installs offline into a throwaway folder, even from a
-// release commit; prep's shared target turns the marker off.
+// release commit. The removed GAVEL_PREP_CARGO_TARGET_DIR no longer turns the
+// marker off or shares its folder.
 func TestRustSandbox(t *testing.T) {
 	t.Parallel()
 	f := newRustFix(t, "bin")
@@ -486,70 +487,15 @@ func TestRustSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFiles(t, f.dir, map[string]string{"notes": "local\n"})
-	out = f.pass(t, []string{"CODEX_SANDBOX=seatbelt", sharedTargetVar + "=" + shared})
-	resolved, err := filepath.EvalSymlinks(shared)
-	if err != nil {
+	writeFiles(t, f.cargoHome, nil)
+	if err := os.Remove(f.args); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "Codex sandbox") || !exists(filepath.Join(f.private(t), "bin", "sample")) ||
-		!exists(filepath.Join(shared, "release", "sample")) || !strings.Contains(f.calls(t), argv("--target-dir", resolved)+"\n") {
-		t.Fatalf("the shared target kept the sandbox, was removed or went unused:\n%s\n%s", out, f.calls(t))
-	}
-}
-
-// A build with prep's shared target owns only its probe folder: the cleanup
-// that a signal runs removes that folder and keeps the shared target.
-func TestRustSharedTargetCleanup(t *testing.T) {
-	t.Parallel()
-	f := newRustFix(t, "lib")
-	shared, err := os.MkdirTemp(t.TempDir(), "gavel-rust-target.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFiles(t, shared, map[string]string{"release/artifact": "kept\n"})
-	b := newBuilder(f.dir, &bytes.Buffer{}, &bytes.Buffer{})
-	b.env = append(slices.Clone(f.env), sharedTargetVar+"="+shared)
-	root, err := physical(f.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.cargoTarget(root, shared); err != nil {
-		t.Fatal(err)
-	}
-	owned, err := filepath.Glob(filepath.Join(filepath.Dir(f.cache), "tmp", "gavel-rust-build.*"))
-	if err != nil || len(owned) != 1 {
-		t.Fatalf("probe folder %v, %v", owned, err)
-	}
-	if err := b.cleanup(); err != nil {
-		t.Fatal(err)
-	}
-	if exists(owned[0]) || !exists(filepath.Join(shared, "release", "artifact")) {
-		t.Fatalf("probe folder kept %v, shared artifact kept %v", exists(owned[0]), exists(filepath.Join(shared, "release", "artifact")))
-	}
-}
-
-// Prep's shared target must be an absolute, safe folder outside the
-// repository; the old Govna variable does nothing.
-func TestRustSharedTarget(t *testing.T) {
-	t.Parallel()
-	f := newRustFix(t, "lib")
-	f.pass(t, []string{"GOVNA_PREP_CARGO_TARGET_DIR=invalid"})
-	inside := filepath.Join(f.dir, "gavel-rust-target.x")
-	if err := os.Mkdir(inside, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	unsafe, err := os.MkdirTemp(t.TempDir(), "other.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for value, want := range map[string]string{
-		"invalid": "shared Cargo target must be an absolute path",
-		inside:    "shared Cargo target resolves inside the repository",
-		unsafe:    "shared Cargo target has an unsafe name",
-	} {
-		if _, errOut, code := f.build(t, []string{sharedTargetVar + "=" + value}); code != 1 || !strings.Contains(errOut, want) {
-			t.Fatalf("%s: exit %d: %s", value, code, errOut)
-		}
+	out = f.pass(t, []string{"CODEX_SANDBOX=seatbelt", "GAVEL_PREP_CARGO_TARGET_DIR=" + shared})
+	entries, err := os.ReadDir(shared)
+	if !strings.Contains(out, "Codex sandbox") || err != nil || len(entries) != 0 || exists(f.private(t)) ||
+		strings.Contains(f.calls(t), shared) || !strings.Contains(f.calls(t), "/gavel-rust-target.") {
+		t.Fatalf("the variable dropped the sandbox or shared its folder:\n%s\n%s", out, f.calls(t))
 	}
 }
 
@@ -607,36 +553,6 @@ func TestRustChildren(t *testing.T) {
 	out := f.pass(t, nil)
 	if i := strings.Index(out, "child built"); i < 0 || i > strings.Index(out, "cargo fmt") {
 		t.Fatalf("the child did not build first:\n%s", out)
-	}
-}
-
-// The token the build prints is the one Bash prep computes for the same
-// files, links and executables included.
-func TestRustValidationTokenMatchesPrep(t *testing.T) {
-	t.Parallel()
-	f := newRustFix(t, "lib")
-	writeFiles(t, f.dir, map[string]string{"run.sh": "#!/bin/sh\n", "untracked.md": "new\n"})
-	if err := os.Chmod(filepath.Join(f.dir, "run.sh"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("src/lib.rs", filepath.Join(f.dir, "link.rs")); err != nil {
-		t.Fatal(err)
-	}
-	b := newBuilder(f.dir, &bytes.Buffer{}, &bytes.Buffer{})
-	b.env = f.env
-	token, err := b.validationToken()
-	if err != nil {
-		t.Fatal(err)
-	}
-	master, err := filepath.Abs("../../canon/stacks/rust/build.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bash5(t), "-c", `source "$1"; _validation_token`, "token", master)
-	cmd.Dir, cmd.Env = f.dir, f.env
-	out, err := cmd.Output()
-	if err != nil || strings.TrimSpace(string(out)) != token {
-		t.Fatalf("Bash %q %v, Go %q", out, err, token)
 	}
 }
 

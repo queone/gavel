@@ -23,7 +23,7 @@ func eachMaster(t *testing.T, check func(*testing.T, string, []byte)) {
 
 func TestSharedMasterSections(t *testing.T) {
 	t.Parallel()
-	base := rustMaster(t)
+	base := masterScript(t)
 	if !bytes.Equal(mustRead(t, canonPath("stacks/go/build.sh")), mustRead(t, "../build.sh")) {
 		t.Fatal("root script differs from Go master")
 	}
@@ -40,19 +40,18 @@ func TestSharedMasterSections(t *testing.T) {
 		return part
 	}
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if !prepInGavel(stack) && !bytes.Equal(section(t, base, "version probe deadline"), section(t, master, "version probe deadline")) {
-			t.Errorf("%s version probe deadline differs from Rust", stack)
-		}
-		names := []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core", "clean-tag prep", "drift notice"}
-		if prepInGavel(stack) {
-			// gavel runs the DOC and Swift checks, prep and release; TestDocShared
-			// and TestSwiftLauncher check that the master holds none of their code.
-			names = []string{"drift notice"}
-		}
-		for _, name := range names {
-			if !bytes.Equal(section(t, base, name), section(t, master, name)) {
-				t.Errorf("%s differs from Rust", name)
+		if !prepInGavel(stack) {
+			// Go is the base, so its sections need only their markers;
+			// TestVersionProbeOutput and the release tests check what they do.
+			for _, name := range []string{"version probe deadline", "bare identifier scan", "plan.md check", "CHANGELOG checks",
+				"AC cleanup", "release core", "clean-tag prep", "drift notice"} {
+				section(t, master, name)
 			}
+		} else if !bytes.Equal(section(t, base, "drift notice"), section(t, master, "drift notice")) {
+			// gavel runs the DOC, Swift and Rust checks, prep and release;
+			// TestDocShared, TestSwiftLauncher and TestRustLauncher check that
+			// the master holds none of their code.
+			t.Errorf("%s drift notice differs from Go", stack)
 		}
 		if out, err := run(t, t.TempDir(), string(master), "-n"); err != nil {
 			t.Fatal(err, out)
@@ -318,24 +317,29 @@ func checkMessages(t *testing.T, dir, tag string, release bool, extraPrepFlags .
 	}
 }
 
-// docShellGit names why a DOC or Swift case that fakes git with a shell
+// docShellGit names why a DOC, Swift or Rust case that fakes git with a shell
 // function moved to the unit tests.
-const docShellGit = "the DOC and Swift prep run in gavel, which a shell git function cannot reach; see internal/build/docprep_test.go"
+const docShellGit = "the DOC, Swift and Rust prep run in gavel, which a shell git function cannot reach; see internal/build/docprep_test.go"
 
-// releaseMoved names why a DOC or Swift case that replaces a release shell
-// function moved to the unit tests.
-const releaseMoved = "the DOC and Swift releases run in gavel; see internal/build/docrelease_test.go and swiftprep_test.go"
+// releaseMoved names why a DOC, Swift or Rust case that replaces a release
+// shell function moved to the unit tests.
+const releaseMoved = "the DOC, Swift and Rust releases run in gavel; see internal/build/docrelease_test.go, swiftprep_test.go and rustprep_test.go"
 
 // prepInGavel reports whether gavel runs the stack's prep and release, so
 // its master holds no Bash prep, release or Markdown scan.
-func prepInGavel(stack string) bool { return stack == "doc" || stack == "swift" }
+func prepInGavel(stack string) bool { return stack != "go" }
 
-// isDocProject reports whether dir holds the DOC or Swift launcher, whose
-// prep runs in gavel.
+// isDocProject reports whether dir holds the DOC, Swift or Rust launcher,
+// whose prep runs in gavel.
 func isDocProject(t *testing.T, dir string) bool {
 	t.Helper()
 	script := mustRead(t, filepath.Join(dir, "build.sh"))
-	return bytes.Contains(script, []byte("\n_build_stack=doc\n")) || bytes.Contains(script, []byte("\n_build_stack=swift\n"))
+	for _, stack := range []string{"doc", "swift", "rust"} {
+		if bytes.Contains(script, []byte("\n_build_stack="+stack+"\n")) {
+			return true
+		}
+	}
+	return false
 }
 
 func checkTagPrep(t *testing.T, dir, version, refusal string, flags ...string) {
@@ -800,13 +804,7 @@ func TestCleanTagExceptions(t *testing.T) {
 		dir := prepProject(t, stack)
 		var flags []string
 		switch stack {
-		case "swift":
-		case "rust":
-			token, err := run(t, dir, "", "-c", "source ./build.sh; _validation_token")
-			if err != nil {
-				t.Fatal(err, token)
-			}
-			flags = []string{"-t", strings.TrimSpace(token)}
+		case "swift", "rust":
 		case "doc":
 			gitFixture(t, dir, "tag", "-a", "v26.12.14a", "-m", "dated")
 			checkTagPrep(t, dir, "v26.12.14b", cleanTagMessage("v26.12.14a"))
@@ -1148,7 +1146,7 @@ func TestPrepLinkedChangelog(t *testing.T) {
 				outside := pathSnapshot(t, filepath.Dir(target))
 				flags := []string{"", "-n", "--dry-run"}
 				if stack == "rust" {
-					flags = append(flags, "-v", "--verbose", "-t test", "--validation-token test")
+					flags = append(flags, "-v", "--verbose")
 				}
 				for _, flag := range flags {
 					args := []string{"prep"}
@@ -1211,9 +1209,8 @@ git() {
   command git "$@"
 }
 main prep v1.2.3 update`, "_", change)
-				pass := stack == "rust" && change == "lock"
-				if (err == nil) != pass || !pass && !strings.Contains(out, "resulting paths differ") ||
-					pass != strings.Contains(out, "Run below to release") {
+				// Only the Go prep stays in Bash, and it allows no extra path.
+				if err == nil || !strings.Contains(out, "resulting paths differ") || strings.Contains(out, "Run below to release") {
 					t.Fatal(err, out)
 				}
 			})
@@ -1267,22 +1264,18 @@ main prep v1.2.3 'update AC3'`)
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				if prepInGavel(stack) {
-					t.Skip("the DOC and Swift prep run in gavel and have no Bash path check; see internal/build/docprep_test.go")
+					t.Skip("the DOC, Swift and Rust prep run in gavel and have no Bash path check; see internal/build/docprep_test.go")
 				}
 				dir := prepProject(t, stack)
 				before := preparedTree(t, dir)
 				if out, err := run(t, dir, "", "-ec", tc.change); err != nil {
 					t.Fatal(err, out)
 				}
-				optional := ""
-				if stack == "rust" {
-					optional = "Cargo.lock"
-				}
 				out, err := run(t, dir, "", "-c", `source ./build.sh
 shopt -s nocasematch
 _prep_owned_dir=$1
 shift
-_prep_check_planned_paths "$@"`, "_", t.TempDir(), before, preparedTree(t, dir), tc.required, optional)
+_prep_check_planned_paths "$@"`, "_", t.TempDir(), before, preparedTree(t, dir), tc.required, "")
 				pass := tc.name == "literal"
 				if (err == nil) != pass || !pass && !strings.Contains(out, "resulting paths differ") {
 					t.Fatal(err, out)

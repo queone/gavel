@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.45.0 | Run Rust prep and release in gavel with no prep build (AC45) |
 | 0.44.0 | Run Swift prep and release in gavel with no prep build (AC44) |
 | 0.43.0 | Run DOC prep in gavel through the shared launcher (AC43) |
 | 0.42.0 | Run the DOC release in gavel through the shared launcher (AC42) |

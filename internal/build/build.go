@@ -78,9 +78,9 @@ func (b *builder) main(version string, args []string) int {
 		}
 		return b.status(b.markdownChecks())
 	}
-	if stack == "swift" {
-		// As the Swift main routes them, before the build flags and the
-		// manifest check.
+	if stack == "swift" || stack == "rust" {
+		// As the Swift and Rust mains route them, before the build flags and
+		// the manifest check.
 		if len(args) > 2 && args[2] == "prep" {
 			return b.prepMain(args[3:])
 		}

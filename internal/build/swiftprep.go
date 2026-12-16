@@ -30,12 +30,13 @@ var (
 	listEnd        = regexp.MustCompile(`^[[:space:]]*\]`)
 )
 
-// overrideRecovery is _child_override_recovery.
+// overrideRecovery is the Swift _child_override_recovery.
 const overrideRecovery = "remove the override, give the dependency a version in Package.swift, and run swift package resolve"
 
 // childOverrides is _children_check_overrides: label, prep or release, stops
-// when a .package(path:) or an edited package resolves into a declared child.
-// It prints each finding and returns errFailed.
+// when a dependency override resolves into a declared child: in Swift a
+// .package(path:) or an edited package, in Rust a Cargo path. It prints each
+// finding and returns errFailed.
 func (b *builder) childOverrides(label string) error {
 	if _, err := os.Stat(filepath.Join(b.dir, registry)); err != nil {
 		return nil
@@ -56,7 +57,11 @@ func (b *builder) childOverrides(label string) error {
 	if len(entries) == 0 {
 		return nil
 	}
-	candidates, err := b.overrideCandidates()
+	scan := b.overrideCandidates
+	if b.stack == "rust" {
+		scan = b.rustOverrideCandidates
+	}
+	candidates, err := scan()
 	if err != nil {
 		return err
 	}
@@ -72,7 +77,11 @@ func (b *builder) childOverrides(label string) error {
 		}
 		for i, entry := range entries {
 			if strings.HasPrefix(resolved+"/", dirs[i]+"/") {
-				fmt.Fprintf(b.stderr, "%s: %s %s builds against declared child %s; %s\n", label, c.kind, c.path, entry, overrideRecovery)
+				recovery := overrideRecovery
+				if b.stack == "rust" {
+					recovery = rustOverrideRecovery(dirs[i])
+				}
+				fmt.Fprintf(b.stderr, "%s: %s %s builds against declared child %s; %s\n", label, c.kind, c.path, entry, recovery)
 				found = true
 				break
 			}

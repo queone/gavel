@@ -12,7 +12,7 @@ set -euo pipefail
 # --- build launcher ---
 # gavel build runs the build. _build_pin names the gavel version that builds
 # this repository; it moves only in a release that changes what gavel build does.
-_build_pin=v0.44.0
+_build_pin=v0.45.0
 _build_stack=swift
 _build_module=github.com/queone/gavel
 

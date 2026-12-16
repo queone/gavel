@@ -26,11 +26,13 @@ type builder struct {
 	approved       func()                      // a test hook that runs after release approval
 	callerLocks    string                      // the caller's GIT_OPTIONAL_LOCKS entry, which the release keeps
 
-	mu      sync.Mutex
-	owned   string    // the build's own temporary folder
-	temps   []string  // install staging files
-	probe   string    // a sandbox cache probe or Swift name-collision probe folder
-	current *exec.Cmd // the running child, if any
+	mu    sync.Mutex
+	owned string // the build's own temporary folder
+	// cargoDir is Rust prep's Cargo target, which a signal removes first.
+	cargoDir string
+	temps    []string  // install staging files
+	probe    string    // a sandbox cache probe or Swift name-collision probe folder
+	current  *exec.Cmd // the running child, if any
 	// arrived receives the signals of trapSignalsAfterChild, which the
 	// release uses; pending holds one until the running child ends.
 	arrived chan os.Signal
@@ -286,6 +288,11 @@ func (b *builder) cleanupLocked() error {
 			fmt.Fprintf(b.stderr, "build: cleanup failed for owned path %s\n", path)
 			failed = fmt.Errorf("")
 		}
+	}
+	// As _cargo_signal does, before the rest of what the build owns.
+	if dir := b.cargoDir; b.removeCargoDirLocked() != nil {
+		fmt.Fprintln(b.stderr, b.red3(fmt.Sprintf("build: cleanup failed for Cargo target %s; remove it manually", dir)))
+		failed = fmt.Errorf("")
 	}
 	for _, path := range b.temps {
 		remove(path, false)

@@ -122,9 +122,9 @@ For a Govna project use the [hand steps](#moving-from-govna) instead.
    ```
 
    Before building, check other local docs and settings for old paths.
-   Check ignore rules for the new directory and scratch names. Replace `GOVNA_FORCE_TTY`,
-   `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR` with `GAVEL_FORCE_TTY`,
-   `GAVEL_PREP_VALIDATION_TOKEN` and `GAVEL_PREP_CARGO_TARGET_DIR` wherever configured.
+   Check ignore rules for the new directory and scratch names. Replace `GOVNA_FORCE_TTY`
+   with `GAVEL_FORCE_TTY`, and remove `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR`,
+   wherever configured.
 5. Run `gavel drift` and `./build.sh`. Review the change and release it in this project.
    Prep selects the approved AC from `gavel/`.
 

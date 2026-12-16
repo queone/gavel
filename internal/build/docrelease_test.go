@@ -15,12 +15,12 @@ import (
 )
 
 // relFix is a DOC repository that prep has prepared, with a local origin.
-// A Swift fixture names its stack and the log of the fake swift.
+// A Swift or Rust fixture names its stack and the log of its fake tool.
 type relFix struct {
 	dir, remote, bin, tmp string
 	phase                 string // the file that marks approval for the fake git
 	env                   []string
-	stack, swiftLog       string // swift and its log, or doc and ""
+	stack, toolLog        string // the stack, and the log of its fake swift or cargo
 }
 
 const relChangelog = "# Changelog\n\n| Version | Summary |\n|---------|---------|\n| Unreleased | |\n"

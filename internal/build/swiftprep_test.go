@@ -54,21 +54,21 @@ func newSwiftPrepFix(t *testing.T) *relFix {
 			t.Fatal(err)
 		}
 	}
-	f.swiftLog = filepath.Join(t.TempDir(), "swift.log")
+	f.toolLog = filepath.Join(t.TempDir(), "swift.log")
 	f.env = slices.DeleteFunc(f.env, func(entry string) bool { return strings.HasPrefix(entry, "PATH=") })
-	f.env = append(f.env, "PATH="+f.bin+":"+swift+":"+os.Getenv("PATH"), "SWIFT_LOG="+f.swiftLog)
+	f.env = append(f.env, "PATH="+f.bin+":"+swift+":"+os.Getenv("PATH"), "SWIFT_LOG="+f.toolLog)
 	f.commitAll(t)
 	return f
 }
 
-// calls returns the fake swift's log and empties it.
+// calls returns the fake swift's or cargo's log and empties it.
 func (f *relFix) calls(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(f.swiftLog)
+	data, err := os.ReadFile(f.toolLog)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	_ = os.Remove(f.swiftLog)
+	_ = os.Remove(f.toolLog)
 	return string(data)
 }
 
@@ -202,11 +202,11 @@ func TestSwiftMainChild(t *testing.T) {
 	if err := json.Unmarshal([]byte(os.Getenv("GAVEL_MAIN_CHILD_ARGS")), &args); err != nil {
 		t.Fatal(err)
 	}
-	os.Exit(Main("v1.0.0", append([]string{"swift", "v1.0.0"}, args...), os.Stdout, os.Stderr))
+	os.Exit(Main("v1.0.0", append([]string{os.Getenv("GAVEL_MAIN_CHILD_STACK"), "v1.0.0"}, args...), os.Stdout, os.Stderr))
 }
 
-// mainChild runs Main in a child process with args and returns its output
-// and exit status.
+// mainChild runs Main for the fixture's stack in a child process with args
+// and returns its output and exit status.
 func (f *relFix) mainChild(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
 	encoded, err := json.Marshal(args)
@@ -214,7 +214,8 @@ func (f *relFix) mainChild(t *testing.T, args ...string) (string, string, int) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSwiftMainChild$")
-	cmd.Env = append(slices.Clone(f.env), "GAVEL_MAIN_CHILD_DIR="+f.dir, "GAVEL_MAIN_CHILD_ARGS="+string(encoded), "NO_COLOR=1")
+	cmd.Env = append(slices.Clone(f.env), "GAVEL_MAIN_CHILD_DIR="+f.dir, "GAVEL_MAIN_CHILD_ARGS="+string(encoded),
+		"GAVEL_MAIN_CHILD_STACK="+f.stack, "NO_COLOR=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()

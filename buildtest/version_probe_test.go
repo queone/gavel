@@ -15,18 +15,12 @@ import (
 	"time"
 )
 
-// Capture the probe and a TERM-ignoring child. In prep, the first probe
-// succeeds so the hang occurs after prep writes the candidate.
+// Capture the probe and a TERM-ignoring child.
 const hangingVersion = `#!/bin/sh
 case "$1" in -h | -\? | --help)
   printf 'sample v1.2.3\nSample utility\nexample.com/sample\n\nUsage\n  sample [options]\n\nOptions\n  -h, -?, --help  show this help\n'
   exit 0
 esac
-if [ -n "${FIRST_PASS:-}" ] && [ ! -f "$FIRST_PASS" ]; then
-  touch "$FIRST_PASS"
-  echo 'sample v1.2.3'
-  exit 0
-fi
 trap '' TERM
 sleep 60 &
 child=$!
@@ -101,8 +95,8 @@ func TestVersionProbeDeadline(t *testing.T) {
 	for _, stack := range []string{"go", "rust", "swift"} {
 		for _, phase := range []string{"build", "shipping"} {
 			// The Rust and Swift builds' own deadline cases are unit tests in
-			// internal/build. Swift prep runs no build, so it has no shipping case.
-			if stack != "go" && phase == "build" || stack == "swift" && phase == "shipping" {
+			// internal/build. Their prep runs no build, so they have no shipping case.
+			if stack != "go" {
 				continue
 			}
 			t.Run(stack+"/"+phase, func(t *testing.T) {
@@ -114,12 +108,6 @@ func TestVersionProbeDeadline(t *testing.T) {
 			t.Run(stack+"/interrupt/"+sig.String(), func(t *testing.T) {
 				t.Parallel()
 				testHangingVersion(t, stack, "interrupt", sig)
-			})
-		}
-		if stack == "rust" {
-			t.Run(stack+"/prep-interrupt", func(t *testing.T) {
-				t.Parallel()
-				testHangingVersion(t, stack, "prep-interrupt", syscall.SIGTERM)
 			})
 		}
 	}
@@ -201,18 +189,12 @@ func testHangingVersion(t *testing.T, stack, phase string, signal syscall.Signal
 	if env == nil {
 		env = environWithout(t, sandboxMarker)
 	}
-	prep := stack != "go" && (phase == "shipping" || phase == "prep-interrupt")
-	if prep {
-		args = append(args, "prep", "v1.0.0", "probe deadline")
-		env = append(env, "FIRST_PASS="+filepath.Join(scratch, "passed"))
-	}
 	finish := filepath.Join(scratch, "finish")
 	if phase == "finish" {
 		env = append(env, "FINISH_PROBE="+finish)
 	}
 	writeBuildFixture(t, installed, []byte("previous install\n"), 0755)
 	tmpRoot := t.TempDir()
-	before := pathSnapshot(t, dir, ".git")
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bash5, args...)
@@ -271,12 +253,6 @@ func testHangingVersion(t *testing.T, stack, phase string, signal syscall.Signal
 	switch phase {
 	case "finish":
 		writeBuildFixture(t, finish, nil, 0600)
-	case "prep-interrupt":
-		// Rust's second build is a child of prep. Interrupt the foreground
-		// build group as a terminal would, leaving the private probe group alone.
-		if err := syscall.Kill(-cmd.Process.Pid, signal); err != nil {
-			t.Fatal(err)
-		}
 	case "interrupt":
 		// A bystander in the build's group must survive a signal sent to the build.
 		sentinel := exec.Command("sleep", "60")
@@ -311,7 +287,7 @@ func testHangingVersion(t *testing.T, stack, phase string, signal syscall.Signal
 		if time.Since(start) >= 4*time.Second {
 			t.Fatal("completed probe waited for its deadline")
 		}
-	case "interrupt", "prep-interrupt":
+	case "interrupt":
 		if cmd.ProcessState.ExitCode() != 128+int(signal) || time.Since(start) >= 4*time.Second || strings.Contains(stderr.String(), diagnostic) {
 			t.Fatalf("interrupt failed: %v\n%s", cmd.ProcessState, &stderr)
 		}
@@ -340,15 +316,7 @@ func testHangingVersion(t *testing.T, stack, phase string, signal syscall.Signal
 	if phase != "finish" && string(mustRead(t, installed)) != "previous install\n" {
 		t.Fatal("probe failure replaced the installed utility")
 	}
-	if prep {
-		_, hint, ok := strings.Cut(stderr.String(), "it overwrites them:\n")
-		if !ok || !strings.Contains(hint, "git --literal-pathspecs restore") || !strings.Contains(string(mustRead(t, filepath.Join(dir, "CHANGELOG.md"))), "probe deadline") {
-			t.Fatalf("missing second-pass changes or recovery command:\n%s", &stderr)
-		}
-		if out, err := run(t, dir, "", "-ec", hint); err != nil || pathSnapshot(t, dir, ".git") != before {
-			t.Fatalf("prep recovery failed: %v\n%s", err, out)
-		}
-	} else if phase == "shipping" {
+	if phase == "shipping" {
 		if headMessage(t, dir) != "probe deadline" || len(gitFixtureOutput(t, dir, "tag", "--list")) != 0 ||
 			remoteRefs(t, remote) != originalRefs || !strings.Contains(stderr.String(), "rerun the same release command") {
 			t.Fatalf("wrong release state or recovery message:\n%s", &stderr)

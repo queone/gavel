@@ -78,8 +78,6 @@ func rustFixture(t *testing.T, kind string) string {
 	dir := filepath.Join(t.TempDir(), "rust project")
 	setVar(t, "CARGO_HOME", t.TempDir())
 	setVar(t, "CARGO_NET_OFFLINE", "true")
-	setVar(t, "GAVEL_PREP_VALIDATION_TOKEN", "")
-	setVar(t, "GAVEL_PREP_CARGO_TARGET_DIR", "")
 	setVar(t, "TRACE", filepath.Join(t.TempDir(), "trace"))
 	setVar(t, "FAIL_PHASE", "")
 	setVar(t, "PROBE_VERSION", "1.2.3")
@@ -122,17 +120,6 @@ func cargoTrace(t *testing.T) string {
 	return string(mustRead(t, getVar(t, "TRACE")))
 }
 
-// rustToken returns the validation token that a passing build prints.
-func rustToken(t *testing.T, dir string) string {
-	t.Helper()
-	out := rustRun(t, dir, true)
-	_, rest, ok := strings.Cut(out, "Validation token:")
-	if !ok {
-		t.Fatal(out)
-	}
-	return strings.Fields(rest)[0]
-}
-
 // TestRustBuild is the one end-to-end Rust build: the launcher starts gavel,
 // which runs Cargo and installs an untagged build into the private folder.
 // The Rust build's own cases are unit tests in internal/build.
@@ -161,24 +148,19 @@ func TestRustBuild(t *testing.T) {
 	}
 }
 
-func TestRustPrepFlags(t *testing.T) {
-	t.Parallel()
-	dir := fakeRust(t, "lib")
-	for _, flag := range []string{"-B", "--no-build"} {
-		rustRun(t, dir, false, "prep", flag, "v1.0.0", "update")
-	}
-}
-
 func TestRustMessages(t *testing.T) {
 	t.Parallel()
 	dir := fakeRust(t, "lib")
 	before := pathSnapshot(t, dir)
 	checkInvalidMessages(t, dir, "v1.0.0")
-	for _, tag := range []string{"v01.0.0", "v1.2.3\n", "1.2.3", "v1.0.0-beta"} {
-		rustRun(t, dir, false, "prep", tag, "update")
-		out, err := run(t, dir, "", "-c", `source ./build.sh; rel_main "$1" update --tree=wrong -y`, "fixture", tag)
-		if err == nil || !strings.Contains(out, "strict vMAJOR.MINOR.PATCH") {
+	for _, tag := range []string{"v1.02.3", "v01.0.0", "v1.2.3\n", "1.2.3", "v1.0.0-beta"} {
+		if out := rustRun(t, dir, false, "prep", "-n", tag, "update"); !strings.Contains(out, "strict vMAJOR.MINOR.PATCH") {
 			t.Fatal(out)
+		}
+	}
+	for _, args := range [][]string{{"prep", "-x", "v1.0.0", "update"}, {"prep", "v1.0.0"}, {"prep", "-B", "v1.0.0", "update"}, {"prep", "-t", "token", "v1.0.0", "update"}} {
+		if _, err := run(t, dir, "", append([]string{"./build.sh"}, args...)...); buildExitCode(t, err) != 2 {
+			t.Fatal(args, err)
 		}
 	}
 	msg := strings.Repeat("x", 78) + "é"
@@ -214,38 +196,6 @@ func TestRustPlans(t *testing.T) {
 	mustRead(t, filepath.Join(dir, "gavel/ac3-three.md"))
 }
 
-func TestRustCorruptRelease(t *testing.T) {
-	t.Parallel()
-	testCorruptedRelease(t, func(t *testing.T, dir, version, message string) string {
-		remote := prepareUnbornReleaseFixture(t, dir, version, message)
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), rustMaster(t), 0o755)
-		manifest := strings.Replace(crateManifest, "0.1.0", version, 1)
-		writeBuildFixture(t, filepath.Join(dir, "Cargo.toml"), []byte(manifest), 0o644)
-		writeBuildFixture(t, filepath.Join(dir, "src/lib.rs"), []byte("pub fn sample() {}\n"), 0o644)
-		return remote
-	})
-}
-
-func TestRustInterruptedPrep(t *testing.T) {
-	t.Parallel()
-	dir := fakeRust(t, "lib")
-	before := pathSnapshot(t, dir, ".git")
-	out, err := run(t, dir, "", "-c", `source ./build.sh
-_prep_phase() {
-  if [[ $1 == 'post-change build' ]]; then kill -TERM "$BASHPID"; fi
-  shift
-  "$@"
-}
-main prep v1.0.0 update`)
-	_, hint, found := strings.Cut(out, "it overwrites them:\n")
-	if !found || buildExitCode(t, err) != 143 {
-		t.Fatal(out, err)
-	}
-	if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
-		t.Fatalf("%s: %v %s", out, err, got)
-	}
-}
-
 func TestRustDetached(t *testing.T) {
 	t.Parallel()
 	dir := fakeRust(t, "lib")
@@ -258,86 +208,6 @@ func TestRustDetached(t *testing.T) {
 		if out := rustRun(t, dir, false, args...); !strings.Contains(out, action+": HEAD is detached") ||
 			!strings.Contains(out, "rerun the "+action+" command") {
 			t.Fatal(out)
-		}
-	}
-}
-
-// The token the Go build prints is the one Bash prep checks, links and
-// executables included. Without current evidence, prep's fallback runs the
-// whole build through ./build.sh, install included.
-func TestRustTokens(t *testing.T) {
-	t.Parallel()
-	for _, state := range []string{"current", "stale", "missing", "legacy", "old-variable"} {
-		t.Run(state, func(t *testing.T) {
-			dir := fakeRust(t, "mixed")
-			writeBuildFixture(t, filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\n"), 0o755)
-			if err := os.Symlink("src/lib.rs", filepath.Join(dir, "link.rs")); err != nil {
-				t.Fatal(err)
-			}
-			token := rustToken(t, dir)
-			args := []string{"prep", "v1.0.0", "update"}
-			switch state {
-			case "old-variable":
-				setVar(t, "GOVNA_PREP_VALIDATION_TOKEN", token)
-			case "current":
-				setVar(t, "GAVEL_PREP_VALIDATION_TOKEN", token)
-			case "stale":
-				appendFixtureLine(t, filepath.Join(dir, "src/lib.rs"), "// edit")
-				args = append(args, "-t", token)
-			case "legacy":
-				args = append(args, "-t", "v2:old:token:format")
-			}
-			writeBuildFixture(t, getVar(t, "TRACE"), nil, 0o600)
-			out := rustRun(t, dir, true, args...)
-			expected := "check\nfmt\nclippy\ntest\nbuild\ninstall\n"
-			if state != "current" {
-				expected = "fmt\nclippy\ntest\nbuild\ninstall\n" + expected
-			} else if !strings.Contains(out, "prep: validation evidence: current") {
-				t.Fatal(out)
-			}
-			if cargoTrace(t) != expected || !strings.Contains(string(mustRead(t, filepath.Join(dir, "Cargo.lock"))), "1.0.0") ||
-				string(mustRead(t, filepath.Join(dir, "src/main.rs"))) != rustMain {
-				t.Fatal(out, cargoTrace(t))
-			}
-		})
-	}
-}
-
-// A failure in prep's post-change build prints a command that restores the
-// planned files. A current token skips the fallback, so the failure comes
-// after prep's edits.
-func TestRustRestore(t *testing.T) {
-	t.Parallel()
-	for _, state := range []string{"new", "existing"} {
-		for _, phase := range []string{"clippy", "install"} {
-			t.Run(state+"/"+phase, func(t *testing.T) {
-				dir := fakeRust(t, "bin")
-				if state == "existing" {
-					writeBuildFixture(t, filepath.Join(dir, "Cargo.lock"), []byte("original lock\n"), 0o644)
-					gitCommitAll(t, dir)
-					appendFixtureLine(t, filepath.Join(dir, "Cargo.lock"), "local change")
-				}
-				writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-two words.md"), []byte("local plan"), 0o644)
-				appendFixtureLine(t, filepath.Join(dir, "Cargo.toml"), "# local manifest edit")
-				writeBuildFixture(t, filepath.Join(dir, "notes"), []byte("unrelated"), 0o644)
-				// The token build must leave Cargo.lock as it was, so the
-				// restore has to bring back its original bytes or absence.
-				setVar(t, "NO_LOCK", "1")
-				token := rustToken(t, dir)
-				setVar(t, "NO_LOCK", "")
-				before := pathSnapshot(t, dir, ".git")
-				setVar(t, "FAIL_PHASE", phase)
-				writeBuildFixture(t, getVar(t, "TRACE"), nil, 0o600)
-				out := rustRun(t, dir, false, "prep", "-t", token, "v1.0.0", "update AC1")
-				_, hint, found := strings.Cut(out, "it overwrites them:\n")
-				if !found || !strings.Contains(hint, "git --literal-pathspecs restore") || !strings.Contains(hint, "Cargo.lock") ||
-					!strings.HasPrefix(cargoTrace(t), "check\n") {
-					t.Fatal(out, cargoTrace(t))
-				}
-				if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
-					t.Fatalf("%s: %v %s", out, err, got)
-				}
-			})
 		}
 	}
 }
@@ -361,8 +231,9 @@ func TestRustRelease(t *testing.T) {
 			if len(command) != 3 || command[2] != "--tree="+preparedTree(t, dir) {
 				t.Fatal(command)
 			}
+			// Prep runs cargo check and no build.
 			trace := cargoTrace(t)
-			if strings.Contains(trace, "install") != (kind == "bin") {
+			if trace != "check\n" {
 				t.Fatal(trace)
 			}
 			rustRun(t, dir, false, command[0], msg, "-y")
@@ -428,4 +299,24 @@ func TestRustChildren(t *testing.T) {
 	}
 	appendFixtureLine(t, filepath.Join(dir, "Cargo.toml"), "[dependencies]\nother = { path = \"../other\" }")
 	rustRun(t, dir, true, "prep", "-n", "v1.0.0", "message")
+}
+
+// TestRustLauncher checks that the Rust master is the DOC launcher with only
+// its header and stack changed, so it holds no Bash prep or release.
+func TestRustLauncher(t *testing.T) {
+	t.Parallel()
+	rust := string(mustRead(t, canonPath("doc/build.sh")))
+	for _, pair := range [][2]string{
+		{"# build.sh — canonical documentation-repository launcher.\n# Requires Bash 5.0 or later. gavel build runs the Markdown checks, prep and the release.\n",
+			"# build.sh — Rust build launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"},
+		{"\n_build_stack=doc\n", "\n_build_stack=rust\n"},
+	} {
+		if strings.Count(rust, pair[0]) != 1 {
+			t.Fatalf("DOC master lacks %q", pair[0])
+		}
+		rust = strings.Replace(rust, pair[0], pair[1], 1)
+	}
+	if string(mustRead(t, canonPath("stacks/rust/build.sh"))) != rust {
+		t.Error("Rust master differs from the DOC launcher beyond its header and stack")
+	}
 }

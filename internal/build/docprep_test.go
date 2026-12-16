@@ -47,14 +47,23 @@ func (f *relFix) prep(t *testing.T, extra []string, args ...string) (string, str
 	return stdout.String(), stderr.String(), code
 }
 
-// restore runs the restore command that prep printed on stderr.
+// restore runs the restore commands that prep printed on stderr: each
+// indented line after the notice, as Rust prep adds one for Cargo.lock.
 func (f *relFix) restore(t *testing.T, errOut string) {
 	t.Helper()
-	_, hint, found := strings.Cut(errOut, "it overwrites them:\n  ")
-	hint, _, _ = strings.Cut(hint, "\n")
+	_, rest, found := strings.Cut(errOut, "it overwrites them:\n")
 	if !found {
 		t.Fatalf("no restore command:\n%s", errOut)
 	}
+	var commands []string
+	for line := range strings.SplitSeq(rest, "\n") {
+		command, ok := strings.CutPrefix(line, "  ")
+		if !ok {
+			break
+		}
+		commands = append(commands, command)
+	}
+	hint := strings.Join(commands, "\n")
 	cmd := exec.Command("sh", "-ec", hint)
 	cmd.Dir, cmd.Env = f.dir, fixtureEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -497,26 +506,30 @@ esac
 		{"remaining", "", `case "$1:$GIT_INDEX_FILE" in write-tree:*/after.index) echo back >"gavel/ac1-one plan.md" ;; esac`,
 			"prep: planned AC deletion remains: DIR/gavel/ac1-one plan.md\n"},
 	}
-	// Swift prep shares the write step.
-	for i := range 2 * len(cases) {
-		tc, swift := cases[i%len(cases)], i >= len(cases)
+	// Swift and Rust prep share the write step.
+	for i := range 3 * len(cases) {
+		tc, stack := cases[i%len(cases)], []string{"doc", "swift", "rust"}[i/len(cases)]
 		name := tc.name
-		if swift {
-			name = "swift/" + name
+		if stack != "doc" {
+			name = stack + "/" + name
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			// A local CHANGELOG row and an untracked AC file, so the tree
 			// before prep differs from HEAD's.
 			f := newPrepFix(t, true)
-			if swift {
+			switch stack {
+			case "swift":
 				f = newSwiftPrepFix(t)
+			case "rust":
+				f = newRustPrepFix(t, "lib")
 			}
 			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one plan.md": "plan\n", "CHANGELOG.md": relChangelog + "| 0.9.0 | local row |\n"})
 			tree := f.tree(t)
 			target := filepath.Join(t.TempDir(), "changes.md")
 			writeFiles(t, filepath.Dir(target), map[string]string{"changes.md": relChangelog})
-			extra := []string{"TARGET=" + target, "CHANGELOG=" + relChangelog}
+			// Rust prep also plans Cargo.toml; its fake cargo writes no lock here.
+			extra := []string{"TARGET=" + target, "CHANGELOG=" + relChangelog, "NO_LOCK=1"}
 			if tc.before != "" {
 				extra = append(extra, "FAKE_BEFORE="+f.hook(t, tc.before+"\n"))
 			}
@@ -526,6 +539,10 @@ esac
 			before := f.files(t)
 			out, errOut, code := f.prep(t, extra, "v1.0.0", "update AC1")
 			want := strings.ReplaceAll(tc.want, "DIR", f.dir) + restore + tree + " --worktree -- 'CHANGELOG.md' 'gavel/ac1-one plan.md'\n"
+			if stack == "rust" {
+				want = strings.ReplaceAll(want, "\nCHANGELOG.md\n", "\nCHANGELOG.md\nCargo.toml\n")
+				want = strings.ReplaceAll(want, "'CHANGELOG.md' 'gavel/", "'CHANGELOG.md' 'Cargo.toml' 'gavel/")
+			}
 			if code != 1 || errOut != want || strings.Contains(out, "Run below to release") {
 				t.Fatalf("exit %d:\n%s%q\nwant %q", code, out, errOut, want)
 			}
@@ -729,10 +746,10 @@ func TestDocPrepChild(t *testing.T) {
 	os.Exit(b.main("v1.0.0", []string{stack, "v1.0.0", "prep", "v1.0.0", "update AC1"}))
 }
 
-// TestDocPrepSignal ends DOC and Swift prep with each signal while a Git
-// or swift command runs: the command finishes, no other starts, the exit
-// status is 128 plus the signal, and the temporary folder is gone. After the
-// first write the restore command is printed too.
+// TestDocPrepSignal ends DOC, Swift and Rust prep with each signal while a
+// Git, swift or cargo command runs: the command finishes, no other starts,
+// the exit status is 128 plus the signal, and the temporary folders are
+// gone. After the first write the restore command is printed too.
 func TestDocPrepSignal(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -740,24 +757,31 @@ func TestDocPrepSignal(t *testing.T) {
 		sig   syscall.Signal
 		block string // the blocked call: its first argument, and for write-tree its index
 		write bool   // the signal comes after the first write
-		swift bool
+		stack string
 	}{
-		{"before writing/HUP", syscall.SIGHUP, "write-tree:before.index", false, false},
-		{"before writing/INT", syscall.SIGINT, "write-tree:before.index", false, false},
-		{"before writing/TERM", syscall.SIGTERM, "write-tree:before.index", false, false},
-		{"after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true, false},
-		{"report/TERM", syscall.SIGTERM, "describe:", true, false},
-		{"swift report/TERM", syscall.SIGTERM, "describe:", true, true},
-		{"swift check/HUP", syscall.SIGHUP, "--version:", false, true},
-		{"swift check/INT", syscall.SIGINT, "--version:", false, true},
-		{"swift manifest/TERM", syscall.SIGTERM, "package:", false, true},
-		{"swift after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true, true},
+		{"before writing/HUP", syscall.SIGHUP, "write-tree:before.index", false, "doc"},
+		{"before writing/INT", syscall.SIGINT, "write-tree:before.index", false, "doc"},
+		{"before writing/TERM", syscall.SIGTERM, "write-tree:before.index", false, "doc"},
+		{"after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true, "doc"},
+		{"report/TERM", syscall.SIGTERM, "describe:", true, "doc"},
+		{"swift report/TERM", syscall.SIGTERM, "describe:", true, "swift"},
+		{"swift check/HUP", syscall.SIGHUP, "--version:", false, "swift"},
+		{"swift check/INT", syscall.SIGINT, "--version:", false, "swift"},
+		{"swift manifest/TERM", syscall.SIGTERM, "package:", false, "swift"},
+		{"swift after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true, "swift"},
+		{"rust before writing/HUP", syscall.SIGHUP, "write-tree:before.index", false, "rust"},
+		{"rust check/TERM", syscall.SIGTERM, "check:", true, "rust"},
+		{"rust check/INT", syscall.SIGINT, "check:", true, "rust"},
+		{"rust report/TERM", syscall.SIGTERM, "describe:", true, "rust"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newPrepFix(t, true)
-			if tc.swift {
+			switch tc.stack {
+			case "swift":
 				f = newSwiftPrepFix(t)
+			case "rust":
+				f = newRustPrepFix(t, "lib")
 			}
 			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
 			f.commitAll(t)
@@ -775,7 +799,7 @@ case "$1:${GIT_INDEX_FILE##*/}" in `+command+`:`+index+`) : >"`+blocked+`"; whil
 `)
 			cmd := exec.Command(os.Args[0], "-test.run=^TestDocPrepChild$")
 			cmd.Env = append(slices.Clone(f.env), "GAVEL_PREP_CHILD_DIR="+f.dir, "GAVEL_PREP_CHILD_STACK="+f.stack,
-				"FAKE_BEFORE="+hook, "FAKE_AFTER="+after, "SWIFT_BEFORE="+hook, "SWIFT_AFTER="+after)
+				"FAKE_BEFORE="+hook, "FAKE_AFTER="+after, "SWIFT_BEFORE="+hook, "SWIFT_AFTER="+after, "CARGO_BEFORE="+hook, "CARGO_AFTER="+after)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Start(); err != nil {
@@ -816,7 +840,7 @@ case "$1:${GIT_INDEX_FILE##*/}" in `+command+`:`+index+`) : >"`+blocked+`"; whil
 				t.Fatal("prep did not end")
 			}
 			code := cmd.ProcessState.ExitCode()
-			left, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-prep.*"))
+			left, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-*"))
 			data, _ := os.ReadFile(trace)
 			if code != 128+int(tc.sig) || len(left) != 0 || !strings.HasSuffix(string(started), "\n"+command+"\n") ||
 				string(data) != string(started)+"end "+command+"\n" {

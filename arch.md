@@ -44,7 +44,7 @@ copies. A `canon/` path names a master.
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. We omitted 37 and 39 because no observed failure justified general data rules. |
 | Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go, Rust and Swift check compiled utility versions and help output. |
 | DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/doc/build.sh` runs `gavel build`, which checks identifiers and `plan.md`. |
-| Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Swift dropped scoped builds because they skipped children. |
+| Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Swift dropped scoped builds because they skipped children. Rust dropped its validation token (52) with prep's builds. |
 | Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
 | Canon copies and their updates | 06 61 62 | `gavel drift` detects relevant changes (06). `gavel init` and `gavel update` install files under the root Project Rules. For 62, each adopter uses an ordinary reviewed AC. |
 | Parents and children | 63 64 | `canon/gavel/children.md`; `canon/child/AGENTS.md` and `canon/orphan/AGENTS.md`; `build.sh`. |
@@ -145,7 +145,7 @@ For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the ta
 Each Bash script is self-contained, but every script's build runs through `gavel build`;
 see [Behavior](#behavior). The Rust build uses Cargo and the Swift build uses SwiftPM. In both,
 a full build installs utilities, and release verifies the prepared tree and commits, tags and pushes
-without rebuilding. Rust prep's build after its edits installs too; Swift prep runs no build.
+without rebuilding. Neither prep runs a build; Rust prep refreshes `Cargo.lock` with `cargo check`.
 Swift's tag versions the package.
 Each executable target declares its utility version in `ProgramVersion.swift`.
 Go, Rust and Swift give each executable five seconds to report its version, with standard input
@@ -159,10 +159,9 @@ dated `vYY.MM.DDa` tags.
 
 ### Shared prep and release checks
 
-The Go and Rust scripts share six identical sections for the identifier scan, plan check,
-changelog checks, AC cleanup, clean-tag check and release code. DOC and Swift prep and release run
-the Go port of those sections in `gavel build`, with the same checks, so their scripts hold none of
-them.
+The Go script holds six sections for the identifier scan, plan check, changelog checks, AC
+cleanup, clean-tag check and release code. DOC, Swift and Rust prep and release run the Go port of
+those sections in `gavel build`, with the same checks, so their scripts hold none of them.
 The identifier scan waits for
 `git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
 even if it returned some paths. Git lists only candidate Markdown paths. The scan
@@ -235,10 +234,10 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### Builds through `gavel build`
 
-- The Go, Rust and Swift scripts keep prep and release in Bash. Every
-  other command, and every DOC command, runs the
-  launcher, which passes the script's arguments to `gavel build <stack> <pin>`. The four launchers
-  differ only in their `_build_stack` line, and all pin the same `gavel`.
+- The Go script keeps prep and release in Bash. Every other Go command, and every DOC, Rust and
+  Swift command, runs the launcher, which passes the script's arguments to
+  `gavel build <stack> <pin>`. The four launchers differ only in their `_build_stack` line, and all
+  pin the same `gavel`.
 - `_build_pin` names a `gavel` release. The launcher runs its own copy from
   `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/<pin>/<uname -s>-<uname -m>/gavel`, or `gavel.exe` on
   Windows. It never runs a `gavel` found on `PATH`. The launcher checks the `gavel` cache
@@ -295,7 +294,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 - The Rust build keeps the steps of the Bash build it replaced: children, the no-package skip, the
   Markdown checks, the `[[bin]]` and `PROGRAM_VERSION` checks, `cargo fmt --check`, Clippy, tests, the
-  release build, the version probe, install, and the validation token with its `Next:` line. A failed
+  release build, the version probe, install, and the `Next:` line. A failed
   step exits 1, as in the Go build; the message names Cargo's exit status, or for rustfmt and Clippy
   how to install the component.
 - Each utility also gets the Go help check. Help line 3 must be the root package's `repository`
@@ -308,13 +307,15 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   `CARGO_HOME` or `~/.cargo`. Any other build installs at the Go build's private folder, so the
   utilities land in its `bin/` beside Cargo's tracking files. The Codex sandbox keeps its throwaway
   root and `--offline`.
-- Prep stays in Bash. Its fallback pre-change build and its post-change build both run `./build.sh`
-  with `GAVEL_PREP_CARGO_TARGET_DIR` set to prep's Cargo target. A build with that variable set reuses
-  the target and ignores the Codex sandbox marker. The fallback builds children too, and each child
-  installs by its own rule.
-- The validation token is `v3:<HEAD or unborn>:<hash>`. The hash covers each Git-visible file's path,
-  mode and content; a link counts as its target and a newline. The build computes it in Go and Bash
-  prep computes it again, so the two must stay equal.
+- Prep and release run in `gavel build`, as Swift's do. Prep runs no build and takes no validation
+  token. It checks `Cargo.toml`, sets the root package version, and refreshes `Cargo.lock` with
+  `cargo check --all-targets --all-features` in a Cargo target of its own outside the repository,
+  which it then removes. `-v` streams Cargo's output; otherwise a failure replays its log.
+- Before its first write, prep saves `Cargo.lock`'s bytes as a Git blob, ignored or not. After a
+  failure, the restore command brings that blob back, or removes a new lockfile.
+- With an upstream, the release pushes the branch with `git push origin`, so Git's push settings pick
+  the ref; the DOC and Swift releases push `HEAD`. The preview and the recovery text name the same
+  command.
 - A Rust release does not build or install. After release, `./build.sh` on the tagged commit installs
   the utilities into Cargo's bin folder.
 

@@ -2,6 +2,44 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.45.0
+
+Changed:
+- A Rust project's `./build.sh prep` and its release command run in `gavel build rust` through the
+  launcher, before the build flags and the manifest check. The Rust master is now the DOC launcher with
+  its own header and stack line.
+- The Go prep and release keep the Bash checks and their order, messages, streams and exit codes: the
+  `Cargo.toml` checks and version write, the `Cargo.lock` refresh with `cargo check`, the lockfile
+  restore line, the child override check with its `cargo update -p` advice, the lightweight tag, and a
+  branch push of `git push origin` when the branch has an upstream.
+- The new Rust prep and release tests are Go unit tests in `internal/build`; `buildtest/` keeps its
+  end-to-end Rust prep and release checks for now.
+
+Decisions:
+- An unreadable `Cargo.toml` or `.cargo` config prints Go's file error in place of awk's, whose text
+  differs by platform. The status stays as in Bash.
+- Prep looks for a Rust package once, just before its snapshot, and writes a version only when it
+  planned to (the Director, 2026-12-16). Bash looked again before the write, so a `Cargo.toml` made in
+  between lost its version with no restore line; now the exact-path check refuses it and its bytes stay.
+- DOC, Swift and Rust prep print the report while the signal trap is still set, as since v0.43.0 (the
+  Director, 2026-12-16): a signal during the report also prints the restore command. Bash cleared the
+  trap first.
+
+Removed:
+- Rust prep runs no build: its fallback build before the edits and its build after them are gone (the
+  Director, 2026-12-16). This replaces the v0.10.0 decision "Rust prep builds and installs utilities
+  after updating the files". The contract already requires a full build before prep, and since v0.39.0
+  the build after the edits installed only into the private folder.
+- The validation token is gone: prep refuses `-t` and `--validation-token`, ignores
+  `GAVEL_PREP_VALIDATION_TOKEN`, and the build prints no token. The build's `Next:` line keeps the
+  computed tag.
+- The Rust build drops `GAVEL_PREP_CARGO_TARGET_DIR`, which only prep's builds set. A build always
+  uses a fresh Cargo target and honors the Codex sandbox marker.
+
+Risks:
+- After release, at the next release in a Rust project: prep, then the printed release command, push
+  the tag and the branch to its remote.
+
 ## v0.44.0
 
 Changed:

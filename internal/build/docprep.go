@@ -52,10 +52,16 @@ var (
 	mainUnborn     = regexp.MustCompile(`^notice: main-worktree/HEAD points to an unborn branch \(.*\)$`)
 )
 
-// prep holds one DOC or Swift prep run, as the Bash prep kept it in globals.
+// prep holds one DOC, Swift or Rust prep run, as the Bash prep kept it in
+// globals.
 type prep struct {
 	b                *builder
-	swift            bool // Swift prep: a strict version, the child and SwiftPM checks
+	swift            bool   // Swift prep: a strict version, the child and SwiftPM checks
+	rust             bool   // Rust prep: a strict version, the child check and the Cargo steps
+	verbose          bool   // Rust -v: stream the Cargo output
+	noPackage        bool   // Rust: no Cargo.toml and no .rs file yet
+	lockBefore       string // Rust: the Git blob of Cargo.lock before the writes
+	target           string // Rust: prep's Cargo target
 	version, message string
 	stripped         string   // the version without its v
 	base             string   // the checked commit; empty before the first commit
@@ -69,9 +75,12 @@ func isHelp(arg string) bool { return arg == "-h" || arg == "-?" || arg == "--he
 
 // prepMain reads the prep arguments of prep_main and runs prep.
 func (b *builder) prepMain(args []string) int {
-	usage, short := prepUsage, `usage: prep VERSION "release message"`
-	if b.stack == "swift" {
+	usage, short, quote := prepUsage, `usage: prep VERSION "release message"`, awkQuote
+	switch b.stack {
+	case "swift":
 		usage, short = swiftPrepUsage, `usage: prep vX.Y.Z "release message"`
+	case "rust":
+		usage, short, quote = rustPrepUsage, `usage: prep vX.Y.Z "release message"`, sedQuote
 	}
 	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
 		if b.errexitWrite(usage) != nil {
@@ -79,17 +88,19 @@ func (b *builder) prepMain(args []string) int {
 		}
 		return 0
 	}
-	dry := false
+	dry, verbose := false, false
 	var positional []string
 	for _, arg := range args {
 		switch {
+		case b.stack == "rust" && (arg == "-v" || arg == "--verbose"):
+			verbose = true
 		case arg == "--dry-run" || arg == "-n":
 			dry = true
 		case isHelp(arg):
 			b.fail("help flags must be used by themselves")
 			return 2
 		case strings.HasPrefix(arg, "-"):
-			b.fail("unsupported prep option %s", awkQuote(arg))
+			b.fail("unsupported prep option %s", quote(arg))
 			return 2
 		default:
 			positional = append(positional, arg)
@@ -99,17 +110,21 @@ func (b *builder) prepMain(args []string) int {
 		b.fail("%s", short)
 		return 2
 	}
-	if b.prepRun(dry, positional[0], positional[1]) != nil {
+	if b.prepRun(dry, verbose, positional[0], positional[1]) != nil {
 		return 1
 	}
 	return 0
 }
 
-// errexitWrite writes text to standard output. In Swift a failed write
-// prints its error and fails, as errexit ended the Swift Bash prep; the DOC
+// errexit reports whether the stack's Bash prep ran under errexit: Swift and
+// Rust did, DOC did not.
+func (b *builder) errexit() bool { return b.stack == "swift" || b.stack == "rust" }
+
+// errexitWrite writes text to standard output. In Swift and Rust a failed
+// write prints its error and fails, as errexit ended their Bash prep; the DOC
 // prep ignores it.
 func (b *builder) errexitWrite(text string) error {
-	if _, err := fmt.Fprint(b.stdout, text); err != nil && b.stack == "swift" {
+	if _, err := fmt.Fprint(b.stdout, text); err != nil && b.errexit() {
 		fmt.Fprintln(b.stderr, err)
 		return errFailed
 	}
@@ -124,28 +139,30 @@ func isLink(path string) bool {
 
 // prepRun is prep_run: every check before any write, then the dry run or the
 // write step.
-func (b *builder) prepRun(dry bool, version, message string) error {
+func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	const linked = "prep: CHANGELOG.md is a symbolic link; use a regular file for CHANGELOG.md"
 	if isLink(filepath.Join(b.dir, "CHANGELOG.md")) {
 		return b.fail(linked)
 	}
-	p := &prep{b: b, swift: b.stack == "swift", version: version, message: message, stripped: strings.TrimPrefix(version, "v")}
+	p := &prep{b: b, swift: b.stack == "swift", rust: b.stack == "rust", verbose: verbose,
+		version: version, message: message, stripped: strings.TrimPrefix(version, "v")}
+	strict := p.swift || p.rust
 	switch {
-	case p.swift && !strictTag.MatchString(version):
+	case strict && !strictTag.MatchString(version):
 		return b.fail("prep: version must match strict vMAJOR.MINOR.PATCH")
-	case !p.swift && !isReleaseVersion(version):
+	case !strict && !isReleaseVersion(version):
 		return b.fail("prep: version must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa")
 	}
-	if p.swift {
-		// The Swift prep keeps the caller's GIT_OPTIONAL_LOCKS; the DOC prep
-		// keeps git status from refreshing the index.
+	if strict {
+		// The Swift and Rust prep keep the caller's GIT_OPTIONAL_LOCKS; the
+		// DOC prep keeps git status from refreshing the index.
 		b.useCallerLocks()
 	}
 	if !b.validMessage("prep", message) {
 		return errFailed
 	}
 	if _, code := b.gitOut(true, nil, "rev-parse", "--is-inside-work-tree"); code != 0 {
-		return b.fail("prep: run from the root of a Git work tree")
+		return b.fail("prep: run from the root of a %s work tree", gitWord(b.stack))
 	}
 	if _, code := b.gitOut(true, nil, "rev-parse", "-q", "--verify", "refs/tags/"+version); code == 0 {
 		return b.fail("prep: tag %s already exists", version)
@@ -159,9 +176,9 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 		return err
 	}
 	// Bash prep runs the plan.md check before the bare identifier check, and
-	// Swift prep its child override check between them.
+	// Swift and Rust prep their child override check between them.
 	checks := []func() error{b.planCheck, b.bareIDCheck}
-	if p.swift {
+	if strict {
 		checks = slices.Insert(checks, 1, func() error {
 			// childOverrides prints its own findings.
 			if b.childOverrides("prep") != nil {
@@ -181,6 +198,15 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 	if err := b.changelogPrepCheck(p.stripped); err != nil {
 		return err
 	}
+	current := ""
+	if p.rust {
+		if p.noPackage = b.rustNoPackage(); !p.noPackage {
+			var ok bool
+			if current, ok = b.cargoVersion(filepath.Join(b.dir, "Cargo.toml")); !ok {
+				return b.fail("prep: %s", current)
+			}
+		}
+	}
 	refs := acRefs(message)
 	p.acfiles = b.findACFiles(refs)
 	if err := b.checkACSelection(refs, p.acfiles); err != nil {
@@ -190,6 +216,17 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 		lines := []string{fmt.Sprintf("%s\n  CHANGELOG.md: | %s | %s |\n", b.yel7("changelog rows:"), b.grn3(p.stripped), message)}
 		if p.swift {
 			lines = slices.Insert(lines, 0, b.yel7("version bumps:")+"\n  none; utility versions come from source and the tag versions the package\n")
+		}
+		if p.rust {
+			// One entry for each printf of the Bash dry run.
+			lines = []string{b.yel7("version bumps:") + "\n"}
+			if p.noPackage {
+				lines = append(lines, "  Cargo.toml: absent; no version to update\n")
+			} else {
+				lines = append(lines, fmt.Sprintf("  Cargo.toml [package].version: %s -> %s\n", current, b.grn3(p.stripped)),
+					"  "+b.yel7("Cargo.lock: create or refresh with cargo check")+"\n")
+			}
+			lines = append(lines, fmt.Sprintf("%s\n  CHANGELOG.md: %s\n", b.yel7("changelog rows:"), b.grn3(p.stripped)))
 		}
 		for _, file := range p.acfiles {
 			lines = append(lines, fmt.Sprintf("%s %s\n", b.yel7("delete completed AC:"), file))
@@ -215,17 +252,23 @@ func (b *builder) prepRun(dry bool, version, message string) error {
 	b.mu.Unlock()
 	stop := b.trapSignalsAfterChild()
 	b.setenv("TMPDIR", root)
-	err = p.apply(dir)
+	if p.rust {
+		// As _run_isolated does, Rust prep makes its own Cargo target before
+		// the writes and removes it after them.
+		err = p.isolated(dir)
+	} else {
+		err = p.apply(dir)
+	}
 	// The report comes before the signal trap goes, so an interrupt cannot
 	// leave the prepared files with neither the release command nor the
-	// restore command. A failed report ends Swift prep at once, as errexit
-	// ended the Swift Bash prep, with no restore command.
+	// restore command. A failed report ends Swift and Rust prep at once, as
+	// errexit ended their Bash prep, with no restore command.
 	reportFailed := false
 	if err == nil {
 		err = p.report()
 		reportFailed = err != nil
 	}
-	if err != nil && p.writing && !(p.swift && reportFailed) {
+	if err != nil && p.writing && !(strict && reportFailed) {
 		p.restoreHint()
 	}
 	// As in Bash, a signal keeps printing the restore command until the
@@ -348,6 +391,11 @@ func (b *builder) checkACSelection(refs, files []string) error {
 // apply is _prep_apply: it captures the tree, writes, and verifies the writes.
 func (p *prep) apply(tmp string) error {
 	b := p.b
+	// As _prep_apply does, Rust prep looks for the package again here; this
+	// answer plans Cargo.toml and its final check.
+	if p.rust {
+		p.noPackage = b.rustNoPackage()
+	}
 	before, err := b.captureTree(tmp, "before.index", p.base, "prep")
 	if err != nil {
 		return err
@@ -360,15 +408,32 @@ func (p *prep) apply(tmp string) error {
 		}
 	}
 	required := []string{"CHANGELOG.md"}
+	if p.rust && !p.noPackage {
+		required = append(required, "Cargo.toml")
+	}
 	for _, path := range p.acfiles {
 		required = append(required, strings.TrimPrefix(path, b.dir+string(filepath.Separator)))
 	}
 	slices.Sort(required)
 	p.required = slices.Compact(required)
+	// The lockfile may even be ignored by Git, so its bytes go into a blob of
+	// their own before Cargo can create or refresh it.
+	if p.rust && b.regularFile("Cargo.lock") {
+		blob, code := b.gitOut(false, nil, "hash-object", "-w", "--no-filters", "--", "Cargo.lock")
+		if code != 0 {
+			return errFailed
+		}
+		p.lockBefore = blob
+	}
 	p.writing = true
 	b.mu.Lock()
 	b.signalNote = p.restoreHint
 	b.mu.Unlock()
+	if p.rust {
+		if err := p.cargoSteps(); err != nil {
+			return err
+		}
+	}
 	if err := p.insertRow(); err != nil {
 		return err
 	}
@@ -393,7 +458,63 @@ func (p *prep) apply(tmp string) error {
 	if err := p.checkPlannedPaths(); err != nil {
 		return err
 	}
-	return p.verifyResult()
+	if err := p.verifyResult(); err != nil {
+		return err
+	}
+	if p.rust && !p.noPackage {
+		if version, ok := b.cargoVersion(filepath.Join(b.dir, "Cargo.toml")); !ok || version != p.stripped {
+			return b.fail("prep: unexpected Cargo.toml version after validation")
+		}
+	}
+	return nil
+}
+
+// isolated is _run_isolated around _prep_apply: Rust prep's own Cargo target
+// exists for the writes. A failed removal after a passing apply fails prep.
+func (p *prep) isolated(dir string) error {
+	b := p.b
+	root, err := physical(b.dir)
+	if err != nil {
+		return b.fail("build: resolve repository root: failed; check directory access")
+	}
+	if p.target, err = b.cargoTarget(root, &b.cargoDir); err != nil {
+		return b.fail("%s", err)
+	}
+	err = p.apply(dir)
+	if b.removeCargoDir() != nil && err == nil {
+		return b.fail("build: cleanup failed for Cargo target %s; remove it manually", p.target)
+	}
+	return err
+}
+
+// cargoSteps is the Rust part of _prep_apply before the row: the version
+// write, then the Cargo.lock refresh.
+func (p *prep) cargoSteps() error {
+	b := p.b
+	// _prep_apply asked _no_package a second time here. The planned answer
+	// stands instead, so prep never writes a Cargo.toml that its restore
+	// command leaves out; the exact-path check refuses one that appears.
+	if p.noPackage {
+		b.note(b.stdout, b.yel7("prep: Cargo.toml: absent; no version to update")+"\n")
+		return nil
+	}
+	if err := b.replaceCargoVersion(p.stripped); err != nil {
+		return err
+	}
+	b.note(b.stdout, b.yel7("prep: updated Cargo.toml [package].version to")+" "+b.grn3(p.stripped)+"\n")
+	if err := b.requireCargo(); err != nil {
+		return err
+	}
+	return b.refreshLock(p.verbose, p.target)
+}
+
+// gitWord is how the stack's Bash prep and release spelled Git in their work
+// tree refusal.
+func gitWord(stack string) string {
+	if stack == "rust" {
+		return "git"
+	}
+	return "Git"
 }
 
 // insertRow is _prep_apply_changelog_insert: the release row goes right after
@@ -446,7 +567,8 @@ func (p *prep) checkPlannedPaths() error {
 		}
 	}
 	for _, path := range actual {
-		if !slices.Contains(p.required, path) {
+		// Rust prep may also create or refresh Cargo.lock.
+		if !slices.Contains(p.required, path) && !(p.rust && path == "Cargo.lock") {
 			bad = true
 		}
 	}
@@ -498,18 +620,25 @@ func (p *prep) restoreHint() {
 	for _, path := range p.required {
 		s.WriteString(" " + shellQuote(path))
 	}
+	if p.rust {
+		if p.lockBefore != "" {
+			fmt.Fprintf(&s, "\n  git cat-file blob %s > Cargo.lock", p.lockBefore)
+		} else if p.b.regularFile("Cargo.lock") {
+			s.WriteString("\n  rm -- Cargo.lock")
+		}
+	}
 	fmt.Fprintln(p.b.stderr, s.String())
 }
 
 // report is _prep_emit_package_report. As with its two printf calls in DOC,
 // each write is tried and reports its own error, and a failed release
-// command fails prep, so the restore command follows. In Swift, errexit
-// ends prep at the first failed write.
+// command fails prep, so the restore command follows. In Swift and Rust,
+// errexit ends prep at the first failed write.
 func (p *prep) report() error {
 	b := p.b
 	if _, err := fmt.Fprintf(b.stdout, "\nPackage complete: %s, %s because <reason>.\n\n", p.version, b.releaseClass(p.version)); err != nil {
 		fmt.Fprintln(b.stderr, err)
-		if p.swift {
+		if b.errexit() {
 			return errFailed
 		}
 	}

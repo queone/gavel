@@ -19,16 +19,15 @@
      AC in the batch, and no other AC.
    - Name each direct change inside that result, without an AC reference.
    - Meet the version-target rule in `## Project Practices`, if any.
-   - Run `./build.sh prep -t '<token>' vX.Y.Z "message"`, with the token that the last passing full build
-     printed; add `--dry-run` (`-n`) to look without writes, or `-v` (`--verbose`) to stream its output.
-   - Omit the token to make prep run a full build first; `GAVEL_PREP_VALIDATION_TOKEN` stands in for `-t`.
+   - Run `./build.sh prep vX.Y.Z "message"`; add `--dry-run` (`-n`) to look without writes, or `-v`
+     (`--verbose`) to stream Cargo's output.
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
-   - A full build runs after prep edits. It installs the package's utilities into the repository's
-     private folder. A library-only package has nothing to install. Prep sets the package version and
-     leaves utility versions alone.
-   - A failure after writes prints recovery commands for the planned files and any lockfile.
-     Restoring those files overwrites later edits. It does not undo a utility installation.
+   - Prep runs no build, so run the full build first. Before its writes, prep checks `Cargo.toml`. It
+     sets the package version, leaves utility versions alone, and refreshes `Cargo.lock` with
+     `cargo check`.
+   - A failure after writes prints restore commands for the planned files and any lockfile; a failure
+     to print the report does not. Restoring those files overwrites later edits.
 2. **Run the printed release command.**
    - The command includes `--tree` with the snapshot prepared by prep. Release rejects a changed tree.
    - Without `--yes`, check the candidate files and steps it shows, then approve its prompt to commit,

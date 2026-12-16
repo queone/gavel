@@ -3,8 +3,6 @@ package build
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,15 +23,11 @@ var verboseHelp = map[string]string{
 	"swift": "show verbose SwiftPM output",
 }
 
-// sharedTargetVar names the Cargo target that prep shares with its builds.
-// A build with it set ignores the Codex sandbox marker.
-const sharedTargetVar = "GAVEL_PREP_CARGO_TARGET_DIR"
-
 // rustBin is one declared Cargo binary.
 type rustBin struct{ name, path, version string }
 
 // rustBuild builds a Rust repository: child repositories first, then the
-// Cargo steps, then the validation token that prep accepts.
+// Cargo steps.
 func (b *builder) rustBuild(verbose bool) error {
 	stop := b.trapSignals()
 	defer stop()
@@ -41,10 +35,9 @@ func (b *builder) rustBuild(verbose bool) error {
 	if err := b.buildChildren(); err != nil {
 		return err
 	}
-	shared := b.getenv(sharedTargetVar)
 	// Codex marks its macOS sandbox with CODEX_SANDBOX=seatbelt, which blocks
 	// writes to the Cargo install root.
-	sandboxed := b.getenv("CODEX_SANDBOX") == "seatbelt" && shared == ""
+	sandboxed := b.getenv("CODEX_SANDBOX") == "seatbelt"
 	noPackage := b.rustNoPackage()
 	if !noPackage {
 		if _, err := lookPath("cargo", b.getenv("PATH")); err != nil {
@@ -55,7 +48,7 @@ func (b *builder) rustBuild(verbose bool) error {
 	if err != nil {
 		return errors.New("build: resolve repository root: failed; check directory access")
 	}
-	target, err := b.cargoTarget(root, shared)
+	target, err := b.cargoTarget(root, &b.owned)
 	if err != nil {
 		return err
 	}
@@ -65,13 +58,8 @@ func (b *builder) rustBuild(verbose bool) error {
 	if err := b.cleanup(); err != nil {
 		return err
 	}
-	token, err := b.validationToken()
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(b.stdout, "\n%s\n    %s\n", b.yel7("==> Validation token:"), token)
 	if next := b.nextPatchTag(); next != "" {
-		fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep -t %s %s \"<release message>\"\n", token, next)
+		fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
 	}
 	return nil
 }
@@ -97,37 +85,10 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// cargoTarget returns the Cargo target folder and points CARGO_TARGET_DIR at
-// it. Prep passes its own in shared; otherwise the build makes one outside
-// the repository, which it owns and removes.
-func (b *builder) cargoTarget(root, shared string) (string, error) {
-	if shared != "" {
-		if !filepath.IsAbs(shared) {
-			return "", errors.New("build: shared Cargo target must be an absolute path outside the repository")
-		}
-		resolved, err := physical(shared)
-		if err != nil || !isDir(resolved) {
-			return "", errors.New("build: resolve shared Cargo target: failed; verify " + sharedTargetVar)
-		}
-		if within(resolved, root) {
-			return "", errors.New("build: shared Cargo target resolves inside the repository; refusing reuse")
-		}
-		if !strings.HasPrefix(filepath.Base(resolved), "gavel-rust-target.") {
-			return "", errors.New("build: shared Cargo target has an unsafe name; expected gavel-rust-target.*")
-		}
-		// The probes still need a folder of the build's own, which a signal
-		// removes with the rest of what the build owns. The lock keeps a
-		// signal from landing between creating the folder and recording it.
-		b.mu.Lock()
-		owned, err := os.MkdirTemp(tmpRoot(b.getenv("TMPDIR")), "gavel-rust-build.")
-		b.owned = owned
-		b.mu.Unlock()
-		if err != nil {
-			return "", errors.New("build: create owned temporary directory failed")
-		}
-		b.setenv("CARGO_TARGET_DIR", resolved)
-		return resolved, nil
-	}
+// cargoTarget makes a Cargo target folder outside the repository, records
+// it in owned, which a signal removes, and points CARGO_TARGET_DIR at it. The
+// build records it as its own folder, and prep as its Cargo target.
+func (b *builder) cargoTarget(root string, owned *string) (string, error) {
 	tmp := b.getenv("TMPDIR")
 	if tmp == "" {
 		tmp = "/tmp"
@@ -142,9 +103,11 @@ func (b *builder) cargoTarget(root, shared string) (string, error) {
 	if parent == "" {
 		return "", errors.New("build: create Cargo target: no safe temporary directory; set TMPDIR to a writable path outside the repository")
 	}
+	// The lock keeps a signal from landing between creating the folder and
+	// recording it.
 	b.mu.Lock()
 	dir, err := os.MkdirTemp(parent, "gavel-rust-target.")
-	b.owned = dir
+	*owned = dir
 	b.mu.Unlock()
 	if err != nil {
 		return "", errors.New("build: create Cargo target: mktemp failed; set TMPDIR to a writable path outside the repository")
@@ -744,72 +707,6 @@ func (b *builder) utilityDeclarations(bins []rustBin) error {
 		return fmt.Errorf("build: validate utility declaration: orphaned PROGRAM_VERSION declaration in %s; move it into one declared [[bin]].path or remove it", orphan)
 	}
 	return nil
-}
-
-// validationToken fingerprints HEAD and every Git-visible file, as prep's
-// Bash copy does, so prep can tell whether this build's evidence is current:
-// v3:<HEAD or unborn>:<SHA-256 of the sorted path, mode and content records>.
-func (b *builder) validationToken() (string, error) {
-	if !b.inWorkTree() {
-		return "", errors.New("build: create validation token: resolve HEAD failed; run inside a git work tree")
-	}
-	cmd := b.command("git", "rev-parse", "-q", "--verify", "HEAD")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, io.Discard
-	head := "unborn"
-	if b.run(cmd) == nil && strings.TrimSpace(out.String()) != "" {
-		head = strings.TrimSpace(out.String())
-	}
-	failed := errors.New("build: create validation token: could not fingerprint Git-visible files")
-	list := b.command("git", "ls-files", "--cached", "--others", "--exclude-standard", "-z")
-	var listed bytes.Buffer
-	list.Stdout = &listed
-	if b.run(list) != nil {
-		return "", failed
-	}
-	var records []string
-	for path := range strings.SplitSeq(strings.TrimSuffix(listed.String(), "\x00"), "\x00") {
-		if path == "" {
-			continue
-		}
-		full := filepath.Join(b.dir, path)
-		mode, content := "missing", "-"
-		info, err := os.Lstat(full)
-		switch {
-		case err == nil && info.Mode()&fs.ModeSymlink != 0:
-			target, err := os.Readlink(full)
-			if err != nil {
-				return "", failed
-			}
-			// readlink prints the target and a newline, which Bash hashes.
-			mode, content = "120000", sha256Hex([]byte(target+"\n"))
-		case err == nil && info.Mode().IsRegular():
-			file, err := os.Open(full)
-			if err != nil {
-				return "", failed
-			}
-			// Stream the file, so a large asset does not fill memory.
-			hash := sha256.New()
-			_, err = io.Copy(hash, file)
-			file.Close()
-			if err != nil {
-				return "", failed
-			}
-			mode, content = "100644", hex.EncodeToString(hash.Sum(nil))
-			if searchable(full) {
-				mode = "100755"
-			}
-		}
-		records = append(records, hex.EncodeToString([]byte(path))+"|"+mode+"|"+content+"\n")
-	}
-	slices.Sort(records)
-	return "v3:" + head + ":" + sha256Hex([]byte(strings.Join(records, ""))), nil
-}
-
-// sha256Hex returns the lowercase hex SHA-256 of data.
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 // nextPatchTag returns the patch after the highest vX.Y.Z tag, or "".
