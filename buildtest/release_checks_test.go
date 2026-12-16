@@ -43,7 +43,7 @@ func TestSharedMasterSections(t *testing.T) {
 		if stack != "doc" && !bytes.Equal(section(t, base, "version probe deadline"), section(t, master, "version probe deadline")) {
 			t.Errorf("%s version probe deadline differs from Rust", stack)
 		}
-		for _, name := range []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core", "clean-tag prep"} {
+		for _, name := range []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core", "clean-tag prep", "drift notice"} {
 			if !bytes.Equal(section(t, base, name), section(t, master, name)) {
 				t.Errorf("%s differs from Rust", name)
 			}

@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 25
+Highest IE number used: 26
 
 ### Deferred
 
@@ -67,3 +67,6 @@ Highest IE number used: 25
   master that holds it, to: "Fix the kind of hole a finding shows across the whole change. When a later round
   finds a new case of a kind you fixed, reassess the design: show why your fix closes the kind, or ask the
   Director." Named mistake: review rounds 4 to 8 of AC 33, the Go build move.
+
+- IE26: Make gavel version show a build from a changed checkout, such as v0.35.0+dirty, from Go's build
+  info. Then drift output shows it is not a release, and the build's drift notice stays silent for it.

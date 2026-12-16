@@ -221,10 +221,6 @@ project's existing layout against those hashes. It checks Git at each original p
 moving the whole old folder to `gavel/`. Compatibility with Govna ended with that folder rename.
 Drift checks offline and writes nothing.
 
-After a canon release run `gavel drift --all` from the gavel root. For each drifted adopter,
-write a separate change plan (AC) there to run `gavel update`. Take each AC through its own
-approval stops and release.
-
 `README.md` holds the steps: [Adopting](README.md#adopting), [Former children](README.md#former-children),
 [Updating an earlier gavel project](README.md#updating-an-earlier-gavel-project),
 [Moving from Govna](README.md#moving-from-govna), [Checking for drift](README.md#checking-for-drift)
@@ -297,6 +293,30 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Mark a test serial by hand when it changes the working folder, the environment through
   a helper, or package state.
 - On success it prints the counts of parallel and serial runs.
+
+### The drift notice
+
+- Every `build.sh`, in all four stacks, checks for drift before it runs any command: build, help,
+  Markdown, prep or release. The check reads the version in the ownership line of `AGENTS.md`, the
+  line above `## Project Rules` that starts with `` `gavel` vX.Y.Z owns ``. It compares that version,
+  major, minor and patch as numbers of any size, with the reply of `gavel version` from the `gavel`
+  file on `PATH`. A shell function named `gavel` does not count. The check accepts Windows line
+  endings and a last line without a newline.
+- Only a newer `gavel` runs `gavel drift` in the project. When drift exits 1 and names a file, the
+  build prints one line to stderr that names both versions and says to ask the Director about
+  `gavel update`. It prints neither the file names nor any other probe or shell message.
+- The probes have no deadline, so a `gavel` that hangs also hangs the build.
+- No `gavel` on `PATH`, no valid ownership line, an equal or older `gavel`, a failed or malformed
+  version reply, or any other drift result leaves the build's output unchanged. The version reply
+  must be exactly `gavel vX.Y.Z` and one newline. A NUL byte anywhere in either reply fails it. The
+  check never changes the build's exit status, and it uses only local files and commands.
+- `gavel`'s own source tree skips the check. The tree is known by `cmd/gavel/main.go` and the
+  module line `github.com/queone/gavel` in `go.mod`, bare or in a pair of double quotes, not by its folder name. A
+  `go.mod` the build cannot read does not mark the tree.
+- The notice is separate from the Go build pin. A Go build always runs the `gavel` that
+  `_build_pin` names, whatever `gavel` is on `PATH`. The notice tells the Director that a newer
+  `gavel` would change the project's shared files. After `gavel update`, the new `build.sh` carries
+  the new pin.
 
 ## From request to release
 

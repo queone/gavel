@@ -162,17 +162,24 @@ func TestUpdateRules(t *testing.T) {
 	t.Parallel()
 	text := func(path string) string { return strings.Join(strings.Fields(string(mustRead(t, "../"+path))), " ") }
 	agreement := text("AGENTS.md")
-	const rule = "- After a canon release, run `gavel drift --all`. For each drifted adopter, write an AC in that adopter that runs `gavel update`, and take it through its own stops and release. - Never name an adopter in a tracked file."
-	if !strings.Contains(agreement, rule) {
-		t.Fatal("missing update or privacy rule")
+	if !strings.Contains(agreement, "- Never name an adopter in a tracked file.") {
+		t.Error("missing adopter privacy rule")
+	}
+	if strings.Contains(agreement, "After a canon release, run `gavel drift --all`") {
+		t.Error("AGENTS.md still requires a post-release drift check")
+	}
+	readme := text("README.md")
+	for _, want := range []string{
+		"The Director runs `gavel drift --all` from the gavel root whenever they choose.",
+		"The Director runs `gavel update` from each drifted adopter.",
+		"Take each update through the adopter's own approval stops and release.",
+	} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README.md missing %s", want)
+		}
 	}
 	for _, path := range []string{"README.md", "arch.md"} {
 		doc := text(path)
-		for _, want := range []string{"For each drifted adopter, write a separate change plan (AC) there to run `gavel update`.", "approval stops and release", "gavel drift --all"} {
-			if !strings.Contains(doc, want) {
-				t.Errorf("%s missing %s", path, want)
-			}
-		}
 		for _, flag := range []string{"--all", "-a"} {
 			if strings.Contains(doc, "gavel update "+flag) {
 				t.Errorf("stale %s", path)

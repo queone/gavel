@@ -2,6 +2,27 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.35.0
+
+Added:
+- Every `build.sh`, in all four stacks, checks for drift before it runs any command. When the `gavel` on
+  `PATH` is newer than the project's ownership line and its `gavel drift` names a file, the build prints
+  one line to stderr. The line names both versions and says to ask the Director about `gavel update`.
+
+Removed:
+- The rule to run `gavel drift --all` after each canon release and write an AC in each drifted adopter.
+  The Director runs drift and updates when they choose; the build's notice shows when one is due.
+
+Decisions:
+- The check reads only local files and runs only `gavel version` and `gavel drift`. It never changes the
+  build's output, apart from the notice, or its exit status. A malformed reply keeps it silent.
+- `gavel`'s own source tree skips the check. The module line in `go.mod` marks it, not the folder name.
+
+Risks:
+- The probes have no time limit, so a `gavel` on `PATH` that hangs also hangs every build command.
+- A `gavel` built from a changed checkout reports the release version, so it can raise a notice that
+  no release would. A planned change would mark such builds in `gavel version`.
+
 ## v0.34.0
 
 Added:

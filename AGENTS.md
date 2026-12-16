@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gavel` v0.34.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`gavel` v0.35.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
 `## Project Practices` in guides, and all of `build.sh` and `gavel/ac-template.md`.
 Update these only with `gavel update`. Report faults in the `gavel` repository.
 Edit local sections below those headings here.
@@ -137,7 +137,8 @@ Edit local sections below those headings here.
 - Change the masters under `canon/`.
 - Keep `build.sh` and the guides under `gavel/` as byte copies of their masters in `canon/`.
 - Before prep, add the shipping version's fingerprints with the command in `README.md`. Set the root
-  identity to that version only when the release changes the root's shared text.
+  identity to that version only when the release changes the root's shared text; this edit needs no
+  separate approval.
 - In a release that changes `internal/build`, also set the Go launcher's `_build_pin` to the shipping version.
 
 The rules below apply only to work on the canon, the set of files under `canon/`.
@@ -157,7 +158,5 @@ The rules below apply only to work on the canon, the set of files under `canon/`
 - When a rule moves to another file, add an `AGENTS.md` line that says when to read that file.
 - Keep each Bash `build.sh` master self-contained: no sourced helper modules.
 - Install the starter files once, in a new repository, and never copy them again.
-- After a canon release, run `gavel drift --all`. For each drifted adopter, write an AC in that
-  adopter that runs `gavel update`, and take it through its own stops and release.
 - Never name an adopter in a tracked file.
 - The update instruction at the top governs adopters. Here, refresh our copies from working masters.

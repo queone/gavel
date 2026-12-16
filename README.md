@@ -211,9 +211,9 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 
 ## Checking for drift
 
-After a canon release run `gavel drift --all` from the gavel root. Keep the list and output private.
-For each drifted adopter, write a separate change plan (AC) there to run `gavel update`.
-Take each AC through its own approval stops and release. Only drift accepts `--all` or `-a`.
+The Director runs `gavel drift --all` from the gavel root whenever they choose. Keep the list and output
+private. The Director runs `gavel update` from each drifted adopter.
+Take each update through the adopter's own approval stops and release. Only drift accepts `--all` or `-a`.
 It checks the root and reads `$XDG_CONFIG_HOME/gavel/adopters.txt`. Never combine paths with `--all`.
 If `XDG_CONFIG_HOME` is empty or unset, use `$HOME/.config/gavel/adopters.txt`.
 The selected base directory must be absolute. Create the list yourself outside the repository.
