@@ -1,13 +1,16 @@
 package gavel
 
 import (
+	"bytes"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/queone/gavel/internal/build"
 )
 
 // docFiles maps each file that init installs in a DOC repository to its master.
@@ -72,11 +75,15 @@ Highest IE number used: 0
 	clean := snapshot(t, dir)
 	invoke(t, 0, "drift", dir)
 	t.Chdir(dir)
-	// The build runs in the pinned gavel; prep still runs these Bash checks.
-	checks := func() *exec.Cmd {
-		return exec.Command("bash", "-c", "source ./build.sh && _bare_id_check && _plan_check")
+	// The DOC build, which gavel runs, checks identifiers and plan.md.
+	checks := func() (string, error) {
+		var out bytes.Buffer
+		if code := build.Main("v1.0.0", []string{"doc", "v1.0.0"}, &out, &out); code != 0 {
+			return out.String(), fmt.Errorf("exit %d", code)
+		}
+		return out.String(), nil
 	}
-	if out, err := checks().CombinedOutput(); err != nil {
+	if out, err := checks(); err != nil {
 		t.Fatalf("check after init: %v\n%s", err, out)
 	}
 	invoke(t, 2, "init", doc)
@@ -86,8 +93,8 @@ Highest IE number used: 0
 	unchanged(t, dir, clean)
 
 	put(t, dir, "plan.md", wantPlan+"\n- IE1: Add an index.\n")
-	out, err := checks().CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "IE1 is above Highest IE number used: 0") {
+	out, err := checks()
+	if err == nil || !strings.Contains(out, "IE1 is above Highest IE number used: 0") {
 		t.Fatalf("expected above-counter failure: %v\n%s", err, out)
 	}
 }

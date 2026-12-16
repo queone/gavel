@@ -462,21 +462,27 @@ func (r *release) headMessage() string {
 // captureTree writes the work tree, as git add -A sees it, into a temporary
 // index that starts from the checked commit, and returns its tree.
 func (r *release) captureTree(name, base string) (string, error) {
-	b := r.b
-	index := filepath.Join(r.dir, name)
+	return r.b.captureTree(r.dir, name, base, "release")
+}
+
+// captureTree is _capture_worktree_tree: it writes the work tree into the
+// index name in folder dir, which starts from base, the checked commit, or
+// empty before the first commit. prefix names prep or release in a failure.
+func (b *builder) captureTree(dir, name, base, prefix string) (string, error) {
+	index := filepath.Join(dir, name)
 	_ = os.Remove(index)
 	env := []string{"GIT_INDEX_FILE=" + index}
 	if base != "" {
 		if _, code := b.gitOut(true, env, "read-tree", base); code != 0 {
-			return "", b.fail("release: initialize temporary candidate index failed")
+			return "", b.fail("%s: initialize temporary candidate index failed", prefix)
 		}
 	}
 	if _, code := b.gitOut(true, env, "add", "-A", "--", "."); code != 0 {
-		return "", b.fail("release: capture candidate files in temporary index failed")
+		return "", b.fail("%s: capture candidate files in temporary index failed", prefix)
 	}
 	tree, code := b.gitOut(true, env, "write-tree")
 	if code != 0 {
-		return "", b.fail("release: write candidate tree failed")
+		return "", b.fail("%s: write candidate tree failed", prefix)
 	}
 	return tree, nil
 }

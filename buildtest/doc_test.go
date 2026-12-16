@@ -3,6 +3,7 @@ package buildtest
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,8 +63,8 @@ func docOrigin(t *testing.T, dir string) string {
 	return remote
 }
 
-// TestDocCheck runs one DOC build end to end through the launcher; the build's
-// cases are unit tests in internal/build. Prep help still comes from Bash.
+// TestDocCheck runs one DOC build and prep help end to end through the
+// launcher; their cases are unit tests in internal/build.
 func TestDocCheck(t *testing.T) {
 	t.Parallel()
 	dir := docFixture(t)
@@ -254,18 +255,9 @@ func TestDocRefusals(t *testing.T) {
 	})
 }
 
-// docFailingRemove puts an rm on PATH that cannot delete an AC file.
-func docFailingRemove(t *testing.T) {
-	t.Helper()
-	real, err := os.Stat("/bin/rm")
-	if err != nil || real.IsDir() {
-		t.Skip("needs /bin/rm")
-	}
-	shim := "#!/bin/sh\ncase \"$*\" in *gavel/ac*) exit 1 ;; esac\nexec /bin/rm \"$@\"\n"
-	setVar(t, "PATH", fakeBinDir(t, map[string]string{"rm": shim})+":"+getVar(t, "PATH"))
-}
-
-// TestDocRestore fails prep at the AC deletion, after the CHANGELOG write.
+// TestDocRestore fails prep before its writes: it changes nothing and prints
+// no restore command. The failures after the writes are unit tests in
+// internal/build.
 func TestDocRestore(t *testing.T) {
 	t.Parallel()
 	dir := docFixture(t)
@@ -276,50 +268,6 @@ func TestDocRestore(t *testing.T) {
 	out := docRun(t, dir, false, "prep", "v1.0.0", "update AC2")
 	if strings.Contains(out, "it overwrites them") || before != pathSnapshot(t, dir, ".git") {
 		t.Fatal("a failure before the writes changed files or printed a restore command", out)
-	}
-	docFailingRemove(t)
-	out = docRun(t, dir, false, "prep", "v1.0.0", "update AC1")
-	_, hint, found := strings.Cut(out, "it overwrites them:\n")
-	if !found || !strings.Contains(out, "prep: delete ") || !strings.Contains(hint, "git --literal-pathspecs restore") || before == pathSnapshot(t, dir, ".git") {
-		t.Fatal(out)
-	}
-	if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
-		t.Fatalf("%s: %v %s", out, err, got)
-	}
-}
-
-func TestDocReportFailure(t *testing.T) {
-	t.Parallel()
-	dir := docFixture(t)
-	before := pathSnapshot(t, dir, ".git")
-	out, err := run(t, dir, "", "-c", "source ./build.sh\n_prep_emit_package_report() { return 1; }\nmain prep v1.0.0 update")
-	_, hint, found := strings.Cut(out, "it overwrites them:\n")
-	if !found || err == nil || before == pathSnapshot(t, dir, ".git") {
-		t.Fatal(out, err)
-	}
-	if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
-		t.Fatalf("%s: %v %s", out, err, got)
-	}
-}
-
-// TestDocInterruptedPrep interrupts prep after its first write, at each later step.
-func TestDocInterruptedPrep(t *testing.T) {
-	t.Parallel()
-	for name, step := range map[string]string{"delete": "_prep_delete_ac_files", "verify": "_prep_plan_verify", "report": "_prep_emit_package_report"} {
-		t.Run(name, func(t *testing.T) {
-			dir := docFixture(t)
-			writeBuildFixture(t, filepath.Join(dir, "gavel/ac1-one.md"), []byte("local plan"), 0o644)
-			before := pathSnapshot(t, dir, ".git")
-			out, err := run(t, dir, "", "-c", "source ./build.sh\n"+step+`() { kill -TERM "$BASHPID"; }; main prep v1.0.0 'update AC1'`)
-			_, hint, found := strings.Cut(out, "it overwrites them:\n")
-			hint, _, _ = strings.Cut(hint, "\n")
-			if !found || buildExitCode(t, err) != 143 || before == pathSnapshot(t, dir, ".git") {
-				t.Fatal(out, err)
-			}
-			if got, err := run(t, dir, "", "-ec", hint); err != nil || before != pathSnapshot(t, dir, ".git") {
-				t.Fatalf("%s: %v %s", out, err, got)
-			}
-		})
 	}
 }
 
@@ -387,32 +335,24 @@ func TestDocRelease(t *testing.T) {
 	}
 }
 
-// TestDocShared compares each shared part of the DOC master with the Rust
-// master's, between the same marker lines, and checks the DOC names.
+// TestDocShared checks that the DOC master is the launcher and drift notice
+// alone, with no prep, check or release code, and checks the DOC names.
 func TestDocShared(t *testing.T) {
 	t.Parallel()
-	part := func(master []byte, begin, end string) string {
-		t.Helper()
-		_, rest, found := strings.Cut(string(master), "\n"+begin)
-		body, _, closed := strings.Cut(rest, end+"\n")
-		if !found || !closed || body == "" {
-			t.Fatalf("missing part %q to %q", begin, end)
+	doc := docMaster(t)
+	allowed := []string{"_launch_private", "_launch_writable", "_launch_folder", "_launch_gocache", "_launch_install",
+		"build_launch", "_go_module", "_tmp_root", "_drift_notice", "main"}
+	var defined []string
+	for line := range strings.SplitSeq(string(doc), "\n") {
+		if name, _, found := strings.Cut(line, "() {"); found {
+			defined = append(defined, name)
 		}
-		return body
 	}
-	doc, rust := docMaster(t), rustMaster(t)
-	for begin, end := range map[string]string{
-		"# --- bare identifier scan ---": "# --- end bare identifier scan ---",
-		"# --- plan.md check":            "# --- end plan.md check ---",
-		"# --- CHANGELOG checks":         "# --- end CHANGELOG checks ---",
-		"# --- AC cleanup":               "# --- end AC cleanup ---",
-		"# --- release core":             "# --- end release core ---",
-		"# --- end release core ---":     "_prep_owned_close() {",
-		"_prep_owned_close() {":          "}",
-	} {
-		if part(doc, begin, end) != part(rust, begin, end) {
-			t.Errorf("shared part %q differs from the Rust master", begin)
-		}
+	if !slices.Equal(defined, allowed) {
+		t.Errorf("DOC master defines %q, want only %q", defined, allowed)
+	}
+	if !strings.Contains(string(doc), "\nmain() {\n  _drift_notice 3>&2 2>/dev/null || :\n  build_launch \"$@\"\n}\n") {
+		t.Error("DOC main does not send every command to build_launch")
 	}
 	lower := strings.ToLower(string(doc))
 	for _, word := range []string{"govna", "cargo", "swift", "child repositories (identical"} {

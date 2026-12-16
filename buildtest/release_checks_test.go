@@ -43,7 +43,13 @@ func TestSharedMasterSections(t *testing.T) {
 		if stack != "doc" && !bytes.Equal(section(t, base, "version probe deadline"), section(t, master, "version probe deadline")) {
 			t.Errorf("%s version probe deadline differs from Rust", stack)
 		}
-		for _, name := range []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core", "clean-tag prep", "drift notice"} {
+		names := []string{"bare identifier scan", "plan.md check", "CHANGELOG checks", "AC cleanup", "release core", "clean-tag prep", "drift notice"}
+		if stack == "doc" {
+			// gavel runs the DOC checks, prep and release; TestDocShared checks
+			// that the master holds none of their code.
+			names = []string{"drift notice"}
+		}
+		for _, name := range names {
 			if !bytes.Equal(section(t, base, name), section(t, master, name)) {
 				t.Errorf("%s differs from Rust", name)
 			}
@@ -312,6 +318,16 @@ func checkMessages(t *testing.T, dir, tag string, release bool, extraPrepFlags .
 	}
 }
 
+// docShellGit names why a DOC case that fakes git with a shell function
+// moved to the unit tests.
+const docShellGit = "the DOC prep runs in gavel, which a shell git function cannot reach; see internal/build/docprep_test.go"
+
+// isDocProject reports whether dir holds the DOC launcher.
+func isDocProject(t *testing.T, dir string) bool {
+	t.Helper()
+	return bytes.Contains(mustRead(t, filepath.Join(dir, "build.sh")), []byte("\n_build_stack=doc\n"))
+}
+
 func checkTagPrep(t *testing.T, dir, version, refusal string, flags ...string) {
 	t.Helper()
 	checkTagAccess(t, dir, version, refusal, "", flags...)
@@ -321,6 +337,9 @@ func checkTagPrep(t *testing.T, dir, version, refusal string, flags ...string) {
 // every preview must leave even the Git index, refs and tool traces untouched.
 func checkTagAccess(t *testing.T, dir, version, refusal, blocked string, flags ...string) {
 	t.Helper()
+	if isDocProject(t, dir) && (getVar(t, "FAULT_OP") != "" || getVar(t, "TEST_FSCK_NOTICE") != "") {
+		t.Skip(docShellGit)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
 		trace := filepath.Join(t.TempDir(), "go-trace")
 		writeBuildFixture(t, trace, nil, 0o600)
@@ -917,6 +936,9 @@ func TestHeadDetection(t *testing.T) {
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
 		for _, fault := range []string{"empty", "empty-and-error", "empty-and-quiet-error"} {
 			t.Run(fault, func(t *testing.T) {
+				if stack == "doc" {
+					t.Skip(docShellGit)
+				}
 				dir := prepProject(t, stack)
 				appendFixtureLine(t, filepath.Join(dir, ".gitignore"), "CHANGELOG.md")
 				appendFixtureLine(t, filepath.Join(dir, "CHANGELOG.md"), "| 0.8.0 | local edit |")
@@ -952,6 +974,9 @@ main prep v1.2.3 update`, "_", fault)
 			{"older Git inaccessible parent", "blocked", "129", false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				if stack == "doc" {
+					t.Skip(docShellGit)
+				}
 				state := tc.state
 				if state == "packed" || state == "blocked" {
 					state = "existing"
@@ -1027,6 +1052,9 @@ _checked_head prep branch_name tip && [[ -z $tip ]]`, "_", tc.lookup, tc.state)
 func TestPrepSnapshot(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
+		if stack == "doc" {
+			t.Skip(docShellGit)
+		}
 		t.Run("branch read", func(t *testing.T) {
 			dir := prepProject(t, stack)
 			out, err := run(t, dir, "", "-c", `source ./build.sh
@@ -1128,6 +1156,9 @@ func TestPrepLinkedChangelog(t *testing.T) {
 			})
 		}
 		t.Run("substitution", func(t *testing.T) {
+			if stack == "doc" {
+				t.Skip(docShellGit)
+			}
 			dir := prepProject(t, stack)
 			target := filepath.Join(t.TempDir(), "changes.md")
 			data := mustRead(t, filepath.Join(dir, "CHANGELOG.md"))
@@ -1153,6 +1184,9 @@ func TestPrepExactPaths(t *testing.T) {
 	eachMaster(t, func(t *testing.T, stack string, _ []byte) {
 		for _, change := range []string{"lock", "rename", "extra"} {
 			t.Run("actual-prep-"+change, func(t *testing.T) {
+				if stack == "doc" {
+					t.Skip(docShellGit)
+				}
 				dir := prepProject(t, stack)
 				writeBuildFixture(t, filepath.Join(dir, "original"), []byte("content\n"), 0o644)
 				gitFixture(t, dir, "add", "original")
@@ -1196,6 +1230,9 @@ main prep v1.2.3 update`, "_", change)
 			})
 		}
 		t.Run("diff failure", func(t *testing.T) {
+			if stack == "doc" {
+				t.Skip(docShellGit)
+			}
 			dir := prepProject(t, stack)
 			ac := filepath.Join(dir, "gavel/ac3-café.md")
 			writeBuildFixture(t, ac, []byte("selected\n"), 0o644)
@@ -1223,6 +1260,9 @@ main prep v1.2.3 'update AC3'`)
 			{"extra", "one", "touch one two"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				if stack == "doc" {
+					t.Skip("the DOC prep runs in gavel and has no Bash path check; see internal/build/docprep_test.go")
+				}
 				dir := prepProject(t, stack)
 				before := preparedTree(t, dir)
 				if out, err := run(t, dir, "", "-ec", tc.change); err != nil {

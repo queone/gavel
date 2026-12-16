@@ -33,3 +33,15 @@ func searchable(path string) bool { return syscall.Access(path, 1) == nil }
 
 // writable reports whether the process may write the file or folder at path.
 func writable(path string) bool { return syscall.Access(path, 2) == nil }
+
+// readable reports whether the process may read the file or list the folder
+// at path.
+func readable(path string) bool { return syscall.Access(path, 4) == nil }
+
+// unlink removes the file or link at path and, as rm does, refuses a folder.
+func unlink(path string) error {
+	if err := syscall.Unlink(path); err != nil {
+		return &fs.PathError{Op: "remove", Path: path, Err: err}
+	}
+	return nil
+}

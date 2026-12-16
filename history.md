@@ -2,6 +2,33 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.43.0
+
+Changed:
+- A DOC project's `./build.sh prep [--dry-run] VERSION "message"` runs in `gavel build doc` through the
+  launcher, before the help and manifest checks, so it reads no `go.mod`. The DOC master keeps only the
+  launcher, the drift notice and `main`, which sends every command to `gavel build`.
+- The Go prep keeps the Bash prep's checks and their order, messages, streams, exit codes, row insert, AC
+  deletion, exact-path check, restore command and Package report.
+- The DOC prep tests are Go unit tests in `internal/build`; `buildtest/` keeps the DOC cases that need no
+  Bash function and no faked tool.
+
+Decisions:
+- Signals act as in the release: a running Git command finishes and no other starts. After the first
+  write, a signal also prints the restore command. Before the temporary folder exists, a signal ends prep
+  at once, as in Bash.
+- Prep deletes an AC file with `unlink`, which refuses a folder as `rm` did. A failed write of the release
+  command fails prep and prints the restore command, as a failed `printf` did.
+- An untracked, ignored AC file that prep deletes is not in the before tree, so the restore command cannot
+  bring it back. This keeps the Bash behavior and is not tracked.
+- These differences from Bash stay and are not tracked: a failed deletion prints Go's error; an unreadable
+  `plan.md` gets the v0.41.0 Go plan check's output; a locale that is neither UTF-8 nor C quotes paths in
+  the "paths differ" error as C does; Go reads Git's output whole, so Bash's short-read checks are gone.
+
+Risks:
+- After release, in a DOC project on v0.43.0: prep, then the printed release command, push the tag and
+  the branch to its remote.
+
 ## v0.42.0
 
 Changed:

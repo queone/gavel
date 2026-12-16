@@ -36,7 +36,10 @@ type builder struct {
 	arrived chan os.Signal
 	wake    chan os.Signal
 	pending os.Signal
-	group   int // the version probe's process group, if any
+	// signalNote prints what a signal must report before the build exits,
+	// as prep's restore command after its first write.
+	signalNote func()
+	group      int // the version probe's process group, if any
 	// installed lists the Swift products installed so far, which a failure
 	// or a signal during install reports.
 	installed []string
@@ -245,6 +248,9 @@ func (b *builder) takeSignalLocked() {
 // signalExitLocked stops the version probe's group and the running child,
 // removes what the build owns, and exits with 128 plus the signal number.
 func (b *builder) signalExitLocked(sig os.Signal) {
+	if b.signalNote != nil {
+		b.signalNote()
+	}
 	if b.group > 0 {
 		killGroup(b.group)
 	}

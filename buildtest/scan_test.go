@@ -141,6 +141,9 @@ func TestMarkdownListing(t *testing.T) {
 		}
 		const scan = "source ./build.sh; _color_init; _bare_id_check"
 		t.Run("outside Git", func(t *testing.T) {
+			if stack == "doc" {
+				t.Skip(docScanMoved)
+			}
 			dir := t.TempDir()
 			writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0o755)
 			writeBuildFixture(t, filepath.Join(dir, "gavel/a guide.md"), []byte("See AC7\n"), 0o644)
@@ -219,9 +222,15 @@ func denyListing(t *testing.T, dir string) {
 	}
 }
 
+// docScanMoved names why a case that calls the Bash scan skips DOC.
+const docScanMoved = "the DOC master has no Bash scan; gavel runs it, see internal/build/doc_test.go"
+
 func TestMarkdownPermissions(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		if stack == "doc" {
+			t.Skip(docScanMoved)
+		}
 		for _, kind := range []string{"untracked", "ignored", "tracked under ignored parent"} {
 			t.Run(kind, func(t *testing.T) {
 				dir := scanFixture(t, master)
@@ -292,6 +301,9 @@ func TestMarkdownPermissions(t *testing.T) {
 func TestMarkdownGitDiagnostics(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		if stack == "doc" {
+			t.Skip(docScanMoved)
+		}
 		dir := scanFixture(t, master)
 		const name = "gavel/sub/a guide\nmore.md"
 		writeBuildFixture(t, filepath.Join(dir, name), []byte("AC7\n"), 0o644)
@@ -343,6 +355,9 @@ func TestMarkdownGitDiagnostics(t *testing.T) {
 func TestMarkdownGitTrace(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		if stack == "doc" {
+			t.Skip(docScanMoved)
+		}
 		dir := scanFixture(t, master)
 		before := pathSnapshot(t, dir)
 		for _, key := range []string{"GIT_TRACE", "GIT_TRACE2"} {
