@@ -36,7 +36,6 @@ const fakeNetwork = "#!/bin/sh\nprintf 'network %s\\n' \"$0\" >>\"$TRACE\"\nexit
 const noticeHarness = `source ./build.sh
 _stub() { printf 'handler %s\n' "$*" >>"$TRACE"; printf 'handler out\n'; printf 'handler err\n' >&2; return "$HANDLER_STATUS"; }
 build_launch() { _stub build_launch "$@"; }
-build_main() { _stub build_main "$@"; }
 prep_main() { _stub prep_main "$@"; }
 rel_main() { _stub rel_main "$@"; }
 main "$@"
@@ -251,10 +250,7 @@ func TestDriftNotice(t *testing.T) {
 		with("handler succeeds", func(c *noticeCase) { c.succeed = true }),
 	}
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		build := "build_main"
-		if stack == "go" || stack == "rust" || stack == "swift" {
-			build = "build_launch"
-		}
+		const build = "build_launch"
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
 				t.Parallel()

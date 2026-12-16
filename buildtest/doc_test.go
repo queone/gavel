@@ -1,7 +1,6 @@
 package buildtest
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +12,7 @@ const docVersionRule = "strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa"
 
 func docMaster(t *testing.T) []byte {
 	t.Helper()
-	return mustRead(t, canonPath("doc/build.sh"))
+	return pinForTest(t, mustRead(t, canonPath("doc/build.sh")))
 }
 
 // docFixture commits a documentation repository made from the DOC masters.
@@ -63,8 +62,8 @@ func docOrigin(t *testing.T, dir string) string {
 	return remote
 }
 
-// TestDocCheck covers build.sh with no arguments: both Markdown checks, no
-// write, and a usage error for any other argument.
+// TestDocCheck runs one DOC build end to end through the launcher; the build's
+// cases are unit tests in internal/build. Prep help still comes from Bash.
 func TestDocCheck(t *testing.T) {
 	t.Parallel()
 	dir := docFixture(t)
@@ -74,55 +73,12 @@ func TestDocCheck(t *testing.T) {
 		t.Fatal(out)
 	}
 	for _, flag := range []string{"-h", "-?", "--help"} {
-		help := docRun(t, dir, true, flag)
-		for _, want := range []string{"build prep [--dry-run|-n] VERSION", "--tree=TREE", "dated vYY.MM.DDa"} {
-			if !strings.Contains(help, want) {
-				t.Fatalf("%s lacks %q: %s", flag, want, help)
-			}
-		}
 		if !strings.Contains(docRun(t, dir, true, "prep", flag), "--dry-run, -n") || docRun(t, dir, true, "prep") != docRun(t, dir, true, "prep", flag) {
 			t.Fatal("prep help", flag)
 		}
 	}
-	for _, args := range [][]string{{"--markdown"}, {"pages"}, {"-h", "pages"}, {"1.2.3", "update", "--tree=wrong"}} {
-		if out := docExit(t, dir, 2, args...); !strings.Contains(out, "unsupported argument") || strings.Contains(out, "==>") {
-			t.Fatal(args, out)
-		}
-	}
 	if before != pathSnapshot(t, dir) {
-		t.Fatal("a check or a usage error changed the repository")
-	}
-
-	readme := mustRead(t, filepath.Join(dir, "README.md"))
-	writeBuildFixture(t, filepath.Join(dir, "README.md"), []byte("# Guide\n\nSee AC7 for the reason.\n"), 0o644)
-	if out := docExit(t, dir, 1); !strings.Contains(out, "README.md:3:") || !strings.Contains(out, "bare identifier AC7") {
-		t.Fatal(out)
-	}
-	writeBuildFixture(t, filepath.Join(dir, "README.md"), readme, 0o644)
-	plan := mustRead(t, filepath.Join(dir, "plan.md"))
-	wide := strings.Repeat("word ", 30) + "endx"
-	writeBuildFixture(t, filepath.Join(dir, "plan.md"), bytes.Replace(plan, []byte("Describe the content"), []byte(wide), 1), 0o644)
-	if out := docExit(t, dir, 1); !strings.Contains(out, "plan.md:5:") || !strings.Contains(out, "characters") {
-		t.Fatal(out)
-	}
-}
-
-// TestDocChildSentence quotes the child pointer sentence below the heading of
-// AGENTS.md. The repository is no child, so plan.md may still hold an idea.
-func TestDocChildSentence(t *testing.T) {
-	t.Parallel()
-	dir := docFixture(t)
-	const pointer = "This repository is a gavel child repository.\n"
-	path := filepath.Join(dir, "AGENTS.md")
-	agreement := string(mustRead(t, path))
-	lines := strings.SplitN(agreement, "\n", 10)
-	lines[9] = pointer + lines[9]
-	writeBuildFixture(t, path, []byte(strings.Join(lines, "\n")), 0o644)
-	writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(planHead(1)+"- IE1: Keep this.\n"), 0o644)
-	docRun(t, dir, true)
-	writeBuildFixture(t, path, []byte("# AGENTS.md\n\n"+pointer+agreement), 0o644)
-	if out := docExit(t, dir, 1); !strings.Contains(out, "a child repository allows them nowhere") {
-		t.Fatal(out)
+		t.Fatal("the build or prep help changed the repository")
 	}
 }
 

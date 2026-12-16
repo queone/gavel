@@ -72,7 +72,11 @@ Highest IE number used: 0
 	clean := snapshot(t, dir)
 	invoke(t, 0, "drift", dir)
 	t.Chdir(dir)
-	if out, err := exec.Command("./build.sh").CombinedOutput(); err != nil {
+	// The build runs in the pinned gavel; prep still runs these Bash checks.
+	checks := func() *exec.Cmd {
+		return exec.Command("bash", "-c", "source ./build.sh && _bare_id_check && _plan_check")
+	}
+	if out, err := checks().CombinedOutput(); err != nil {
 		t.Fatalf("check after init: %v\n%s", err, out)
 	}
 	invoke(t, 2, "init", doc)
@@ -82,7 +86,7 @@ Highest IE number used: 0
 	unchanged(t, dir, clean)
 
 	put(t, dir, "plan.md", wantPlan+"\n- IE1: Add an index.\n")
-	out, err := exec.Command("./build.sh").CombinedOutput()
+	out, err := checks().CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "IE1 is above Highest IE number used: 0") {
 		t.Fatalf("expected above-counter failure: %v\n%s", err, out)
 	}

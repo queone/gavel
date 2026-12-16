@@ -15,10 +15,11 @@ import (
 // launcherMaster is the Go launcher's master, which carries the pin.
 const launcherMaster = "canon/stacks/go/build.sh"
 
-// The Rust and Swift launchers' masters pin the same gavel.
+// The Rust, Swift and DOC launchers' masters pin the same gavel.
 const (
 	rustLauncherMaster  = "canon/stacks/rust/build.sh"
 	swiftLauncherMaster = "canon/stacks/swift/build.sh"
+	docLauncherMaster   = "canon/doc/build.sh"
 )
 
 // indexPath is the release index, relative to gavel's root.
@@ -39,7 +40,7 @@ func (b *builder) checkPin() error {
 	}
 	pin := string(match[1])
 	// Every launcher pins the same gavel.
-	for _, master := range []string{rustLauncherMaster, swiftLauncherMaster} {
+	for _, master := range []string{rustLauncherMaster, swiftLauncherMaster, docLauncherMaster} {
 		data, err := os.ReadFile(filepath.Join(b.dir, master))
 		other := pinLine.FindSubmatch(data)
 		if err != nil || other == nil {

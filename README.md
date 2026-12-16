@@ -36,17 +36,17 @@ It leaves child repositories alone. It refuses if any destination exists.
 Add local rules under `## Project Rules` and
 local guide text under `## Project Practices`.
 
-In a Go, Rust or Swift project, `./build.sh` runs `gavel build`, which holds the build. The script pins one
+In every project, `./build.sh` runs `gavel build`, which holds the build. The script pins one
 `gavel` release in its `_build_pin` line, which it installs once into a cache that only you can write.
 Start-up works offline once that binary is cached. The first install needs the Go modules and a usable
-Go toolchain, in a Rust or Swift project too.
+Go toolchain, in a Rust, Swift or DOC project too, even for `--help`.
 Outside the Codex sandbox, the build installs utilities into Go's, Cargo's or Swift's bin folder only from
 a clean commit with a `vX.Y.Z` tag; any other build installs them into a private folder for the
 repository and prints its path.
 Each executed top-level test must pause, skip, or carry a `//gavel:serial <reason>` line.
 See [Making Go tests parallel](#making-go-tests-parallel).
 
-In a DOC project, `./build.sh` checks Markdown identifiers and the layout of `plan.md` without writing
+In a DOC project, the build checks Markdown identifiers and the layout of `plan.md` without writing
 files. Choose one release format for the project, either `vX.Y.Z` or a date such as `v26.12.14a`.
 For dated releases, start with `a` each day and use the next letter for each later release that day.
 
@@ -264,9 +264,9 @@ root as `gavel drift` does against the version in the last commit's line, and se
 when that finds a change. Otherwise the root keeps its older version; an older version alone is not
 drift. Rerun the command after a later change to the root's shared text. The master keeps `vX.Y.Z`.
 In the same way, a release that changes the code under `internal/build` sets `_build_pin` in
-`canon/stacks/go/build.sh`, `canon/stacks/rust/build.sh` and `canon/stacks/swift/build.sh` to the
-shipping tag. The three share one pin, so a change to any build moves all three, and Go, Rust and Swift
-projects drift only when that code changes.
+`canon/stacks/go/build.sh`, `canon/stacks/rust/build.sh`, `canon/stacks/swift/build.sh` and
+`canon/doc/build.sh` to the shipping tag. The four share one pin, so a change to any build moves all four,
+and projects drift only when that code changes.
 The full build fails until you do. When such a release rolls forward, move the pin to the new version too.
 Run the full build from a checkout with all tags. Prep sets the binary version.
 A development build refuses writes if its embedded files differ from its version's fingerprints.

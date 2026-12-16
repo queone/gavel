@@ -673,8 +673,10 @@ func TestLaunchersMatchGo(t *testing.T) {
 		return body
 	}
 	goBlock := block("../../canon/stacks/go/build.sh")
-	for _, stack := range []string{"rust", "swift"} {
-		other, line := block("../../canon/stacks/"+stack+"/build.sh"), "\n_build_stack="+stack+"\n"
+	for stack, path := range map[string]string{
+		"rust": "../../canon/stacks/rust/build.sh", "swift": "../../canon/stacks/swift/build.sh", "doc": "../../canon/doc/build.sh",
+	} {
+		other, line := block(path), "\n_build_stack="+stack+"\n"
 		if !strings.Contains(other, line) || strings.Replace(other, line, "\n_build_stack=go\n", 1) != goBlock {
 			t.Fatalf("the %s launcher block differs from the Go one beyond its _build_stack line", stack)
 		}

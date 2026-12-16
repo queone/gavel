@@ -61,6 +61,15 @@ func (b *builder) main(version string, args []string) int {
 	}
 	b.worktree = pin == worktree
 	b.stack = stack
+	if stack == "doc" {
+		if code := b.docArgs(args[2:]); code >= 0 {
+			return code
+		}
+		if code := b.detect(stack); code != 0 {
+			return code
+		}
+		return b.status(b.markdownChecks())
+	}
 	verbose, markdown, code := b.flags(args[2:])
 	if code >= 0 {
 		return code
@@ -162,8 +171,33 @@ func (b *builder) usage() {
 	}
 }
 
+// docArgs reads a DOC build's arguments, which take no flags: the build is
+// the two Markdown checks. It returns an exit status of 0 or more when the
+// build must stop: after help, or on any other argument.
+func (b *builder) docArgs(args []string) int {
+	if len(args) == 1 && slices.Contains([]string{"-h", "-?", "--help"}, args[0]) {
+		fmt.Fprintln(b.stdout, b.bold(b.whi5("Usage:")))
+		for _, line := range []string{
+			"build",
+			`build prep [--dry-run|-n] VERSION "release message"`,
+			`build VERSION "release message" --tree=TREE [--yes|-y]`,
+			"-h, -?, --help" + strings.Repeat(" ", 38-2-len("-h, -?, --help")) + "show this help",
+		} {
+			fmt.Fprintf(b.stdout, "  %s\n", line)
+		}
+		fmt.Fprint(b.stdout, "\nWith no arguments, check Markdown for bare AC, AT, and IE identifiers, check\n"+
+			"plan.md, and write nothing. VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.\n")
+		return 0
+	}
+	if len(args) > 0 {
+		fmt.Fprintf(b.stderr, "build: unsupported argument %s; run ./build.sh alone, or with prep, a release version, or --help\n", goQuote(args[0]))
+		return 2
+	}
+	return -1
+}
+
 // detect refuses a folder whose manifests name no stack or another stack
-// than the launcher's, and a stack that gavel build cannot build yet.
+// than the launcher's.
 func (b *builder) detect(stack string) int {
 	var found []string
 	named := ""
@@ -180,9 +214,6 @@ func (b *builder) detect(stack string) int {
 	case len(found) == 1 && named != stack:
 		fmt.Fprintf(b.stderr, "build: found %s, which names the %s stack, but build.sh is the %s launcher; keep one stack\n", found[0], named, stack)
 		return 1
-	case stack == "doc":
-		fmt.Fprintf(b.stderr, "build: gavel build does not build the %s stack yet; its build.sh builds it\n", stack)
-		return 2
 	}
 	return 0
 }

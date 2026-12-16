@@ -2,6 +2,28 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.41.0
+
+Changed:
+- A DOC project's `./build.sh` runs `gavel build doc <pin>` through the Go launcher, pin and cache.
+  Prep and release stay in Bash, with their own copy of the two Markdown checks.
+- The DOC build keeps the Bash build: the bare identifier check and the `plan.md` check, no children,
+  no `Next:` line, and no flags. One help flag alone prints the DOC usage; any other argument exits 2.
+- The pin check reads the Go, Rust, Swift and DOC masters and fails when their pins differ.
+- The DOC build tests are Go unit tests in `internal/build`; `buildtest/` keeps one end-to-end build and
+  the prep and release cases.
+
+Decisions:
+- A DOC project needs Go and its modules for the first build on a new pin, help included, to install
+  `gavel`, as Rust and Swift do.
+- A DOC project that holds `go.mod`, `Cargo.toml` or `Package.swift` now fails its build, as a project
+  of another stack with the wrong manifest does. The Bash DOC build ignored them.
+- Arguments are read before the manifest check, so help works in such a folder.
+
+Risks:
+- After release, in a DOC project on v0.41.0 with no cached v0.41.0 `gavel`: the first build installs
+  it and passes, and a second build reuses it.
+
 ## v0.40.0
 
 Changed:

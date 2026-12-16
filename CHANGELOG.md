@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.41.0 | Run the DOC build in gavel with the shared launcher and pin (AC41) |
 | 0.40.0 | Run the Swift build in gavel with help checks and private installs (AC40) |
 | 0.39.0 | Run the Rust build in gavel with help checks and private installs (AC39) |
 | 0.38.0 | Show coverage or ask when a fixed kind of hole recurs (AC38) |
