@@ -1,8 +1,13 @@
 package build
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,12 +69,6 @@ func (b *builder) goBuild(verbose bool) error {
 		return err
 	}
 	binDir := gopath + "/bin"
-	installDir := installFolder(owned, binDir, sandboxed)
-	if sandboxed {
-		if err := os.MkdirAll(installDir, 0o755); err != nil {
-			return fmt.Errorf("build: create temporary install folder failed: %s", installDir)
-		}
-	}
 
 	if err := b.markdownChecks(); err != nil {
 		return err
@@ -106,6 +105,23 @@ func (b *builder) goBuild(verbose bool) error {
 	if b.worktree {
 		if err := b.checkPin(); err != nil {
 			return err
+		}
+	}
+	// The install folder is chosen after format, fix and tidy, which can change
+	// the files. The release commit is checked again before install, where the
+	// private folder is created and checked.
+	var installDir, release string
+	if len(targets) > 0 {
+		if !sandboxed {
+			release = b.releaseHead()
+		}
+		if installDir, err = b.installFolder(owned, binDir, sandboxed, release != ""); err != nil {
+			return err
+		}
+		if sandboxed {
+			if err := os.MkdirAll(installDir, 0o755); err != nil {
+				return fmt.Errorf("build: create temporary install folder failed: %s", installDir)
+			}
 		}
 	}
 
@@ -162,10 +178,8 @@ func (b *builder) goBuild(verbose bool) error {
 	}
 
 	b.step("==> Building all utilities")
-	for _, target := range targets {
-		if err := regularOrAbsent(filepath.Join(installDir, target+ext)); err != nil {
-			return fmt.Errorf("utility %s: installed destination must be absent or a regular file: %s", target, filepath.Join(installDir, target+ext))
-		}
+	if err := checkDestinations(targets, installDir, ext); err != nil {
+		return err
 	}
 	for _, target := range targets {
 		fmt.Fprintf(b.stdout, "\n%s %s\n", b.yel7("==> Building"), b.grn3(target))
@@ -185,19 +199,142 @@ func (b *builder) goBuild(verbose bool) error {
 			return err
 		}
 	}
+	if len(targets) == 0 {
+		return b.cleanup()
+	}
+	// A release commit must still be the same clean commit after the compile;
+	// otherwise the utilities go to the private folder.
+	if release != "" && b.releaseHead() != release {
+		release = ""
+	}
+	if !sandboxed && release == "" {
+		if installDir, err = b.privateFolder(); err != nil {
+			return err
+		}
+		if err := checkDestinations(targets, installDir, ext); err != nil {
+			return err
+		}
+	}
 	if err := b.installAll(targets, owned, installDir, binDir, ext, sandboxed); err != nil {
 		return err
 	}
 	return b.cleanup()
 }
 
-// installFolder returns where validated utilities go: binDir, or in the
-// sandbox a throwaway folder inside the build's own folder owned.
-func installFolder(owned, binDir string, sandboxed bool) string {
-	if sandboxed {
-		return filepath.Join(owned, "installed")
+// checkDestinations fails when a utility's destination in installDir exists
+// and is not a regular file.
+func checkDestinations(targets []string, installDir, ext string) error {
+	for _, target := range targets {
+		if err := regularOrAbsent(filepath.Join(installDir, target+ext)); err != nil {
+			return fmt.Errorf("utility %s: installed destination must be absent or a regular file: %s", target, filepath.Join(installDir, target+ext))
+		}
 	}
-	return binDir
+	return nil
+}
+
+// installFolder returns where validated utilities go. In the sandbox it is a
+// throwaway folder inside the build's own folder owned. Otherwise it is binDir
+// for a release commit, and the path of the repository's private folder for
+// any other build; privateFolder creates and checks that folder at install.
+func (b *builder) installFolder(owned, binDir string, sandboxed, release bool) (string, error) {
+	switch {
+	case sandboxed:
+		return filepath.Join(owned, "installed"), nil
+	case release:
+		return binDir, nil
+	}
+	return b.privatePath()
+}
+
+// strictTag is a release tag, vX.Y.Z.
+var strictTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// gitLocation names the variables that point Git at another repository.
+var gitLocation = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"}
+
+// releaseHead returns HEAD's commit when Git shows no changed or untracked
+// files and a vX.Y.Z tag points at HEAD, and "" otherwise. Ignored files do
+// not count. A failed Git command, as outside Git, means "". Git reads only
+// this folder's repository, whatever the environment points it at.
+func (b *builder) releaseHead() string {
+	env := slices.DeleteFunc(slices.Clone(b.env), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(gitLocation, key)
+	})
+	git := func(args ...string) (string, bool) {
+		cmd := b.command("git", args...)
+		cmd.Env = env
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, io.Discard
+		err := b.run(cmd)
+		return out.String(), err == nil
+	}
+	// Configuration such as core.worktree can still name another work tree.
+	root, err := filepath.EvalSymlinks(b.dir)
+	if top, ok := git("rev-parse", "--show-toplevel"); err != nil || !ok || strings.TrimSuffix(top, "\n") != root {
+		return ""
+	}
+	if status, ok := git("status", "--porcelain", "--untracked-files=all"); !ok || status != "" {
+		return ""
+	}
+	tags, ok := git("tag", "--no-column", "--points-at", "HEAD")
+	if !ok || !slices.ContainsFunc(strings.Split(tags, "\n"), strictTag.MatchString) {
+		return ""
+	}
+	head, ok := git("rev-parse", "--verify", "HEAD")
+	if head = strings.TrimSpace(head); !ok || head == "" {
+		return ""
+	}
+	return head
+}
+
+// privatePath returns the path of the repository's own install folder,
+// ${XDG_CACHE_HOME:-$HOME/.cache}/gavel/dev/<folder name>-<hash>, where hash
+// is the first 12 hex digits of the SHA-256 of the repository's path.
+func (b *builder) privatePath() (string, error) {
+	cache := b.getenv("XDG_CACHE_HOME")
+	if cache == "" {
+		home := b.getenv("HOME")
+		if home == "" {
+			return "", errors.New("build: set HOME or XDG_CACHE_HOME for the private install folder")
+		}
+		cache = filepath.Join(home, ".cache")
+	}
+	root, err := filepath.EvalSymlinks(b.dir)
+	if err != nil {
+		root = b.dir
+	}
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Join(cache, "gavel", "dev", filepath.Base(root)+"-"+hex.EncodeToString(sum[:])[:12]), nil
+}
+
+// privateFolder returns the repository's own install folder from
+// privatePath. It creates the folder with mode 0700, and refuses a link,
+// another user's folder, or one that group or others can reach.
+func (b *builder) privateFolder() (string, error) {
+	dir, err := b.privatePath()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return "", fmt.Errorf("build: create the private install folder %s: %v", dir, err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", fmt.Errorf("build: create the private install folder %s: %v", dir, err)
+	}
+	info, err := os.Lstat(dir)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("build: read the private install folder %s: %v", dir, err)
+	case !info.IsDir():
+		return "", fmt.Errorf("build: the private install folder %s must be a folder, not a link or file; remove it and retry", dir)
+	case !ownedByUser(info):
+		return "", fmt.Errorf("build: the private install folder %s belongs to another user; remove it and retry", dir)
+	case info.Mode().Perm()&0o077 != 0:
+		return "", fmt.Errorf("build: the private install folder %s is open to group or others; run chmod 700 on it and retry", dir)
+	}
+	return dir, nil
 }
 
 // installAll installs each compiled utility from owned into installDir. In the
@@ -219,6 +356,9 @@ func (b *builder) installAll(targets []string, owned, installDir, binDir, ext st
 	}
 	if sandboxed && len(targets) > 0 {
 		fmt.Fprintf(b.stdout, "    %s\n", "Codex sandbox: installed commands were not updated; run ./build.sh outside the sandbox to install.")
+	}
+	if !sandboxed && installDir != binDir && len(targets) > 0 {
+		fmt.Fprintf(b.stdout, "    Not built from one clean, tagged commit, so the utilities in %s stay as they were.\n", b.cya4(binDir))
 	}
 	return nil
 }

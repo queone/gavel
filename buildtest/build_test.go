@@ -1,6 +1,8 @@
 package buildtest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,14 +101,37 @@ func (f *goBuildFixture) traceText(t *testing.T) string {
 	return string(data)
 }
 
-// installed returns each installed utility's content.
-func (f *goBuildFixture) installed(t *testing.T) map[string]string {
+// installed returns the content of each utility in folder dir.
+func (f *goBuildFixture) installed(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	contents := map[string]string{}
 	for utility := range fixtureUtilities {
-		contents[utility] = string(mustRead(t, filepath.Join(f.gopath, "bin", utility)))
+		contents[utility] = string(mustRead(t, filepath.Join(dir, utility)))
 	}
 	return contents
+}
+
+// release makes the fixture a clean Git commit tagged v1.2.3 and test, with
+// an ignored file, so its build installs into the bin folder.
+func (f *goBuildFixture) release(t *testing.T) {
+	t.Helper()
+	writeBuildFixture(t, filepath.Join(f.dir, ".gitignore"), []byte("ignored.txt\n"), 0o644)
+	gitCommitAll(t, f.dir)
+	writeBuildFixture(t, filepath.Join(f.dir, "ignored.txt"), []byte("ignored\n"), 0o644)
+	gitFixture(t, f.dir, "tag", "v1.2.3")
+	gitFixture(t, f.dir, "tag", "test")
+}
+
+// private returns the folder where a build that is not from a clean, tagged
+// commit installs the fixture's utilities.
+func (f *goBuildFixture) private(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Join(getVar(t, "XDG_CACHE_HOME"), "gavel", "dev", filepath.Base(root)+"-"+hex.EncodeToString(sum[:])[:12])
 }
 
 func (f *goBuildFixture) assertNoArtifacts(t *testing.T) {
@@ -124,26 +149,16 @@ func (f *goBuildFixture) assertNoArtifacts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	installs, err := filepath.Glob(filepath.Join(f.gopath, "bin", ".gavel-install-*"))
-	if err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{filepath.Join(f.gopath, "bin"), f.private(t)} {
+		installs, err := filepath.Glob(filepath.Join(dir, ".gavel-install-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		artifacts = append(artifacts, installs...)
 	}
-	if artifacts = append(artifacts, installs...); len(artifacts) != 0 {
+	if len(artifacts) != 0 {
 		t.Fatalf("owned build artifacts remain: %v", artifacts)
 	}
-}
-
-// lock makes dir read-only until the test ends.
-func lock(t *testing.T, dir string) {
-	t.Helper()
-	if err := os.Chmod(dir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chmod(dir, 0o755); err != nil {
-			t.Error(err)
-		}
-	})
 }
 
 func traceFields(trace, prefix string) [][]string {
@@ -171,8 +186,9 @@ func TestGoBuildOffline(t *testing.T) {
 			t.Errorf("build output omits %q:\n%s", want, out)
 		}
 	}
+	// The fixture is outside Git, so the build installs into its private folder.
 	for utility := range fixtureUtilities {
-		if !strings.Contains(out, "installed: "+filepath.Join(f.gopath, "bin", utility)) {
+		if !strings.Contains(out, "installed: "+filepath.Join(f.private(t), utility)) {
 			t.Errorf("build output omits the %s install:\n%s", utility, out)
 		}
 	}
@@ -215,20 +231,21 @@ func TestGoBuildOffline(t *testing.T) {
 	if strings.Join(targets, ",") != "./cmd/alpha,./cmd/widget,./cmd/zeta" {
 		t.Fatalf("utility order=%v", targets)
 	}
-	for utility, content := range f.installed(t) {
+	private := f.private(t)
+	for utility, content := range f.installed(t, private) {
 		if !strings.Contains(trace, "version "+utility+"\n") || !strings.Contains(content, "printf '"+utility+" v") {
 			t.Fatalf("%s was not checked and installed from the fresh build:\n%s", utility, trace)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(f.gopath, "bin", "shared")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(private, "shared")); !os.IsNotExist(err) {
 		t.Fatalf("cmd/shared was installed: %v", err)
 	}
 	f.assertNoArtifacts(t)
 	// Old contents differ from a fresh build, so a reinstall shows.
 	for utility := range fixtureUtilities {
-		writeBuildFixture(t, filepath.Join(f.gopath, "bin", utility), []byte("old "+utility+"\n"), 0o755)
+		writeBuildFixture(t, filepath.Join(private, utility), []byte("old "+utility+"\n"), 0o755)
 	}
-	before := f.installed(t)
+	before := f.installed(t, private)
 
 	t.Run("invalid declaration", func(t *testing.T) {
 		main := filepath.Join(f.dir, "cmd/widget/main.go")
@@ -259,9 +276,17 @@ func TestGoBuildOffline(t *testing.T) {
 		t.Run(failure.name+" failure", func(t *testing.T) {
 			if failure.env == "" {
 				if os.Geteuid() == 0 {
-					t.Skip("root can write a locked bin folder")
+					t.Skip("root can write a locked install folder")
 				}
-				lock(t, filepath.Join(f.gopath, "bin"))
+				// 0500 keeps the private folder closed to others, so only the write fails.
+				if err := os.Chmod(private, 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.Chmod(private, 0o700); err != nil {
+						t.Error(err)
+					}
+				})
 			}
 			var env []string
 			if failure.env != "" {
@@ -271,7 +296,7 @@ func TestGoBuildOffline(t *testing.T) {
 			if err == nil || !strings.Contains(out, failure.want) {
 				t.Fatalf("%s failure: %v:\n%s", failure.name, err, out)
 			}
-			for utility, content := range f.installed(t) {
+			for utility, content := range f.installed(t, private) {
 				if content != before[utility] {
 					t.Fatalf("failed build replaced installed %s", utility)
 				}
@@ -376,4 +401,84 @@ func TestGoBuildPinsToolchainFromGoMod(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Only a clean, tagged commit installs into the bin folder. The folder is
+// chosen after go fix, so a commit that fix rewrites installs privately, and
+// checked again before install, so a tree that changes during the compile
+// does too.
+func TestGoBuildInstallFolder(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		env     func(f *goBuildFixture) []string
+		edit    func(t *testing.T, f *goBuildFixture)
+		release bool
+	}{
+		{name: "clean tagged commit", release: true},
+		{name: "go fix rewrites a file", env: func(f *goBuildFixture) []string {
+			return []string{"FAKE_FIX_REWRITE=" + filepath.Join(f.dir, "cmd/widget/main.go")}
+		}},
+		{name: "untracked file", edit: func(t *testing.T, f *goBuildFixture) {
+			writeBuildFixture(t, filepath.Join(f.dir, "notes.txt"), []byte("draft\n"), 0o644)
+		}},
+		{name: "edit undone during the compile", edit: func(t *testing.T, f *goBuildFixture) {
+			writeBuildFixture(t, filepath.Join(f.dir, "notes.txt"), []byte("draft\n"), 0o644)
+		}, env: func(f *goBuildFixture) []string {
+			return []string{"FAKE_BUILD_RUN=rm notes.txt"}
+		}},
+		{name: "edit made during the compile", env: func(f *goBuildFixture) []string {
+			return []string{"FAKE_BUILD_RUN=: >late.txt"}
+		}},
+		{name: "new tagged commit during the compile", env: func(f *goBuildFixture) []string {
+			return []string{"FAKE_BUILD_RUN=git commit -q --allow-empty -m later && git tag v1.2.4"}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newGoBuildFixture(t)
+			f.release(t)
+			bin, private := filepath.Join(f.gopath, "bin"), f.private(t)
+			// Released utilities are in the bin folder before the build.
+			for utility := range fixtureUtilities {
+				writeBuildFixture(t, filepath.Join(bin, utility), []byte("release "+utility+"\n"), 0o755)
+			}
+			if tc.edit != nil {
+				tc.edit(t, f)
+			}
+			var env []string
+			if tc.env != nil {
+				env = tc.env(f)
+			}
+			out, err := f.build(t, env)
+			if err != nil {
+				t.Fatalf("build: %v:\n%s", err, out)
+			}
+			want := private
+			if tc.release {
+				want = bin
+			}
+			for utility := range fixtureUtilities {
+				if !strings.Contains(out, "installed: "+filepath.Join(want, utility)+"\n") {
+					t.Errorf("build did not install %s into %s:\n%s", utility, want, out)
+				}
+				if got := string(mustRead(t, filepath.Join(want, utility))); !strings.Contains(got, "printf '"+utility+" v") {
+					t.Errorf("%s in %s is not the fresh build: %q", utility, want, got)
+				}
+				if got := string(mustRead(t, filepath.Join(bin, utility))); !tc.release && got != "release "+utility+"\n" {
+					t.Errorf("a development build changed %s in the bin folder: %q", utility, got)
+				}
+				if _, err := os.Stat(filepath.Join(private, utility)); tc.release && !os.IsNotExist(err) {
+					t.Errorf("a release build wrote %s into the private folder: %v", utility, err)
+				}
+			}
+			if note := "Not built from one clean, tagged commit, so the utilities in " + bin + " stay as they were."; strings.Contains(out, note) == tc.release {
+				t.Errorf("the note on the bin folder is wrong:\n%s", out)
+			}
+			// The fake go exits on a failed hook, so a passing build ran it.
+			if _, err := os.Stat(f.trace + ".ran"); slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "FAKE_BUILD_RUN=") }) && err != nil {
+				t.Errorf("the compile hook did not run: %v", err)
+			}
+		})
+	}
 }

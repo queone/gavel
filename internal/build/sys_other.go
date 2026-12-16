@@ -2,7 +2,12 @@
 
 package build
 
-import "syscall"
+import (
+	"io/fs"
+	"syscall"
+)
+
+func ownedByUser(fs.FileInfo) bool { return true }
 
 // supported reports whether gavel build runs on this system. build.sh needs
 // Bash and Unix process groups, so other systems only compile the package.

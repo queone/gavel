@@ -40,6 +40,8 @@ In a Go project, `./build.sh` runs `gavel build`, which holds the build. The scr
 release in its `_build_pin` line, which it installs once into a cache that only you can write.
 Start-up works offline once that binary is cached. The first install needs the Go modules and a usable
 Go toolchain.
+Outside the Codex sandbox, the build installs utilities into Go's bin folder only from a clean commit with
+a `vX.Y.Z` tag; any other build installs them into a private folder for the repository and prints its path.
 Each executed top-level test must pause, skip, or carry a `//gavel:serial <reason>` line.
 See [Making Go tests parallel](#making-go-tests-parallel).
 

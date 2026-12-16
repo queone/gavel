@@ -2,6 +2,29 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.37.0
+
+Changed:
+- A Go build installs its utilities into Go's bin folder only from a clean commit with a `vX.Y.Z` tag at
+  `HEAD`. Any other build installs them into a private folder for the repository, under
+  `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/dev/`, and prints the path. Sessions in different repositories
+  then never pick up each other's development binaries, and the `gavel` on `PATH` stays a release.
+
+Decisions:
+- The build decides after format, fix and tidy, and checks again just before install for the same
+  commit. Git variables that point at another repository are ignored, and the Git work tree must be
+  the build's own folder, so a module below its Git root installs privately.
+- The private folder has mode 0700; the build stops when it is a link, belongs to another user, or is
+  open to group or others.
+- The Codex sandbox keeps its throwaway folder. `staticcheck` still installs into the bin folder.
+- A repository gets this rule when its pin moves to v0.37.0. Rust and Swift wait until their builds
+  move into `gavel`.
+
+Risks:
+- An edit made and undone between the two checks still counts as a release build.
+- After release, a Go adopter that moves its pin to v0.37.0 should see a development build install
+  into the private folder while the bin folder keeps its utilities.
+
 ## v0.36.1
 
 Changed:

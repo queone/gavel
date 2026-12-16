@@ -177,7 +177,12 @@ func testHangingVersion(t *testing.T, stack, phase string, signal syscall.Signal
 		} else {
 			f := newGoBuildFixture(t)
 			dir, env, name = f.dir, f.env, "alpha"
-			installed = filepath.Join(f.gopath, "bin", name)
+			// The fixture is outside Git, so its build installs into its private folder.
+			private := f.private(t)
+			if err := os.MkdirAll(private, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			installed = filepath.Join(private, name)
 		}
 	case "rust":
 		dir = fakeRust(t, "bin")

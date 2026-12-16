@@ -265,6 +265,22 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Each child builds before the parent pins its Go toolchain, so the child's launcher starts with
   the caller's `GOTOOLCHAIN`.
 - Install writes each utility to a temporary file beside its destination, then renames it.
+- The build installs utilities into `$(go env GOPATH)/bin` only from a release commit: Git shows no changed
+  or untracked files, and a `vX.Y.Z` tag, a whole tag line, points at `HEAD`. Ignored files do not count,
+  and a build outside Git, or a failed Git command, is not a release commit. Git ignores variables such as
+  `GIT_DIR` that point it at another repository, and the work tree must be the build's own folder. The
+  build decides after format, fix and tidy, so a commit those steps change installs privately. Just before
+  it installs, it checks again for the same clean, tagged commit. A change still present then, or a new
+  commit, sends the utilities to the private folder; an edit made and undone between the checks does not.
+- Any other build installs into `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/dev/<folder name>-<hash>`, where
+  hash is the first 12 hex digits of the SHA-256 of the repository's path. The build creates the folder
+  with mode 0700. It stops when the folder is a link, belongs to another user, or is open to group or
+  others. It creates and checks the folder just before it installs. It prints each path and says that
+  the utilities in the bin folder stay as they were. Sessions in different
+  repositories then never pick up each other's development binaries.
+- The Codex sandbox keeps its throwaway install folder, even for a release commit. Outside the sandbox,
+  `staticcheck` still installs into the bin folder. A repository gets this rule when its pin moves to
+  v0.37.0; a child on an older pin keeps the old install.
 
 ### The parallel-test check
 

@@ -2,7 +2,17 @@
 
 package build
 
-import "syscall"
+import (
+	"io/fs"
+	"os"
+	"syscall"
+)
+
+// ownedByUser reports whether this process's user owns the file info names.
+func ownedByUser(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
+}
 
 // supported reports whether gavel build runs on this system.
 const supported = true

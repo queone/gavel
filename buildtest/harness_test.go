@@ -601,7 +601,9 @@ exit 0
 
 // fakeGoScript is the fake go toolchain of the build tests. It records each
 // call in $FAKE_TRACE, each call's GOTOOLCHAIN in $FAKE_TRACE.toolchain, and
-// each call's cache and bin variables in $FAKE_TRACE.env. FAKE_FIX_FAIL,
+// each call's cache and bin variables in $FAKE_TRACE.env. FAKE_FIX_REWRITE
+// names a file that go fix appends to; the first go build runs the Bash
+// command FAKE_BUILD_RUN. FAKE_FIX_FAIL,
 // FAKE_TEST_FAIL, FAKE_BUILD_FAIL_TARGET, and FAKE_BAD_VERSION_TARGET inject
 // failures. FAKE_TEST_JSON and FAKE_TEST_PACKAGES hold the JSON fixtures for
 // go test -json and go list -json.
@@ -647,6 +649,9 @@ fix)
   if [ "$2" != -diff ] && [ "${FAKE_FIX_FAIL:-}" = 1 ]; then
     printf 'fake go: fix failed\n' >&2
     exit 9
+  fi
+  if [ "$2" != -diff ] && [ -n "${FAKE_FIX_REWRITE:-}" ]; then
+    printf '// fixed\n' >>"$FAKE_FIX_REWRITE"
   fi
   ;;
 test)
@@ -703,6 +708,10 @@ build)
   if [ "${FAKE_BUILD_FAIL_TARGET:-}" = "$utility" ]; then
     printf 'injected build failure for %s\n' "$utility" >&2
     exit 9
+  fi
+  if [ -n "${FAKE_BUILD_RUN:-}" ] && [ ! -e "$FAKE_TRACE.ran" ]; then
+    : >"$FAKE_TRACE.ran"
+    bash -c "$FAKE_BUILD_RUN"
   fi
   reported_version="$version"
   if [ "${FAKE_BAD_VERSION_TARGET:-}" = "$utility" ]; then

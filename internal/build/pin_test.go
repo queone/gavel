@@ -68,7 +68,10 @@ func TestSandboxInstallLandsInOwnedFolder(t *testing.T) {
 		moves = append(moves, to)
 		return os.Rename(from, to)
 	}
-	installDir := installFolder(owned, bin, true)
+	installDir, err := b.installFolder(owned, bin, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(installDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

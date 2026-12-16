@@ -28,7 +28,10 @@ func TestGoBuildUnderSandboxMarkerInstallsIntoTemporaryFolder(t *testing.T) {
 	for utility := range fixtureUtilities {
 		writeBuildFixture(t, filepath.Join(f.gopath, "bin", utility), []byte("old "+utility+"\n"), 0o755)
 	}
-	before := f.installed(t)
+	// A clean, tagged commit still installs only into the sandbox's own folder.
+	f.release(t)
+	bin := filepath.Join(f.gopath, "bin")
+	before := f.installed(t, bin)
 	if os.Geteuid() == 0 {
 		t.Skip("root can write a locked cache folder")
 	}
@@ -77,7 +80,7 @@ func TestGoBuildUnderSandboxMarkerInstallsIntoTemporaryFolder(t *testing.T) {
 	if !strings.Contains(out, "    Codex sandbox: installed commands were not updated; run ./build.sh outside the sandbox to install.\n") || strings.Contains(out, "\n    installed: ") {
 		t.Fatalf("build under the marker misreported its installs:\n%s", out)
 	}
-	if after := f.installed(t); !maps.Equal(after, before) {
+	if after := f.installed(t, bin); !maps.Equal(after, before) {
 		t.Fatalf("build under the marker changed installed utilities: %v", after)
 	}
 	if entries, err := os.ReadDir(f.tmpRoot); err != nil || len(entries) != 1 || entries[0].Name() != private {

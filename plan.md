@@ -68,7 +68,6 @@ Highest IE number used: 28
   finds a new case of a kind you fixed, reassess the design: show why your fix closes the kind, or ask the
   Director." Named mistake: review rounds 4 to 8 of AC 33, the Go build move.
 
-- IE28: Only a release writes to the shared Go bin folder. A Go build from a clean, tagged commit installs
-  its utilities there as today; any other build installs them into a private folder for that repository and
-  prints the path. Parallel sessions then never pick up another session's development binary. Rust and Swift
-  get the same rule when their builds move into gavel.
+- IE28: When the Rust and Swift builds move into gavel, give them the Go rule: only a clean, tagged commit
+  installs into the shared bin folder, and any other build installs into a private folder for that
+  repository.
