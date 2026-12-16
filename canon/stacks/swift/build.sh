@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# build.sh — canonical SwiftPM build, release-prep, and release tooling.
-# Requires Bash 5.0 or later and delegates language work to Swift 6.
+# build.sh — Swift build launcher and release-prep and release tooling.
+# The build runs in the gavel version that _build_pin names. Prep and release
+# stay here and delegate language work to Swift 6.
+# Requires Bash 5.0 or later.
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
   printf 'build.sh: needs Bash 5.0 or later; this is Bash %s (%s). Install a newer Bash, such as with brew install bash, put it first on PATH, and rerun ./build.sh.\n' "$BASH_VERSION" "$BASH" >&2
   exit 1
@@ -10,21 +12,6 @@ set -euo pipefail
 _rel_assume_yes=0
 _rel_push_branch_args=(push origin HEAD)
 _rel_prepared_tree=''
-_swift_scratch=''
-_repo_root=''
-_install_root=''
-_install_probe=''
-_install_real=''
-_sandboxed=0
-_swift_bin_path=''
-_swift_products=()
-_swift_product_versions=()
-_swift_stages=()
-_swift_stage_products=()
-_swift_installed=()
-_swift_product_count=0
-_swift_stage_count=0
-_swift_installed_count=0
 
 _byte_len() { LC_ALL=C printf '%s' "$1" | LC_ALL=C wc -c | tr -d ' '; }
 
@@ -140,37 +127,171 @@ _fail() {
   return 1
 }
 
-_emit_usage_line() {
-  local flag="$1" desc="$2" col=$((2 + ${#1})) pad
-  if [ "$col" -lt 38 ]; then pad=$(printf '%*s' $((38 - col)) ''); else pad='  '; fi
-  printf '  %s%s%s\n' "$flag" "$pad" "$desc"
+# --- build launcher ---
+# gavel build runs the build. _build_pin names the gavel version that builds
+# this repository; it moves only in a release that changes what gavel build does.
+_build_pin=v0.40.0
+_build_stack=swift
+_build_module=github.com/queone/gavel
+
+# _launch_private reports whether path $1 is a real entry that this user
+# owns and no one else can write. A folder with an access control list is
+# refused: ls marks it with +, and on macOS ls -le lists its entries.
+_launch_private() { # $1=folder
+  local mode
+  [ ! -L "$1" ] && [ -O "$1" ] || return 1
+  if [[ $OSTYPE == darwin* ]]; then
+    mode=$(LC_ALL=C ls -lde -- "$1") || return 1
+  else
+    mode=$(LC_ALL=C ls -ld -- "$1") || return 1
+  fi
+  [[ $mode != *$'\n'* && ${mode:5:1} != w && ${mode:8:1} != w && ${mode:10:1} != + ]]
 }
 
-_path_is_within() {
-  case "$1/" in "$2/"*) return 0 ;; *) return 1 ;; esac
+# _launch_writable reports whether this user can write in folder $1, creating
+# it closed to others when absent. The Codex sandbox can deny a write that the
+# permission bits allow, so it writes a probe.
+_launch_writable() { # $1=folder
+  local probe=''
+  case "$1" in /*) ;; *) return 1 ;; esac
+  if (umask 077 && mkdir -p -- "$1") 2>/dev/null && probe=$(mktemp -d "$1/.gavel-probe.XXXXXX" 2>/dev/null) &&
+    { : >"$probe/probe"; } 2>/dev/null && rm -rf -- "$probe" 2>/dev/null; then
+    return 0
+  fi
+  [ -z "$probe" ] || rm -rf -- "$probe" 2>/dev/null || :
+  return 1
 }
 
-_command_text() {
-  local arg out='' rendered
-  for arg in "$@"; do
-    case "$arg" in
-    *[!A-Za-z0-9_./:=+,-]*|'') rendered=$(_quote "$arg") ;;
-    *) rendered="$arg" ;;
-    esac
-    out="${out}${out:+ }${rendered}"
+# _launch_folder makes folder $1 for the launcher's own files, and refuses it
+# unless only this user can write it.
+_launch_folder() { # $1=folder
+  if (umask 077 && mkdir -p -- "$1") && [ -d "$1" ] && _launch_private "$1" && _launch_writable "$1"; then
+    return 0
+  fi
+  printf 'build.sh: %s must be a folder that only you can write; remove it and rerun ./build.sh\n' "$1" >&2
+  return 1
+}
+
+# _launch_gocache points GOCACHE into the private temporary folder $1 inside
+# the Codex sandbox, where the default cache can be read-only.
+_launch_gocache() { # $1=private temporary folder
+  local cache
+  [ "${CODEX_SANDBOX:-}" = seatbelt ] || return 0
+  cache=${GOCACHE:-}
+  if [ -z "$cache" ]; then
+    cache=$(GOTOOLCHAIN=local go env GOCACHE 2>/dev/null) || cache=''
+  fi
+  ! _launch_writable "$cache" || return 0
+  _launch_folder "$1" || return 1
+  GOCACHE="$1/go-cache"
+  _launch_folder "$GOCACHE" || return 1
+  export GOCACHE
+}
+
+# _launch_install installs the pinned gavel into the validated cache folder $1. It
+# installs into a private stage first, then moves the finished binary into
+# place, so two builds started at once cannot break each other.
+_launch_install() { # $1=cache folder $2=binary name
+  local stage
+  if ! stage=$(mktemp -d "$1/.install.XXXXXX"); then
+    printf 'build.sh: cannot write %s\n' "$1" >&2
+    return 1
+  fi
+  trap 'rm -rf -- "$stage"; exit 129' HUP
+  trap 'rm -rf -- "$stage"; exit 130' INT
+  trap 'rm -rf -- "$stage"; exit 143' TERM
+  if ! GOBIN="$stage" go install "$_build_module/cmd/gavel@$_build_pin" ||
+    [ ! -f "$stage/$2" ] || [ -L "$stage/$2" ] || ! chmod 700 "$stage/$2" ||
+    ! _launch_private "$stage/$2" || ! mv -f -- "$stage/$2" "$1/$2"; then
+    rm -rf -- "$stage"
+    trap - HUP INT TERM
+    printf 'build.sh: cannot install gavel %s; a first install needs its Go modules and a usable Go toolchain\n' "$_build_pin" >&2
+    return 1
+  fi
+  rm -rf -- "$stage"
+  trap - HUP INT TERM
+}
+
+# build_launch runs gavel build. In gavel itself it builds ./cmd/gavel into a
+# private folder for this run, which that binary removes as it starts.
+# Elsewhere it runs the pinned release from a cache that only this user can
+# write, keyed by pin, OS and architecture, and installs it there once. Start-up
+# works offline once the pinned binary is cached.
+build_launch() {
+  local name=gavel cache key private self dir binary install_dir=''
+  case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) name=gavel.exe ;; esac
+  private="$(_tmp_root)/gavel-launch-$(id -u)"
+  if [ -f cmd/gavel/main.go ] && [ "$(_go_module .)" = "$_build_module" ]; then
+    _launch_gocache "$private" || return 1
+    self=$(mktemp -d "$(_tmp_root)/gavel-self.XXXXXX") || return 1
+    trap 'rm -rf -- "$self"; exit 129' HUP
+    trap 'rm -rf -- "$self"; exit 130' INT
+    trap 'rm -rf -- "$self"; exit 143' TERM
+    if ! go build -o "$self/$name" ./cmd/gavel; then
+      rm -rf -- "$self"
+      return 1
+    fi
+    trap - HUP INT TERM
+    # The binary removes the folder this names as it starts. When it cannot
+    # start, as from a temporary folder that forbids running programs, the
+    # shell goes on here and removes it. Bash exits on a failed exec under
+    # set -e even with execfail, so errexit goes first.
+    export GAVEL_LAUNCH_COPY="$self"
+    shopt -s execfail
+    set +e
+    exec "$self/$name" build "$_build_stack" worktree "$@"
+    rm -rf -- "$self"
+    return 126
+  fi
+  key="$_build_pin/$(uname -s)-$(uname -m)"
+  for cache in "${XDG_CACHE_HOME:-${HOME:-}/.cache}/gavel" "$private"; do
+    [[ $cache == /* ]] || continue
+    # A later cache can already hold the pin even when the first became
+    # writable again. Only inspect it on that path if it has an executable.
+    if [ -n "$install_dir" ] && [ ! -x "$cache/$key/$name" ]; then
+      continue
+    fi
+    for dir in "$cache" "$cache/$_build_pin" "$cache/$key"; do
+      if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+        (umask 077 && mkdir -p -- "$dir") 2>/dev/null || continue 2
+      fi
+      if [ ! -d "$dir" ] || ! _launch_private "$dir"; then
+        printf 'build.sh: %s must be a folder that only you can write; remove it and rerun ./build.sh\n' "$dir" >&2
+        return 1
+      fi
+    done
+    binary="$cache/$key/$name"
+    if [ -e "$binary" ] || [ -L "$binary" ]; then
+      if [ ! -f "$binary" ] || ! _launch_private "$binary"; then
+        printf 'build.sh: %s must be a regular file that only you can write\n' "$binary" >&2
+        return 1
+      fi
+    fi
+    if [ -x "$binary" ]; then
+      # A warm full build needs the same Go cache as a cold one. Help and
+      # Markdown can start without Go.
+      case ${1:-} in '' | -v | --verbose) _launch_gocache "$private" || return 1 ;; esac
+      exec "$binary" build "$_build_stack" "$_build_pin" "$@"
+    fi
+    if [ -z "$install_dir" ] && _launch_writable "$cache/$key"; then
+      install_dir="$cache/$key"
+    fi
   done
-  printf '%s' "$out"
+  if [ -z "$install_dir" ]; then
+    printf 'build.sh: cannot write the launcher cache or its fallback %s\n' "$private" >&2
+    return 1
+  fi
+  _launch_gocache "$private" || return 1
+  _launch_install "$install_dir" "$name" || return 1
+  exec "$install_dir/$name" build "$_build_stack" "$_build_pin" "$@"
 }
+# --- end build launcher ---
 
-_run_swift() {
-  local label="$1"
-  shift
-  printf '    %s\n' "$(yel5 "$(_command_text "$@")")"
-  "$@" || {
-    local rc=$?
-    _fail "build: $label failed; fix the reported SwiftPM error and retry"
-    return "$rc"
-  }
+_go_module() { # $1=root [$2=strip]
+  local path
+  path=$(awk '$1 == "module" { print $2; exit }' "$1/go.mod" 2>/dev/null)
+  [ -z "${2:-}" ] || case "$path" in */v[1-9] | */v[1-9][0-9] | */v[1-9][0-9][0-9]) path=${path%/*} ;; esac
+  printf '%s' "$path"
 }
 
 _swift_version() {
@@ -200,12 +321,8 @@ _require_swift() {
     return 1
 }
 
-_force_resolved_args() {
-  if [ -n "${GAVEL_SWIFT_PREP:-}" ] && [ -f Package.resolved ]; then
-    printf '%s\n' '--force-resolved-versions'
-  fi
-}
-
+# _require_package refuses a prep outside a Swift package in a Git work tree,
+# or with a manifest SwiftPM cannot read. The build makes the same checks.
 _require_package() {
   [ -f Package.swift ] ||
     _fail 'build: Package.swift is missing; run from the Swift package root' ||
@@ -213,66 +330,10 @@ _require_package() {
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
     _fail 'build: source discovery requires a Git work tree; initialize Git and retry' ||
     return 1
-  local forced='' args=(swift package)
-  forced=$(_force_resolved_args)
-  if [ -n "$forced" ]; then args+=("$forced"); fi
-  if [ "$_sandboxed" -eq 1 ]; then args+=(--disable-sandbox); fi
-  "${args[@]}" dump-package >/dev/null 2>&1 ||
+  swift package dump-package >/dev/null 2>&1 ||
     _fail 'build: validate Package.swift: fix its tools-version declaration or manifest syntax' ||
     return 1
 }
-
-# _sandbox_mark sets _sandboxed for a build that ./build.sh starts. Codex sets
-# CODEX_SANDBOX=seatbelt inside its sandbox on a Mac. Each build that prep
-# starts sets GAVEL_SWIFT_PREP and ignores the marker.
-_sandbox_mark() {
-  _sandboxed=0
-  if [ "${CODEX_SANDBOX:-}" = seatbelt ] && [ -z "${GAVEL_SWIFT_PREP:-}" ]; then
-    _sandboxed=1
-  fi
-}
-
-# _sandbox_heading prints the Codex sandbox step heading under the marker.
-_sandbox_heading() {
-  [ "$_sandboxed" -eq 1 ] || return 0
-  printf '\n%s\n' "$(yel7 "==> Codex sandbox: command installs use this build's temporary folder")"
-}
-
-# _sandbox_closing prints the closing line after the not updated lines.
-_sandbox_closing() {
-  [ "$_sandboxed" -eq 1 ] || return 0
-  printf '    %s\n' 'Codex sandbox: installed commands were not updated; run ./build.sh outside the sandbox to install.'
-}
-
-# _resolve_missing_path prints the physical path that mkdir -p and then pwd -P
-# would give for an absolute path, and creates nothing.
-_resolve_missing_path() {
-  local path="$1" pass ancestor parent out rest part
-  for pass in 1 2; do
-    ancestor="$path"
-    while [ ! -e "$ancestor" ]; do
-      parent=$(dirname "$ancestor")
-      [ "$parent" != "$ancestor" ] || break
-      ancestor="$parent"
-    done
-    out=$(cd "$ancestor" 2>/dev/null && pwd -P) || return 1
-    rest="${path#"$ancestor"}"
-    while [ -n "$rest" ]; do
-      rest="${rest#/}"
-      part="${rest%%/*}"
-      if [ "$part" = "$rest" ]; then rest=''; else rest="${rest#*/}"; fi
-      case "$part" in
-      '' | .) ;;
-      ..) out=$(dirname "$out") ;;
-      *) out="${out%/}/$part" ;;
-      esac
-    done
-    path="$out"
-  done
-  printf '%s' "$path"
-}
-
-_swift_sources() { git ls-files -co --exclude-standard -z -- Package.swift '*.swift'; }
 
 # _no_package succeeds when the repository adopted gavel before its Swift
 # package exists: no Package.swift and no tracked or unignored .swift file.
@@ -284,322 +345,13 @@ _no_package() {
   [ -z "$sources" ]
 }
 
-_no_package_notice() {
-  printf '\n%s\n' "$(yel7 '==> Skip Swift steps: no Package.swift and no .swift files yet')"
-}
-
-_format() {
-  local files=() path
-  while IFS= read -r -d '' path; do
-    case "$path" in .build/* | .git/*) continue ;; esac
-    files+=("$path")
-  done < <(_swift_sources)
-  [ "${#files[@]}" -gt 0 ] ||
-    _fail 'build: discover Swift sources: no Package.swift or Swift files found' ||
-    return 1
-  _run_swift 'Swift formatting' swift format lint --strict "${files[@]}"
-}
-
-_cleanup_staging() {
-  local path rc=0
-  if [ -n "${_install_probe:-}" ]; then
-    case "$_install_probe" in
-    "$_install_root"/gavel-swift-probe.*)
-      rm -rf -- "$_install_probe" 2>/dev/null || rc=1
-      ;;
-    *) rc=1 ;;
-    esac
-    [ "$rc" -ne 0 ] || _install_probe=''
-  fi
-  if [ "$_swift_stage_count" -gt 0 ]; then
-    for path in "${_swift_stages[@]}"; do
-      [ -n "$path" ] || continue
-      case "$path" in
-      "$_install_root"/gavel-swift-stage.*)
-        rm -f -- "$path" 2>/dev/null || rc=1
-        ;;
-      *) rc=1 ;;
-      esac
-    done
-  fi
-  _swift_stages=()
-  _swift_stage_products=()
-  _swift_stage_count=0
-  return "$rc"
-}
-
-_cleanup_scratch() {
-  local target="${_swift_scratch:-}" home=''
-  [ -n "$target" ] || return 0
-  [ -n "${HOME:-}" ] && home=$(cd "$HOME" 2>/dev/null && pwd -P || true)
-  case "$target" in / | "$home") return 1 ;; esac
-  [ -n "$_repo_root" ] || return 1
-  _path_is_within "$target" "$_repo_root" && return 1
-  case "$(basename "$target")" in gavel-swift-build.*) ;; *) return 1 ;; esac
-  rm -rf -- "$target" || return 1
-  _swift_scratch=''
-}
-
-_cleanup_all() {
-  local rc=0
-  _cleanup_staging || rc=1
-  _cleanup_scratch || rc=1
-  return "$rc"
-}
-
-_report_installed() {
-  local path
-  [ "$_swift_installed_count" -gt 0 ] || return 0
-  _failure 'build: executables installed before interruption or failure:'
-  for path in "${_swift_installed[@]}"; do
-    printf '    %s\n' "$(gra5 "$(_quote "$path")")" >&2
-  done
-}
-
+# _swift_signal ends prep on a signal. After prep's first write it prints the
+# restore command. Each build that prep starts cleans up after itself.
 _swift_signal() {
-  local status="$1" scratch="${_swift_scratch:-}" probe="${_install_probe:-}"
+  local status="$1"
   trap - HUP INT TERM
   if [[ ${_prep_writing:-0} == 1 ]]; then _prep_restore_hint; fi
-  if ! _cleanup_all; then
-    _failure "build: cleanup failed after signal; remove retained scratch or staging state manually: $(_quote "${scratch:-$probe}")"
-  fi
-  _report_installed
   exit "$status"
-}
-
-_create_scratch() {
-  local parent="${TMPDIR:-/tmp}" resolved candidate home=''
-  _repo_root=$(pwd -P) ||
-    _fail 'build: resolve repository root: check directory access' ||
-    return 1
-  if ! resolved=$(cd "$parent" 2>/dev/null && pwd -P) ||
-     [ ! -w "$resolved" ] ||
-     _path_is_within "$resolved" "$_repo_root"; then
-    parent=/tmp
-    if ! resolved=$(cd "$parent" 2>/dev/null && pwd -P) ||
-       [ ! -w "$resolved" ] ||
-       _path_is_within "$resolved" "$_repo_root"; then
-      _fail 'build: create Swift scratch: set TMPDIR to a writable directory outside the repository'
-      return 1
-    fi
-  fi
-  candidate=$(mktemp -d "$resolved/gavel-swift-build.XXXXXX") ||
-    _fail 'build: create Swift scratch: mktemp failed; check temporary-directory access' ||
-    return 1
-  candidate=$(cd "$candidate" 2>/dev/null && pwd -P) || {
-    rmdir "$candidate" 2>/dev/null || true
-    _fail 'build: resolve Swift scratch: remove the temporary directory manually'
-    return 1
-  }
-  [ -n "${HOME:-}" ] && home=$(cd "$HOME" 2>/dev/null && pwd -P || true)
-  case "$candidate" in / | "$home")
-    _fail 'build: unsafe Swift scratch path; refusing cleanup'
-    return 1
-    ;;
-  esac
-  _path_is_within "$candidate" "$_repo_root" && {
-    _fail 'build: Swift scratch resolved inside the repository; set a safe TMPDIR'
-    return 1
-  }
-  case "$(basename "$candidate")" in
-  gavel-swift-build.*) ;;
-  *) _fail 'build: Swift scratch has an unsafe name; refusing cleanup'; return 1 ;;
-  esac
-  _swift_scratch="$candidate"
-}
-
-_write_product_parser() {
-  local parser="$_swift_scratch/product-parser.swift"
-  cat >"$parser" <<'SWIFT'
-import Foundation
-
-func fail(_ message: String) -> Never {
-  FileHandle.standardError.write(Data(("product metadata: " + message + "\n").utf8))
-  exit(2)
-}
-
-let data = FileHandle.standardInput.readDataToEndOfFile()
-let root: Any
-do {
-  root = try JSONSerialization.jsonObject(with: data)
-} catch {
-  fail("malformed JSON")
-}
-guard let object = root as? [String: Any],
-      let products = object["products"] as? [[String: Any]],
-      let targets = object["targets"] as? [[String: Any]] else {
-  fail("missing products or targets array")
-}
-var declarations: [String: String] = [:]
-for product in products {
-  guard let type = product["type"] as? [String: Any] else {
-    fail("malformed product type")
-  }
-  guard type.keys.contains("executable") else { continue }
-  guard let name = product["name"] as? String else {
-    fail("executable product has no name")
-  }
-  if name.isEmpty || name == "." || name == ".." || name.contains("/") || name.contains("\0") {
-    fail("unsafe executable product name")
-  }
-  guard declarations[name] == nil else {
-    fail("duplicate executable product name")
-  }
-  guard let members = product["targets"] as? [String] else { fail("\(name): missing targets") }
-  let executables = targets.filter {
-    $0["type"] as? String == "executable" && members.contains($0["name"] as? String ?? "")
-  }
-  guard executables.count == 1, let target = executables.first,
-        let path = target["path"] as? String, let sources = target["sources"] as? [String] else {
-    fail("\(name): expected one executable target with source paths")
-  }
-  let versions = sources.filter { ($0 as NSString).lastPathComponent == "ProgramVersion.swift" }
-  guard versions.count == 1 else { fail("\(name): include exactly one ProgramVersion.swift in \(path)") }
-  declarations[name] = (path as NSString).appendingPathComponent(versions[0])
-}
-for (name, path) in declarations.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }) {
-  guard !path.contains("\0") else { fail("\(name): invalid declaration path") }
-  FileHandle.standardOutput.write(Data((name + "\0" + path + "\0").utf8))
-}
-SWIFT
-}
-
-_load_products() {
-  local json="$_swift_scratch/package.json"
-  local output="$_swift_scratch/products.nul"
-  local parser="$_swift_scratch/product-parser.swift"
-  local forced='' sandbox=()
-  forced=$(_force_resolved_args)
-  if [ "$_sandboxed" -eq 1 ]; then sandbox=(--disable-sandbox); fi
-  if [ -n "$forced" ]; then
-    swift package "$forced" ${sandbox[@]+"${sandbox[@]}"} describe --type json >"$json" ||
-      _fail 'build: inspect Swift products: fix Package.swift or resolved dependencies' ||
-      return 1
-  else
-    swift package ${sandbox[@]+"${sandbox[@]}"} describe --type json >"$json" ||
-      _fail 'build: inspect Swift products: fix Package.swift and retry' ||
-      return 1
-  fi
-  _write_product_parser ||
-    _fail 'build: write the Swift product parser: check temporary-directory access' ||
-    return 1
-  SWIFT_MODULECACHE_PATH="$_swift_scratch/swift-module-cache" \
-    CLANG_MODULE_CACHE_PATH="$_swift_scratch/clang-module-cache" \
-    swift "$parser" <"$json" >"$output" ||
-    _fail 'build: inspect executable products: correct the reported target or declaration in Package.swift or its sources' ||
-    return 1
-  _swift_products=()
-  _swift_product_versions=()
-  _swift_product_count=0
-  local name path declaration version
-  local pattern='^let programVersion = "([^"]+)"$'
-  while IFS= read -r -d '' name; do
-    IFS= read -r -d '' path && [ -f "$path" ] && [ -r "$path" ] ||
-      { _failure "build: $name needs a readable ProgramVersion.swift"; return 1; }
-    # Read the whole file. A NUL byte or any extra statement is invalid.
-    if IFS= read -r -d '' declaration <"$path"; then declaration=''; fi
-    declaration="${declaration%$'\n'}"
-    declaration="${declaration%$'\r'}"
-    [[ $declaration =~ $pattern ]] && version="${BASH_REMATCH[1]}" && _is_strict_stable_semver "$version" ||
-      { _failure "build: $path must contain only a literal let programVersion = \"X.Y.Z\""; return 1; }
-    _swift_products+=("$name")
-    _swift_product_versions+=("$version")
-    _swift_product_count=$((_swift_product_count + 1))
-  done <"$output"
-}
-
-_resolve_bin_path() {
-  local verbose="$1" output="$_swift_scratch/bin-path" forced=''
-  forced=$(_force_resolved_args)
-  local args=(swift build -c release --show-bin-path --scratch-path "$_swift_scratch")
-  [ "$verbose" -eq 1 ] && args+=(--verbose)
-  [ -n "$forced" ] && args+=("$forced")
-  if [ "$_sandboxed" -eq 1 ]; then args+=(--disable-sandbox); fi
-  printf '    %s\n' "$(yel5 "$(_command_text "${args[@]}")")"
-  "${args[@]}" >"$output" || {
-    local rc=$?
-    _fail 'build: resolve release binary path failed; fix the reported SwiftPM error and retry'
-    return "$rc"
-  }
-  local path extra
-  IFS= read -r path <"$output" || true
-  extra=$(sed -n '2p' "$output")
-  [ -n "$path" ] && [ -z "$extra" ] ||
-    _fail 'build: resolve release binary path: SwiftPM returned malformed output' ||
-    return 1
-  path=$(cd "$path" 2>/dev/null && pwd -P) ||
-    _fail 'build: resolve release binary path: reported directory is inaccessible' ||
-    return 1
-  _path_is_within "$path" "$_swift_scratch" ||
-    _fail 'build: release binary path resolved outside invocation scratch' ||
-    return 1
-  _swift_bin_path="$path"
-}
-
-_resolve_install_root() {
-  local root ancestor parent physical home=''
-  if [ -n "${SWIFT_BIN_HOME:-}" ]; then
-    root="$SWIFT_BIN_HOME"
-  elif [ -n "${HOME:-}" ]; then
-    root="$HOME/.local/bin"
-  else
-    _fail 'build: resolve Swift install directory: set SWIFT_BIN_HOME or HOME'
-    return 1
-  fi
-  case "$root" in /*) ;; *) _fail 'build: Swift install directory must be absolute'; return 1 ;; esac
-  if [ "$_sandboxed" -eq 1 ]; then
-    # Under the marker the build creates nothing in the real install folder.
-    physical=$(_resolve_missing_path "$root") ||
-      _fail 'build: resolve Swift install ancestor: check directory access' ||
-      return 1
-  else
-    ancestor="$root"
-    while [ ! -e "$ancestor" ]; do
-      parent=$(dirname "$ancestor")
-      [ "$parent" != "$ancestor" ] || break
-      ancestor="$parent"
-    done
-    physical=$(cd "$ancestor" 2>/dev/null && pwd -P) ||
-      _fail 'build: resolve Swift install ancestor: check directory access' ||
-      return 1
-    _path_is_within "$physical" "$_repo_root" && {
-      _fail 'build: Swift install directory resolves inside the repository; set SWIFT_BIN_HOME outside it'
-      return 1
-    }
-    mkdir -p "$root" ||
-      _fail 'build: create Swift install directory: check destination permissions' ||
-      return 1
-    physical=$(cd "$root" 2>/dev/null && pwd -P) ||
-      _fail 'build: resolve Swift install directory after creation' ||
-      return 1
-  fi
-  [ -n "${HOME:-}" ] && home=$(cd "$HOME" 2>/dev/null && pwd -P || true)
-  case "$physical" in / | "$home")
-    _fail 'build: unsafe Swift install directory; choose a dedicated bin directory'
-    return 1
-    ;;
-  esac
-  _path_is_within "$physical" "$_repo_root" && {
-    _fail 'build: Swift install directory resolves inside the repository; set SWIFT_BIN_HOME outside it'
-    return 1
-  }
-  if [ "$_sandboxed" -eq 1 ]; then
-    _install_real="$physical"
-    _install_root="$_swift_scratch/gavel-sandbox-install"
-    mkdir -p "$_install_root" ||
-      _fail 'build: create the temporary Swift install folder: check temporary-directory access' ||
-      return 1
-    return 0
-  fi
-  [ -d "$physical" ] && [ -w "$physical" ] ||
-    _fail 'build: Swift install directory is not a writable directory' ||
-    return 1
-  _install_root="$physical"
-}
-
-_require_release_artifact() {
-  [ -f "$1" ] && [ ! -L "$1" ] && [ -x "$1" ] ||
-    _fail "build: expected regular executable $(_quote "$1")"
 }
 
 # --- version probe deadline ---
@@ -657,287 +409,6 @@ _run_version_probe() { # status variable, utility, binary, stdout, stderr, worki
   utility_status=$outcome
 }
 # --- end version probe deadline ---
-
-_validate_product_versions() {
-  local i product artifact expected rc stream stdout="$_swift_scratch/version.out" stderr="$_swift_scratch/version.err"
-  for ((i=0; i<_swift_product_count; i++)); do
-    product="${_swift_products[i]}"
-    artifact="$_swift_bin_path/$product"
-    expected="$product v${_swift_product_versions[i]}"
-    _require_release_artifact "$artifact" || return 1
-    rc=0
-    _run_version_probe rc "$product" "$artifact" "$stdout" "$stderr" "$_swift_scratch" || return 1
-    if [ "$rc" -ne 0 ] || [ -s "$stderr" ] || ! printf '%s\n' "$expected" | cmp -s - "$stdout"; then
-      _failure "build: $product --version exited $rc; expected exit 0 and $(_quote "$expected") plus a newline on stdout only"
-      for stream in stdout stderr; do
-        if [ -s "${!stream}" ]; then
-          printf '    %s (first 80 bytes):\n' "$stream" >&2
-          LC_ALL=C od -An -tc -N80 "${!stream}" >&2
-        fi
-      done
-      return 1
-    fi
-  done
-}
-
-_install_products() {
-  local bin_path="$1"
-  shift
-  local products=("$@") product artifact destination stage
-  [ "${#products[@]}" -gt 0 ] || return 0
-  _resolve_install_root || return 1
-  _install_probe=$(mktemp -d "$_install_root/gavel-swift-probe.XXXXXX") ||
-    _fail 'build: create destination collision probe: check install-directory permissions' ||
-    return 1
-  for product in "${products[@]}"; do
-    mkdir "$_install_probe/$product" 2>/dev/null || {
-      _fail "build: executable product names collide on the destination filesystem: $(_quote "$product")"
-      return 1
-    }
-  done
-  rm -rf -- "$_install_probe" ||
-    _fail "build: remove destination collision probe: remove it manually at $(_quote "$_install_probe")" ||
-    return 1
-  _install_probe=''
-  for product in "${products[@]}"; do
-    destination="$_install_root/$product"
-    if [ -L "$destination" ] || { [ -e "$destination" ] && [ ! -f "$destination" ]; }; then
-      _fail "build: destination is not an absent or regular file: $(_quote "$destination")"
-      return 1
-    fi
-  done
-  for product in "${products[@]}"; do
-    artifact="$bin_path/$product"
-    _require_release_artifact "$artifact" || return 1
-    stage=$(mktemp "$_install_root/gavel-swift-stage.XXXXXX") ||
-      _fail 'build: create executable staging file: check install-directory permissions' ||
-      return 1
-    _swift_stages+=("$stage")
-    _swift_stage_products+=("$product")
-    _swift_stage_count=$((_swift_stage_count + 1))
-    cp -p "$artifact" "$stage" ||
-      _fail "build: stage executable $(_quote "$product"): check destination access" ||
-      return 1
-    [ -x "$stage" ] || chmod u+x "$stage" ||
-      _fail "build: preserve executable access for $(_quote "$product")" ||
-      return 1
-  done
-  local index=0
-  while [ "$index" -lt "${#products[@]}" ]; do
-    product="${products[$index]}"
-    stage="${_swift_stages[$index]}"
-    destination="$_install_root/$product"
-    if [ -L "$destination" ] || { [ -e "$destination" ] && [ ! -f "$destination" ]; }; then
-      _fail "build: destination changed before install: $(_quote "$destination"); resolve it and retry"
-      _report_installed
-      return 1
-    fi
-    mv -f "$stage" "$destination" || {
-      _fail "build: atomically install $(_quote "$product"): resolve destination access and retry"
-      _report_installed
-      return 1
-    }
-    _swift_stages[$index]=''
-    if [ "$_sandboxed" -eq 1 ]; then
-      printf '    %s %s\n' 'not updated:' "$(gra5 "$(_quote "$_install_real/$product")")"
-      index=$((index + 1))
-      continue
-    fi
-    _swift_installed+=("$destination")
-    _swift_installed_count=$((_swift_installed_count + 1))
-    printf '    %s %s\n' "$(grn5 'installed:')" "$(gra5 "$(_quote "$destination")")"
-    index=$((index + 1))
-  done
-}
-
-_build_pipeline() {
-  local verbose="$1" install="$2"
-  local forced=''
-  forced=$(_force_resolved_args)
-  if [ "$_sandboxed" -eq 1 ]; then
-    # The sandbox blocks the user's clang module cache, so every later Swift
-    # command uses one inside this build's scratch folder.
-    export CLANG_MODULE_CACHE_PATH="$_swift_scratch/clang-module-cache"
-    _require_package || return 1
-  fi
-  _load_products || return 1
-  _bare_id_check || return 1
-  _plan_check || return 1
-  printf '\n'
-  printf '%s\n' "$(yel7 '==> Check Swift formatting')"
-  _format || return $?
-  local common=(--scratch-path "$_swift_scratch" -Xswiftc -warnings-as-errors)
-  [ -n "$forced" ] && common+=("$forced")
-  local release_extra=()
-  if [ "$_sandboxed" -eq 1 ]; then
-    common+=(--disable-sandbox)
-    release_extra=(-debug-info-format none)
-  fi
-  local verbose_arg=()
-  [ "$verbose" -eq 1 ] && verbose_arg=(--verbose)
-  printf '\n%s\n' "$(yel7 '==> Build Swift package')"
-  _run_swift 'debug build' swift build ${verbose_arg[@]+"${verbose_arg[@]}"} "${common[@]}" || return $?
-  printf '\n%s\n' "$(yel7 '==> Run Swift tests')"
-  _run_swift 'tests' swift test ${verbose_arg[@]+"${verbose_arg[@]}"} "${common[@]}" || return $?
-  printf '\n%s\n' "$(yel7 '==> Build Swift release artifacts')"
-  _run_swift 'release build' swift build ${verbose_arg[@]+"${verbose_arg[@]}"} -c release "${common[@]}" \
-    ${release_extra[@]+"${release_extra[@]}"} || return $?
-  if [ "$_swift_product_count" -eq 0 ]; then
-    _emit_prep_hint
-    return 0
-  fi
-  _resolve_bin_path "$verbose" || return 1
-  printf '\n%s\n' "$(yel7 '==> Validate Swift executable versions')"
-  _validate_product_versions || return 1
-  if [ "$install" -ne 1 ]; then _emit_prep_hint; return 0; fi
-  printf '\n%s\n' "$(yel7 '==> Install Swift executables')"
-  _install_products "$_swift_bin_path" "${_swift_products[@]}" || return $?
-  _sandbox_closing
-  _emit_prep_hint
-}
-
-# _emit_prep_hint names the next step after a build that ./build.sh started.
-# A build that prep runs prints none: prep prints the release command.
-_emit_prep_hint() {
-  local next_tag
-  [ -z "${GAVEL_SWIFT_PREP:-}" ] || return 0
-  if next_tag=$(_next_patch_tag) && [ -n "$next_tag" ]; then
-    printf '\nNext: ./build.sh prep %s "<release message>"\n' "$next_tag"
-  fi
-}
-
-_next_patch_tag() {
-  local tags
-  tags=$(git tag --list 2>/dev/null) || return 1
-  printf '%s\n' "$tags" | awk '
-    /^v[0-9]+\.[0-9]+\.[0-9]+$/ {
-      split(substr($0, 2), a, ".")
-      mj=a[1]+0; mn=a[2]+0; pt=a[3]+0
-      if (!found || mj>bj || (mj==bj && (mn>bn || (mn==bn && pt>bp)))) {
-        bj=mj; bn=mn; bp=pt; found=1
-      }
-    }
-    END { if (found) printf "v%d.%d.%d", bj, bn, bp+1 }'
-}
-
-_run_isolated() {
-  local rc=0 cleanup_rc=0
-  _create_scratch || return 1
-  trap '_swift_signal 129' HUP
-  trap '_swift_signal 130' INT
-  trap '_swift_signal 143' TERM
-  "$@" || rc=$?
-  # Prep keeps these traps until it ends, so an interrupt between its builds
-  # still prints the restore command.
-  [ -n "${GAVEL_SWIFT_PREP:-}" ] || trap - HUP INT TERM
-  _cleanup_all || cleanup_rc=$?
-  if [ "$rc" -ne 0 ]; then
-    [ "$cleanup_rc" -eq 0 ] ||
-      _failure "build: cleanup failed; remove retained scratch or staging state manually: $(_quote "${_swift_scratch:-$_install_probe}")"
-    return "$rc"
-  fi
-  if [ "$cleanup_rc" -ne 0 ]; then
-    _failure "build: cleanup failed; remove retained scratch or staging state manually: $(_quote "${_swift_scratch:-$_install_probe}")"
-    return "$cleanup_rc"
-  fi
-}
-
-build_usage() {
-  printf '%s %s\n' "$(bold "$(whi5 'Usage:')")" 'build [-v|--verbose] [-m|--markdown]'
-  _emit_usage_line '-v, --verbose' 'show verbose SwiftPM output'
-  _emit_usage_line '-m, --markdown' 'run only the Markdown checks for a Markdown-only change'
-  _emit_usage_line '-h, -?, --help' 'show this help'
-  printf '\n%s\n' 'Validate the full package and install every executable product.'
-}
-
-# _markdown_change_set lists every path that differs from HEAD, plus every
-# untracked path, or every listed path when HEAD does not exist yet.
-_markdown_change_set() {
-  if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
-    # This read-only diff never writes converted content.
-    _markdown_git -c core.quotePath=false -c core.safecrlf=false diff --name-only --no-renames HEAD -- || return 1
-    _markdown_git -c core.quotePath=false ls-files -o --exclude-standard || return 1
-  else
-    _markdown_git -c core.quotePath=false ls-files -co --exclude-standard || return 1
-  fi
-}
-
-# _markdown_only_check refuses --markdown unless every changed path is Markdown.
-_markdown_only_check() {
-  local changes path
-  git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
-    { printf 'build: --markdown needs a Git work tree; run ./build.sh\n' >&2; return 1; }
-  changes=$(_markdown_change_set) ||
-    { printf 'build: --markdown could not list the changed files; check Git diagnostics and file access, then retry\n' >&2; return 1; }
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    case "$path" in
-    *.md) ;;
-    *)
-      printf 'build: --markdown covers Markdown-only changes; %s changed; run ./build.sh\n' "$path" >&2
-      return 1
-      ;;
-    esac
-  done <<EOF_CHANGES
-$changes
-EOF_CHANGES
-}
-
-# markdown_run checks a Markdown-only change. It never counts as release evidence.
-markdown_run() {
-  _markdown_only_check || return 1
-  printf '\n%s\n\n' "$(yel7 '==> Markdown checks only; run ./build.sh before Package')"
-  _bare_id_check || return 1
-  _plan_check || return 1
-}
-
-build_main() {
-  # Skip optional index refreshes, so an ordinary build writes nothing to Git metadata.
-  export GIT_OPTIONAL_LOCKS=0
-  if [ "$#" -eq 1 ]; then
-    case "$1" in -h | -\? | --help) build_usage; return 0 ;; esac
-  fi
-  local verbose=0 markdown=0 has_names=0 arg
-  for arg in "$@"; do
-    case "$arg" in
-    -v | --verbose) verbose=1 ;;
-    -m | --markdown) markdown=1 ;;
-    -h | -\? | --help) _fail 'help flags must be used by themselves' || return 2 ;;
-    -*) _fail "unsupported option $(_quote "$arg"); use -v, --verbose, -m, --markdown, or --help" || return 2 ;;
-    *) has_names=1 ;;
-    esac
-  done
-  if [ "$has_names" -eq 1 ]; then
-    if [ "$markdown" -eq 1 ]; then
-      _failure 'build: run ./build.sh --markdown without product names'
-    else
-      _failure 'build: run ./build.sh without product names'
-    fi
-    return 2
-  fi
-  if [ "$markdown" -eq 1 ]; then
-    markdown_run || return $?
-    return 0
-  fi
-  _build_children build.sh || return 1
-  if _no_package; then
-    _no_package_notice
-    _bare_id_check || return 1
-    _plan_check || return 1
-    _emit_prep_hint
-    return 0
-  fi
-  _sandbox_mark
-  _require_swift || return 1
-  if [ "$_sandboxed" -eq 1 ]; then
-    # The Package.swift check runs inside the isolated build, after the
-    # scratch folder that holds its module cache exists.
-    _sandbox_heading
-  else
-    _require_package || return 1
-  fi
-  _run_isolated _build_pipeline "$verbose" "${GAVEL_SWIFT_INSTALL:-1}"
-}
 
 _is_strict_stable_semver() { # $1=version -> success when MAJOR.MINOR.PATCH
   local LC_ALL=C part='(0|[1-9][0-9]*)'
@@ -1027,7 +498,7 @@ _prep_apply() {
     _prep_validate_resolution || return 1
   fi
   if [ "$no_build" -ne 1 ]; then
-    GAVEL_SWIFT_PREP=1 GAVEL_SWIFT_INSTALL=0 build_main || return $?
+    GAVEL_SWIFT_PREP=1 GAVEL_SWIFT_INSTALL=0 ./build.sh || return $?
   fi
 
   _prep_writing=1
@@ -1035,7 +506,7 @@ _prep_apply() {
   _prep_delete_ac_files "$acfiles" || return 1
 
   if [ "$no_build" -ne 1 ]; then
-    GAVEL_SWIFT_PREP=1 GAVEL_SWIFT_INSTALL=1 build_main || return $?
+    GAVEL_SWIFT_PREP=1 GAVEL_SWIFT_INSTALL=1 ./build.sh || return $?
   fi
   _prep_plan_verify "$ctargets" "$stripped" "$message" "$acfiles" '' || return 1
 }
@@ -2781,7 +2252,7 @@ main() {
     rel_main "$@"
     return $?
   fi
-  build_main "$@"
+  build_launch "$@"
 }
 
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then

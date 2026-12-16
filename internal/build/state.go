@@ -20,15 +20,18 @@ type builder struct {
 	env            []string
 	color          bool
 	worktree       bool
-	stack          string                      // go or rust, from the launcher
+	stack          string                      // go, rust or swift, from the launcher
 	rename         func(from, to string) error // os.Rename; a test can make it fail
 
 	mu      sync.Mutex
 	owned   string    // the build's own temporary folder
 	temps   []string  // install staging files
-	probe   string    // a sandbox cache probe folder
+	probe   string    // a sandbox cache probe or Swift name-collision probe folder
 	current *exec.Cmd // the running child, if any
 	group   int       // the version probe's process group, if any
+	// installed lists the Swift products installed so far, which a failure
+	// or a signal during install reports.
+	installed []string
 }
 
 func newBuilder(dir string, stdout, stderr io.Writer) *builder {
@@ -153,6 +156,7 @@ func (b *builder) trapSignals() func() {
 				_ = b.current.Process.Signal(sig)
 			}
 			b.cleanupLocked()
+			b.reportInstalledLocked()
 			os.Exit(128 + int(sig.(syscall.Signal)))
 		case <-done:
 		}

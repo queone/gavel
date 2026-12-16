@@ -2,6 +2,39 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.40.0
+
+Changed:
+- A Swift project's `./build.sh` runs `gavel build swift <pin>` through the Go launcher, pin and cache.
+  Prep and release stay in Bash; prep's two builds run `./build.sh`. The build keeps the Swift steps; a
+  failed step exits 1, and probe and usage messages read as in the Go build.
+- The build reads `swift package describe --type json` itself, with the parser script's checks, so that
+  script is gone.
+- The Swift build gets the Go help check. Its version and help probes run in their probe folder.
+- A Swift build installs into `SWIFT_BIN_HOME` or `~/.local/bin` only from a clean commit with a
+  `vX.Y.Z` tag at `HEAD`. Any other build outside the Codex sandbox installs into the repository's
+  private folder. Prep no longer lists installed products on a signal; each build lists its own.
+- The help check in Go, Rust and Swift skips a README only when it is absent. A README that is not a
+  readable regular file fails and is named. Reads of the README and of `ProgramVersion.swift` open the
+  file once without waiting, so a pipe cannot stall the build.
+- The pin check reads the Go, Rust and Swift masters and fails when their pins differ.
+- The Swift build tests are Go unit tests in `internal/build`; `buildtest/` keeps one end-to-end build and
+  the prep, release, children and signal cases.
+
+Decisions:
+- `Package.swift` names no URL, so Swift help line 3 is checked only for its form: a host name with a
+  dot, no scheme, and an optional `/<path>`.
+- The README is `<executable target path>/README.md`, checked only when that target builds one product,
+  because products that share a target print different names on line 1.
+- Install keeps Swift's own rules: a name-collision probe in the install folder, every product staged
+  before the first rename, and a list of installed paths after a failure.
+- The shared bin folder is not compared with the private folder, as in the Go and Rust builds.
+- A signal sent to prep alone waits for its running build, as in Rust prep.
+
+Risks:
+- After release, in a Swift adopter pinned to v0.40.0: the first build installs `gavel` once, a changed
+  tree installs privately, and a build on the released tag installs into `~/.local/bin`.
+
 ## v0.39.0
 
 Changed:

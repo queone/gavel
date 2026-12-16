@@ -27,11 +27,6 @@ Highest IE number used: 28
 
 ### Open
 
-- IE20: Give Swift the help check Go and Rust have. Only the Go and Rust builds check a utility's help output:
-  one help text for -h, -? and --help; the first four lines; section order; no Overview or Notes heading; no
-  escape codes without a terminal; and a README Usage block that matches the help. The guides ask the same of
-  all three stacks. Bring Swift to parity unless a technical limit prevents it.
-
 - IE21: Keep the Go cache warm when a build runs in a Codex sandbox. There, build.sh moves GOCACHE and the
   staticcheck cache to a new temporary folder when the normal cache is not writable, so every build compiles
   from scratch. Find the Codex sandbox setting that lets the build write the normal caches, and document it
@@ -62,7 +57,3 @@ Highest IE number used: 28
     release all run in `gavel`.
   - Each AC that moves work into `gavel` also moves that work's tests into Go unit tests in `internal/build`.
     `buildtest/` keeps only the launcher tests and one end-to-end build per stack. This replaces IE23.
-
-- IE28: When the Swift build moves into gavel, give it the Go and Rust rule: only a clean, tagged commit
-  installs into the shared bin folder, and any other build installs into a private folder for that
-  repository.

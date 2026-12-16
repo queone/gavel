@@ -20,8 +20,9 @@ import (
 
 // verboseHelp is the build help's line for -v, by stack.
 var verboseHelp = map[string]string{
-	"go":   "run go test in verbose mode",
-	"rust": "show verbose Cargo output",
+	"go":    "run go test in verbose mode",
+	"rust":  "show verbose Cargo output",
+	"swift": "show verbose SwiftPM output",
 }
 
 // sharedTargetVar names the Cargo target that prep shares with its builds.

@@ -80,7 +80,7 @@ func (b *builder) markdownChecks() error {
 	if err := b.planCheck(); err != nil {
 		return err
 	}
-	if b.stack == "rust" {
+	if b.stack != "go" {
 		return nil
 	}
 	files, _ := b.listFiles("*_test.go")

@@ -71,8 +71,11 @@ func (b *builder) main(version string, args []string) int {
 	if markdown {
 		return b.status(b.markdownRun())
 	}
-	if stack == "rust" {
+	switch stack {
+	case "rust":
 		return b.status(b.rustBuild(verbose))
+	case "swift":
+		return b.status(b.swiftBuild(verbose))
 	}
 	return b.status(b.goBuild(verbose))
 }
@@ -177,7 +180,7 @@ func (b *builder) detect(stack string) int {
 	case len(found) == 1 && named != stack:
 		fmt.Fprintf(b.stderr, "build: found %s, which names the %s stack, but build.sh is the %s launcher; keep one stack\n", found[0], named, stack)
 		return 1
-	case stack != "go" && stack != "rust":
+	case stack == "doc":
 		fmt.Fprintf(b.stderr, "build: gavel build does not build the %s stack yet; its build.sh builds it\n", stack)
 		return 2
 	}

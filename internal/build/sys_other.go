@@ -13,6 +13,8 @@ func ownedByUser(fs.FileInfo) bool { return true }
 // Bash and Unix process groups, so other systems only compile the package.
 const supported = false
 
+const openNoBlock = 0
+
 func ownGroup() *syscall.SysProcAttr { return nil }
 
 func killGroup(int) {}

@@ -3,6 +3,11 @@
 ## Build and Test Rules
 
 - Keep one build command, `./build.sh`, and route formatting, checks, tests, and packaging through it.
+- Expect `./build.sh` to run the `gavel` release that its `_build_pin` line names. The first build on a new
+  pin installs that release with `go install`, so it needs a usable Go toolchain.
+- Expect a build to install executables into the Swift bin folder, `SWIFT_BIN_HOME` or `~/.local/bin`, only
+  from a clean commit with a `vX.Y.Z` tag at `HEAD`. Any other build installs them into a private folder
+  for the repository and prints its path.
 - Keep release work out of routine implementation.
 - Require formatting, static checks, automated tests, and behavior-aligned docs to pass.
 - Run `./build.sh --markdown` (`-m`) when only Markdown files changed since the last commit. It runs only the
@@ -19,9 +24,9 @@
    - `--no-build` (`-B`) skips both builds and the install; the checks before the writes still run.
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
-   - Prep builds before its edits, then builds again after them and installs each executable product.
-     Each build checks every release executable's `--version` against its source declaration before
-     installation. A library-only package has nothing to probe or install. The Git tag versions the package.
+   - Prep builds before its edits, then builds again after them and installs each executable product
+     into the repository's private folder. Each build checks every release executable's `--version` and
+     help before installation. A library-only package has nothing to probe or install. The Git tag versions the package.
    - A failure after writes prints a restore command for the planned files.
      Restoring those files overwrites later edits. It does not undo an installation.
 2. **Run the printed release command.**
@@ -30,6 +35,8 @@
      tag and push. Release does not rebuild or reinstall. If the new commit fails verification,
      the script prints a command to undo that commit and keep the files.
    - Append `--yes` (`-y`) only under `AGENTS.md` `## Release`, after its changed-path list.
+   - After release, run `./build.sh` on the tagged commit to install the executables into the Swift bin
+     folder.
 
 ## CHANGELOG Conventions
 

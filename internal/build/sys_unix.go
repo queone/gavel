@@ -17,6 +17,10 @@ func ownedByUser(info fs.FileInfo) bool {
 // supported reports whether gavel build runs on this system.
 const supported = true
 
+// openNoBlock opens path for reading without waiting, so opening a pipe with
+// no writer returns at once.
+const openNoBlock = syscall.O_NONBLOCK
+
 // ownGroup makes a command the leader of a new process group.
 func ownGroup() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
 

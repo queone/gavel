@@ -15,8 +15,11 @@ import (
 // launcherMaster is the Go launcher's master, which carries the pin.
 const launcherMaster = "canon/stacks/go/build.sh"
 
-// rustLauncherMaster is the Rust launcher's master, which pins the same gavel.
-const rustLauncherMaster = "canon/stacks/rust/build.sh"
+// The Rust and Swift launchers' masters pin the same gavel.
+const (
+	rustLauncherMaster  = "canon/stacks/rust/build.sh"
+	swiftLauncherMaster = "canon/stacks/swift/build.sh"
+)
 
 // indexPath is the release index, relative to gavel's root.
 const indexPath = "internal/gavel/releases/index.json"
@@ -36,13 +39,15 @@ func (b *builder) checkPin() error {
 	}
 	pin := string(match[1])
 	// Every launcher pins the same gavel.
-	rust, err := os.ReadFile(filepath.Join(b.dir, rustLauncherMaster))
-	other := pinLine.FindSubmatch(rust)
-	if err != nil || other == nil {
-		return fmt.Errorf("build: %s has no _build_pin=vX.Y.Z line; restore it", rustLauncherMaster)
-	}
-	if string(other[1]) != pin {
-		return fmt.Errorf("build: %s pins %s but %s pins %s; set both _build_pin lines to the same version", launcherMaster, pin, rustLauncherMaster, other[1])
+	for _, master := range []string{rustLauncherMaster, swiftLauncherMaster} {
+		data, err := os.ReadFile(filepath.Join(b.dir, master))
+		other := pinLine.FindSubmatch(data)
+		if err != nil || other == nil {
+			return fmt.Errorf("build: %s has no _build_pin=vX.Y.Z line; restore it", master)
+		}
+		if string(other[1]) != pin {
+			return fmt.Errorf("build: %s pins %s but %s pins %s; set every _build_pin line to the same version", launcherMaster, pin, master, other[1])
+		}
 	}
 	if b.run(b.command("git", "rev-parse", "-q", "--verify", "refs/tags/"+pin)) == nil {
 		changed, err := b.buildCodeChanged(pin)

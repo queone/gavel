@@ -657,8 +657,8 @@ func TestNextPatchTag(t *testing.T) {
 	}
 }
 
-// The Rust launcher is the Go launcher with its own stack line.
-func TestRustLauncherMatchesGo(t *testing.T) {
+// The Rust and Swift launchers are the Go launcher with their own stack line.
+func TestLaunchersMatchGo(t *testing.T) {
 	t.Parallel()
 	block := func(path string) string {
 		data, err := os.ReadFile(path)
@@ -672,10 +672,12 @@ func TestRustLauncherMatchesGo(t *testing.T) {
 		}
 		return body
 	}
-	goBlock, rustBlock := block("../../canon/stacks/go/build.sh"), block("../../canon/stacks/rust/build.sh")
-	if !strings.Contains(rustBlock, "\n_build_stack=rust\n") ||
-		strings.Replace(rustBlock, "\n_build_stack=rust\n", "\n_build_stack=go\n", 1) != goBlock {
-		t.Fatal("the Rust launcher block differs from the Go one beyond its _build_stack line")
+	goBlock := block("../../canon/stacks/go/build.sh")
+	for _, stack := range []string{"rust", "swift"} {
+		other, line := block("../../canon/stacks/"+stack+"/build.sh"), "\n_build_stack="+stack+"\n"
+		if !strings.Contains(other, line) || strings.Replace(other, line, "\n_build_stack=go\n", 1) != goBlock {
+			t.Fatalf("the %s launcher block differs from the Go one beyond its _build_stack line", stack)
+		}
 	}
 }
 

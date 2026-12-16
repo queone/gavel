@@ -45,8 +45,6 @@ func TestVersionProbeOutput(t *testing.T) {
 		stack, call, exit, wrong, noisy string
 	}{
 		{"go", `_validate_utility_version_output "$PWD/sample" sample 1.2.3`, "exit status 124", "expected exactly", "wrote diagnostics to stderr"},
-		{"swift", `_swift_bin_path=$PWD; _swift_scratch=$PWD; _swift_product_count=1
-_swift_products=(sample); _swift_product_versions=(1.2.3); _validate_product_versions`, "exited 124", "expected exit 0", "stderr (first 80 bytes)"},
 	} {
 		t.Run(tc.stack, func(t *testing.T) {
 			dir := t.TempDir()
@@ -102,8 +100,8 @@ exit "$status"`
 func TestVersionProbeDeadline(t *testing.T) {
 	for _, stack := range []string{"go", "rust", "swift"} {
 		for _, phase := range []string{"build", "shipping"} {
-			// The Rust build's own deadline case is a unit test in internal/build.
-			if stack == "rust" && phase == "build" {
+			// The Rust and Swift builds' own deadline cases are unit tests in internal/build.
+			if stack != "go" && phase == "build" {
 				continue
 			}
 			t.Run(stack+"/"+phase, func(t *testing.T) {

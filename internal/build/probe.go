@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,6 +36,16 @@ func (b *builder) probeDir(kind string) (string, error) {
 	return os.MkdirTemp(root, "gavel-"+kind+".")
 }
 
+// probeCwd returns the folder a probe runs in: the probe's own folder for a
+// Swift product, as the Swift build always did, and the package root for the
+// other stacks.
+func (b *builder) probeCwd(probe string) string {
+	if b.stack == "swift" {
+		return probe
+	}
+	return b.dir
+}
+
 // versionMatches reports whether out is exactly want and a newline. For the
 // gavel utility in gavel's own build, worktree, it also accepts
 // want+"+dirty", which gavel version prints when built from a checkout with
@@ -53,6 +65,7 @@ func (b *builder) validateVersion(binary, utility, declared string) error {
 	defer os.RemoveAll(dir)
 	stdout, stderr, status := filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr"), filepath.Join(dir, "status")
 	cmd := b.command("/bin/sh", "-c", versionProbe, "probe", binary, stdout, stderr, status)
+	cmd.Dir = b.probeCwd(dir)
 	cmd.SysProcAttr = ownGroup()
 	b.mu.Lock()
 	err = cmd.Start()
@@ -94,9 +107,14 @@ func (b *builder) validateVersion(binary, utility, declared string) error {
 
 var customSection = regexp.MustCompile(`^[A-Z][a-z]+$`)
 
+// bareURL is a host name with a dot, no scheme, and an optional /<path>. Each
+// host label is letters, digits and inner hyphens.
+var bareURL = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(/\S*)?$`)
+
 // validateHelp checks the compiled utility's help against the help rules and,
-// when the file readme exists, its Usage block. module is the URL that line 3
-// names, without a scheme.
+// when the file readme exists, its Usage block; an empty readme checks none.
+// module is the URL that line 3 names, without a scheme; an empty module, for
+// Swift, checks only the form of line 3.
 func (b *builder) validateHelp(binary, utility, declared, module, readme string) error {
 	fail := func(msg string) error { return fmt.Errorf("utility %s: %s", utility, msg) }
 	dir, err := b.probeDir("help")
@@ -113,6 +131,7 @@ func (b *builder) validateHelp(binary, utility, declared, module, readme string)
 			return fail("create help probe workspace: check temporary-directory permissions and retry")
 		}
 		cmd := b.command(binary, flag)
+		cmd.Dir = b.probeCwd(dir)
 		cmd.Stdout, cmd.Stderr = outFile, errFile
 		runErr := b.run(cmd)
 		outFile.Close()
@@ -147,7 +166,12 @@ func (b *builder) validateHelp(binary, utility, declared, module, readme string)
 	if l := line(2); l == "" || strings.HasSuffix(l, ".") {
 		return fail("help line 2 must be a one-line description with no trailing period")
 	}
-	if l := line(3); l != module && !strings.HasPrefix(l, module+"/") {
+	if l := line(3); module == "" {
+		// Package.swift names no URL, so a Swift line 3 is checked for its form only.
+		if !bareURL.MatchString(l) {
+			return fail("help line 3 must be the utility's URL without a scheme: a host with a dot and an optional /<path>")
+		}
+	} else if l != module && !strings.HasPrefix(l, module+"/") {
 		return fail("help line 3 must be the utility's URL without a scheme: " + module + " or " + module + "/<path>")
 	} else if strings.Contains(l, "://") || strings.Contains(l, " ") {
 		return fail("help line 3 must carry the URL alone with no scheme")
@@ -191,12 +215,41 @@ func (b *builder) validateHelp(binary, utility, declared, module, readme string)
 	if !options {
 		return fail("help has no Options section")
 	}
-	if data, err := os.ReadFile(filepath.Join(b.dir, readme)); err == nil {
-		if !bytes.Equal(usageBlock(data), help) {
-			return fail(readme + " '### Usage' text block differs from the help; paste the plain help output there")
-		}
+	if readme == "" {
+		return nil
+	}
+	// Only an absent README skips the check. readRegular opens without waiting
+	// and reads only a regular file, so a pipe or device cannot stall the build.
+	path := filepath.Join(b.dir, readme)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	data, err := readRegular(path)
+	if err != nil {
+		return fail(readme + " must be a readable regular file; fix or remove it and retry")
+	}
+	if !bytes.Equal(usageBlock(data), help) {
+		return fail(readme + " '### Usage' text block differs from the help; paste the plain help output there")
 	}
 	return nil
+}
+
+// errNotRegular reports a path that is no regular file.
+var errNotRegular = errors.New("not a regular file")
+
+// readRegular reads path only when it is a regular file. It opens the path
+// once without waiting and checks the opened file, so neither a pipe nor a
+// swap of the path after a check can stall the read.
+func readRegular(path string) ([]byte, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|openNoBlock, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	return io.ReadAll(file)
 }
 
 // usageBlock returns the first text block after a ### Usage heading, each

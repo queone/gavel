@@ -42,7 +42,7 @@ copies. A `canon/` path names a master.
 | Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep the Bash `build.sh` masters self-contained. |
 | Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`; `build.sh` for errors that name a remedy. We omitted 37 and 39 because no observed failure justified general data rules. |
-| Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go, Rust and Swift check compiled utility versions. Go and Rust also check help output. |
+| Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go, Rust and Swift check compiled utility versions and help output. |
 | DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/doc/build.sh` checks identifiers and `plan.md`. |
 | Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Swift dropped scoped builds because they skipped children. |
 | Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
@@ -142,8 +142,8 @@ For a new Go project, the paths on the right start at the project's root.
 A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust and Swift each supply
 their own build and release guide and development guidelines.
 For Rust or Swift, substitute that stack's `build.sh` and `.gitignore` in the table.
-Each Bash script is self-contained, but the Go and Rust scripts' builds run through `gavel build`; see
-[Behavior](#behavior). The Rust build uses Cargo and the Swift script uses SwiftPM. In both,
+Each Bash script is self-contained, but the Go, Rust and Swift scripts' builds run through `gavel build`;
+see [Behavior](#behavior). The Rust build uses Cargo and the Swift build uses SwiftPM. In both,
 a full build installs utilities, including the build after prep edits, and release verifies the
 prepared tree and commits, tags and pushes without rebuilding. Swift's tag versions the package.
 Each executable target declares its utility version in `ProgramVersion.swift`.
@@ -228,11 +228,11 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ## Behavior
 
-### Go and Rust builds through `gavel build`
+### Go, Rust and Swift builds through `gavel build`
 
-- The Go and Rust `build.sh` keep prep and release in Bash. Every other command runs the launcher,
-  which passes the script's arguments to `gavel build go <pin>` or `gavel build rust <pin>`. The two
-  launchers differ only in their `_build_stack` line, and both pin the same `gavel`.
+- The Go, Rust and Swift `build.sh` keep prep and release in Bash. Every other command runs the
+  launcher, which passes the script's arguments to `gavel build <stack> <pin>`. The three launchers
+  differ only in their `_build_stack` line, and all pin the same `gavel`.
 - `_build_pin` names a `gavel` release. The launcher runs its own copy from
   `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/<pin>/<uname -s>-<uname -m>/gavel`, or `gavel.exe` on
   Windows. It never runs a `gavel` found on `PATH`. The launcher checks the `gavel` cache
@@ -254,11 +254,10 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   cache is not writable, full builds use `go-cache` in that folder on both cold and warm starts.
 - `go.mod`, `Cargo.toml` and `Package.swift` name the stack. More than one, or one that differs
   from the launcher's stack, stops the build with exit 1 and names them. With none, the
-  launcher's stack decides. Swift and DOC launchers are refused with exit 2 until their
-  builds move.
+  launcher's stack decides. A DOC launcher is refused with exit 2 until its build moves.
 - The pin moves only in a release that changes the code under `internal/build`. When `gavel`
-  builds itself, the step "Check the launcher's gavel pin" reads the pin from the Go and Rust
-  masters, and fails when they differ. If
+  builds itself, the step "Check the launcher's gavel pin" reads the pin from the Go, Rust and
+  Swift masters, and fails when they differ. If
   that tag exists, the non-test files under `internal/build`, untracked and ignored ones too,
   must match it. A pin that the last commit's index holds must have its tag. Otherwise the pin
   must equal the newest release in the index. `internal/build` imports only the standard
@@ -266,6 +265,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - `gavel build` runs only on Unix systems, as `build.sh` does. `gavel` still compiles elsewhere.
 - Each child builds before the parent pins its Go toolchain, so the child's launcher starts with
   the caller's `GOTOOLCHAIN`.
+- When the help check covers a utility's README, it skips it only when it is absent. A README that is
+  not a readable regular file, such as a folder, a pipe or a broken link, fails the build and is named.
 - Install writes each utility to a temporary file beside its destination, then renames it.
 - The build installs utilities into `$(go env GOPATH)/bin` only from a release commit: Git shows no changed
   or untracked files, and a `vX.Y.Z` tag, a whole tag line, points at `HEAD`. Ignored files do not count,
@@ -310,6 +311,35 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   prep computes it again, so the two must stay equal.
 - A Rust release does not build or install. After release, `./build.sh` on the tagged commit installs
   the utilities into Cargo's bin folder.
+
+### The Swift build
+
+- The Swift build keeps the steps of the Bash build it replaced: children, the no-package skip, the
+  Markdown checks, the Swift 6 check, the `Package.swift` check, `swift format lint --strict`, the
+  debug build, tests and release build with `-Xswiftc -warnings-as-errors` in the build's own scratch
+  folder, the version probe, install, and the `Next:` line. A failed step exits 1 and names it.
+- The build reads `swift package describe --type json` itself. Each executable product needs one
+  executable target, and that target exactly one `ProgramVersion.swift`, whose whole content is
+  `let programVersion = "X.Y.Z"`.
+- Each product also gets the Go help check. `Package.swift` names no URL, so help line 3 is checked
+  only for its form: a host with a dot, no scheme, and an optional `/<path>`.
+  `<executable target path>/README.md` is checked when it exists and that target builds one product.
+  Products that share a target print different names on line 1, so their README is not checked; each
+  product's help still is. The version and help probes run in the probe folder, not the package root.
+- The build checks for a release commit, as the Go build does, after the format check and again just
+  before install. A release commit installs into `SWIFT_BIN_HOME`, or `~/.local/bin`. Any other build
+  installs into the Go build's private folder. Install first makes a name-collision probe in the
+  folder, then stages every product before the first rename. After a failed rename or a signal, it
+  lists the products it installed.
+- Under `CODEX_SANDBOX=seatbelt` the build adds `--disable-sandbox`, keeps the clang module cache in
+  its scratch folder, adds `-debug-info-format none` to the release build, and installs into a
+  throwaway folder, even from a release commit.
+- Prep stays in Bash. Its two builds run `./build.sh` with `GAVEL_SWIFT_PREP=1`, which ignores the
+  sandbox marker, holds `Package.resolved` with `--force-resolved-versions` and prints no `Next:` line.
+  The first adds `GAVEL_SWIFT_INSTALL=0`, which skips install. The build after prep's writes is never
+  a release commit, so it installs into the private folder; each child installs by its own rule.
+- A Swift release does not build or install. After release, `./build.sh` on the tagged commit installs
+  the products into the Swift bin folder.
 
 ### The parallel-test check
 

@@ -106,8 +106,14 @@ func TestGovnaMove(t *testing.T) {
 						writeBuildFixture(t, path, shipped, 0o755)
 					}
 				}
-			case "rust":
-				dir = fakeRust(t, "lib")
+			default:
+				stackRun := func() { rustRun(t, dir, true) }
+				if stack == "rust" {
+					dir = fakeRust(t, "lib")
+				} else {
+					dir = fakeSwift(t, "lib")
+					stackRun = func() { swiftRun(t, dir, true) }
+				}
 				// As for Go, the build runs the pinned copies, then drift checks the shipped one.
 				build = func() {
 					paths := []string{filepath.Join(dir, "build.sh"), filepath.Join(filepath.Dir(dir), "child", "build.sh")}
@@ -120,14 +126,11 @@ func TestGovnaMove(t *testing.T) {
 						shipped[path], modes[path] = mustRead(t, path), info.Mode().Perm()
 						writeBuildFixture(t, path, pinForTest(t, shipped[path]), modes[path])
 					}
-					rustRun(t, dir, true)
+					stackRun()
 					for _, path := range paths {
 						writeBuildFixture(t, path, shipped[path], modes[path])
 					}
 				}
-			default:
-				dir = fakeSwift(t, "lib")
-				build = func() { swiftRun(t, dir, true) }
 			}
 			child := filepath.Join(filepath.Dir(dir), "child")
 			write := func(path, text string) { writeBuildFixture(t, filepath.Join(dir, path), []byte(text), 0644) }
