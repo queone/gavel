@@ -62,6 +62,11 @@ func (b *builder) main(version string, args []string) int {
 	b.worktree = pin == worktree
 	b.stack = stack
 	if stack == "doc" {
+		// As the DOC main routes it, a version first is a release, which reads
+		// no manifest.
+		if len(args) > 2 && releaseShape.MatchString(args[2]) {
+			return b.docRelease(args[2:])
+		}
 		if code := b.docArgs(args[2:]); code >= 0 {
 			return code
 		}

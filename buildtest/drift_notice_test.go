@@ -262,7 +262,7 @@ func TestDriftNotice(t *testing.T) {
 			switch {
 			case len(args) > 0 && args[0] == "prep":
 				call = "prep_main " + strings.Join(args[1:], " ")
-			case len(args) > 0 && args[0] == "v1.2.3":
+			case len(args) > 0 && args[0] == "v1.2.3" && stack != "doc":
 				call = "rel_main " + strings.Join(args, " ")
 			}
 			t.Run("dispatch "+call, func(t *testing.T) {

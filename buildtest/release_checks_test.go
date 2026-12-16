@@ -135,8 +135,17 @@ exit "${rc:-0}"
 func TestReleaseApproval(t *testing.T) {
 	t.Parallel()
 	eachMaster(t, func(t *testing.T, stack string, master []byte) {
+		// These cases replace shell functions inside the release, which the DOC
+		// release in gavel never calls; internal/build tests them for DOC.
+		inGavel := func(t *testing.T) {
+			t.Helper()
+			if stack == "doc" {
+				t.Skip("the DOC release runs in gavel; see internal/build/docrelease_test.go")
+			}
+		}
 		refuse := func(t *testing.T, state, action, phase, read, reason string, auto bool) {
 			t.Helper()
+			inGavel(t)
 			dir, remote := approvalFixture(t, stack, master, state)
 			saved := filepath.Join(t.TempDir(), "state")
 			setVar(t, "saved", saved)
@@ -191,6 +200,7 @@ func TestReleaseApproval(t *testing.T) {
 		})
 		t.Run("candidate uses checked commit", func(t *testing.T) {
 			t.Parallel()
+			inGavel(t)
 			dir, _ := approvalFixture(t, stack, master, "existing")
 			trace := filepath.Join(t.TempDir(), "trace")
 			head := revParse(t, dir, "HEAD")
@@ -212,6 +222,7 @@ main "$@"`, "_", trace, "v1.2.3", "update", "--tree="+preparedTree(t, dir), "--y
 		})
 		t.Run("commit status", func(t *testing.T) {
 			t.Parallel()
+			inGavel(t)
 			dir, remote := approvalFixture(t, stack, master, "existing")
 			out, err := run(t, dir, "", "-c", `source ./build.sh
 git() {
@@ -265,6 +276,18 @@ func prepProject(t *testing.T, stack string) string {
 // as matching the tree from prep, can reject the command for another reason.
 func checkInvalidMessages(t *testing.T, dir, tag string, extraPrepFlags ...string) {
 	t.Helper()
+	checkMessages(t, dir, tag, true, extraPrepFlags...)
+}
+
+// checkInvalidPrepMessages checks prep alone, for a stack whose release runs
+// in gavel and has its own unit tests.
+func checkInvalidPrepMessages(t *testing.T, dir, tag string) {
+	t.Helper()
+	checkMessages(t, dir, tag, false)
+}
+
+func checkMessages(t *testing.T, dir, tag string, release bool, extraPrepFlags ...string) {
+	t.Helper()
 	for _, tc := range []struct{ message, reason string }{
 		{"", "be non-empty"},
 		{"a|b", "fit one Markdown table cell and cannot contain |"},
@@ -283,7 +306,9 @@ func checkInvalidMessages(t *testing.T, dir, tag string, extraPrepFlags ...strin
 		for _, flag := range append([]string{"-n"}, extraPrepFlags...) {
 			check("prep", "prep", flag, tag, tc.message)
 		}
-		check("release", tag, tc.message, "--tree=wrong", "-y")
+		if release {
+			check("release", tag, tc.message, "--tree=wrong", "-y")
+		}
 	}
 }
 
@@ -784,6 +809,9 @@ func TestReleaseMessageBytes(t *testing.T) {
 			{"short commit", "Retry the guide  "},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				if stack == "doc" && tc.name == "retry" {
+					t.Skip("the DOC release runs in gavel; see internal/build/docrelease_test.go")
+				}
 				dir := prepProject(t, stack)
 				remote := docOrigin(t, dir)
 				msg, tag := tc.message, "v1.2.3"

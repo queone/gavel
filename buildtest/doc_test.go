@@ -145,7 +145,8 @@ func TestDocPlans(t *testing.T) {
 	mustRead(t, filepath.Join(dir, "gavel/ac12-b.md"))
 }
 
-// TestDocVersions gives prep and release one version check for both forms.
+// TestDocVersions gives prep one version check for both forms. The release's
+// cases are unit tests in internal/build.
 func TestDocVersions(t *testing.T) {
 	t.Parallel()
 	dir := docFixture(t)
@@ -157,32 +158,25 @@ func TestDocVersions(t *testing.T) {
 				t.Fatal(tag, out)
 			}
 		}
-		out, err := run(t, dir, "", "-c", `source ./build.sh; rel_main "$1" update --tree=wrong -y`, "fixture", tag)
-		if buildExitCode(t, err) != 2 || !strings.Contains(out, docVersionRule) {
-			t.Fatal(tag, out)
-		}
-		docRun(t, dir, false, tag, "update", "--tree=wrong", "-y")
 	}
 	for _, tag := range []string{"v0.0.1", "v10.20.30", "v26.12.14", "v26.01.31z", "v00.12.01a"} {
 		docRun(t, dir, true, "prep", "-n", tag, "update")
-		if out := docRun(t, dir, false, tag, "update", "--tree=wrong", "-y"); strings.Contains(out, docVersionRule) || !strings.Contains(out, "prep "+tag) {
-			t.Fatal(tag, out)
-		}
 	}
 	if before != pathSnapshot(t, dir) {
 		t.Fatal("a refusal or a dry run changed the repository")
 	}
 }
 
-// TestDocMessages checks message rules and argument errors in prep and release.
+// TestDocMessages checks message rules and argument errors in prep. The
+// release's cases are unit tests in internal/build.
 func TestDocMessages(t *testing.T) {
 	t.Parallel()
 	dir := docFixture(t)
 	writeBuildFixture(t, filepath.Join(dir, "notes.md"), []byte("pending\n"), 0o644)
 	before := pathSnapshot(t, dir)
-	checkInvalidMessages(t, dir, "v1.0.0")
-	checkInvalidMessages(t, dir, "v26.12.14a")
-	for _, args := range [][]string{{"prep", "-x", "v1.0.0", "update"}, {"prep", "v1.0.0"}, {"prep", "-B", "v1.0.0", "update"}, {"prep", "-h", "v1.0.0", "update"}, {"v1.0.0", "update"}, {"v1.0.0", "update", "--tree=a", "--tree=b"}} {
+	checkInvalidPrepMessages(t, dir, "v1.0.0")
+	checkInvalidPrepMessages(t, dir, "v26.12.14a")
+	for _, args := range [][]string{{"prep", "-x", "v1.0.0", "update"}, {"prep", "v1.0.0"}, {"prep", "-B", "v1.0.0", "update"}, {"prep", "-h", "v1.0.0", "update"}} {
 		docExit(t, dir, 2, args...)
 	}
 	msg := strings.Repeat("x", 78) + "é"
@@ -236,13 +230,11 @@ func TestDocRefusals(t *testing.T) {
 		dir := docFixture(t)
 		gitFixture(t, dir, "checkout", "--detach", "-q")
 		refuse(t, dir, "prep: HEAD is detached", prep...)
-		refuse(t, dir, "release: HEAD is detached", "v1.0.0", "update", "--tree=wrong", "-y")
 	})
 	t.Run("branch", func(t *testing.T) {
 		dir := docFixture(t)
 		gitFixture(t, dir, "checkout", "-qb", "draft")
 		refuse(t, dir, "prep: branch draft is not the release branch main", prep...)
-		refuse(t, dir, "release: branch draft is not the release branch main", "v1.0.0", "update", "--tree=wrong", "-y")
 	})
 	t.Run("tags", func(t *testing.T) {
 		dir := docFixture(t)
@@ -250,7 +242,6 @@ func TestDocRefusals(t *testing.T) {
 		refuse(t, dir, "prep: nothing to release: HEAD is at v0.9.0", prep...)
 		writeBuildFixture(t, filepath.Join(dir, "notes.md"), []byte("pending\n"), 0o644)
 		refuse(t, dir, "prep: tag v0.9.0 already exists", "prep", "v0.9.0", "update")
-		refuse(t, dir, "release: tag v0.9.0 already exists", "v0.9.0", "update", "--tree=wrong", "-y")
 		docRun(t, dir, true, "prep", "-n", "v1.0.0", "update")
 	})
 	t.Run("changelog and plans", func(t *testing.T) {
@@ -394,15 +385,6 @@ func TestDocRelease(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestDocCorruptRelease(t *testing.T) {
-	t.Parallel()
-	testCorruptedRelease(t, func(t *testing.T, dir, version, message string) string {
-		remote := prepareUnbornReleaseFixture(t, dir, version, message)
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), docMaster(t), 0o755)
-		return remote
-	})
 }
 
 // TestDocShared compares each shared part of the DOC master with the Rust

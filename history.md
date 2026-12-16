@@ -2,6 +2,30 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.42.0
+
+Changed:
+- A DOC project's release command, `./build.sh VERSION "message" --tree=TREE [--yes]`, runs in
+  `gavel build doc` through the launcher. A first argument shaped like a version goes to the release
+  before the help and manifest checks. DOC prep stays in Bash, and the command it prints still runs.
+- The Go release keeps the Bash release's checks, preview, prompt, messages, exit codes and recovery
+  lines. The DOC master drops its DOC-only release code; it keeps the shared fragments for prep.
+- The DOC release tests are Go unit tests in `internal/build`; `buildtest/` keeps the end-to-end release.
+
+Decisions:
+- A signal lets a running Git command finish and starts no other, as Bash runs a trap after its
+  foreground command. A signal that lands between the last check and the next Git start waits for that
+  command, as in Bash.
+- Git runs with the caller's `GIT_OPTIONAL_LOCKS`, stdin is shared with Git, and a Git command that a
+  signal ends reports 128 plus the signal, as in Bash.
+- A failed removal of the temporary folder prints an error but keeps the release's status, as in Bash.
+- The shared helpers' `git` lookup, terminal check, and cleanup and unreadable-changelog texts differ
+  slightly from Bash; they stay and are not tracked.
+
+Risks:
+- After release, in a DOC project on v0.42.0: prep, then the printed release command, push the tag and
+  the branch to its remote.
+
 ## v0.41.0
 
 Changed:

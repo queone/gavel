@@ -153,12 +153,15 @@ closed to user input. On timeout the build stops the probe's process group and n
 DOC uses the agreement, editing guide, script and four starters under `canon/doc/`, plus the shared
 `canon/gavel/ac-template.md`. It has no children. With no language manifest, the binary identifies
 DOC by matching the installed script to a released DOC script. Its build, run by `gavel build`, checks
-Markdown and `plan.md`; the script supports prep and release for both `vX.Y.Z` and dated `vYY.MM.DDa` tags.
+Markdown and `plan.md`. Prep, in the script, and the release, in `gavel build`, take both `vX.Y.Z` and
+dated `vYY.MM.DDa` tags.
 
 ### Shared prep and release checks
 
 The four scripts share six identical sections for the identifier scan, plan check, changelog
-checks, AC cleanup, clean-tag check and release code. The identifier scan waits for
+checks, AC cleanup, clean-tag check and release code. The DOC release runs the Go port of that
+release code in `gavel build`, with the same checks; the DOC script keeps the sections for prep.
+The identifier scan waits for
 `git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
 even if it returned some paths. Git lists only candidate Markdown paths. The scan
 checks for inaccessible parents when a listed file appears to be missing. It reports
@@ -230,7 +233,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### Builds through `gavel build`
 
-- Each `build.sh` keeps prep and release in Bash. Every other command runs the
+- Each `build.sh` keeps prep in Bash, and the Go, Rust and Swift scripts keep release there too. Every
+  other command, the DOC release included, runs the
   launcher, which passes the script's arguments to `gavel build <stack> <pin>`. The four launchers
   differ only in their `_build_stack` line, and all pin the same `gavel`.
 - `_build_pin` names a `gavel` release. The launcher runs its own copy from
@@ -347,7 +351,11 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   with no children and no `Next:` line. The checks write nothing.
 - It takes no flags. One help flag alone prints the DOC usage; any other argument exits 2 with
   `build: unsupported argument`. Both come before the manifest check.
-- Prep and release stay in Bash, and prep runs its own copy of the two checks.
+- Prep stays in Bash and runs its own copy of the two checks. A first argument shaped like a version,
+  `v` and three dot-separated numbers with optional letters, is the release. It runs in `gavel` before
+  the help and manifest checks, and keeps the Bash release's messages, prompt, exit codes and recovery
+  lines. As in Bash, a signal lets a running Git command finish and starts no other, then removes the
+  temporary folder; Git runs with the caller's `GIT_OPTIONAL_LOCKS`.
 
 ### The parallel-test check
 

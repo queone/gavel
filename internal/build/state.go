@@ -20,22 +20,35 @@ type builder struct {
 	env            []string
 	color          bool
 	worktree       bool
-	stack          string                      // go, rust or swift, from the launcher
+	stack          string                      // go, rust, swift or doc, from the launcher
 	rename         func(from, to string) error // os.Rename; a test can make it fail
+	stdin          io.Reader                   // the release prompt's input, os.Stdin
+	approved       func()                      // a test hook that runs after release approval
+	callerLocks    string                      // the caller's GIT_OPTIONAL_LOCKS entry, which the release keeps
 
 	mu      sync.Mutex
 	owned   string    // the build's own temporary folder
 	temps   []string  // install staging files
 	probe   string    // a sandbox cache probe or Swift name-collision probe folder
 	current *exec.Cmd // the running child, if any
-	group   int       // the version probe's process group, if any
+	// arrived receives the signals of trapSignalsAfterChild, which the
+	// release uses; pending holds one until the running child ends.
+	arrived chan os.Signal
+	wake    chan os.Signal
+	pending os.Signal
+	group   int // the version probe's process group, if any
 	// installed lists the Swift products installed so far, which a failure
 	// or a signal during install reports.
 	installed []string
 }
 
 func newBuilder(dir string, stdout, stderr io.Writer) *builder {
-	b := &builder{dir: dir, stdout: stdout, stderr: stderr, env: os.Environ(), rename: os.Rename}
+	b := &builder{dir: dir, stdout: stdout, stderr: stderr, env: os.Environ(), rename: os.Rename, stdin: os.Stdin}
+	for _, entry := range b.env {
+		if strings.HasPrefix(entry, "GIT_OPTIONAL_LOCKS=") {
+			b.callerLocks = entry
+		}
+	}
 	// Skip optional index refreshes, so an ordinary build writes nothing to Git metadata.
 	b.setenv("GIT_OPTIONAL_LOCKS", "0")
 	b.color = colorOn(b.getenv, stdout)
@@ -123,6 +136,8 @@ func (b *builder) run(cmd *exec.Cmd) error {
 		return cmd.Err
 	}
 	b.mu.Lock()
+	// A held signal ends the release before its next child starts.
+	b.takeSignalLocked()
 	err := cmd.Start()
 	if err == nil {
 		b.current = cmd
@@ -134,6 +149,7 @@ func (b *builder) run(cmd *exec.Cmd) error {
 	err = cmd.Wait()
 	b.mu.Lock()
 	b.current = nil
+	b.takeSignalLocked()
 	b.mu.Unlock()
 	return err
 }
@@ -149,15 +165,7 @@ func (b *builder) trapSignals() func() {
 		select {
 		case sig := <-ch:
 			b.mu.Lock()
-			if b.group > 0 {
-				killGroup(b.group)
-			}
-			if b.current != nil && b.current.Process != nil {
-				_ = b.current.Process.Signal(sig)
-			}
-			b.cleanupLocked()
-			b.reportInstalledLocked()
-			os.Exit(128 + int(sig.(syscall.Signal)))
+			b.signalExitLocked(sig)
 		case <-done:
 		}
 	}()
@@ -165,6 +173,87 @@ func (b *builder) trapSignals() func() {
 		signal.Stop(ch)
 		close(done)
 	}
+}
+
+// trapSignalsAfterChild is trapSignals as the Bash release traps signals:
+// Bash runs a trap only after its foreground command ends, so a signal that
+// arrives while a child runs waits for the child, and no other child starts.
+// A signal is taken from arrived under b.mu, the lock that starts each child,
+// so it either arrives before a child starts, and stops it from starting, or
+// waits for that child. wake only rouses the goroutine, for a signal that
+// arrives while no child runs, as at the prompt. The returned function
+// undoes it and ends the release with a signal that arrived before.
+func (b *builder) trapSignalsAfterChild() func() {
+	arrived := make(chan os.Signal, 1)
+	wake := make(chan os.Signal, 1)
+	signal.Notify(arrived, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(wake, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	b.mu.Lock()
+	b.arrived, b.wake = arrived, wake
+	b.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-wake:
+				b.mu.Lock()
+				b.takeSignalLocked()
+				b.mu.Unlock()
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		// Clear wake first, so no take notifies it again after it stops.
+		b.mu.Lock()
+		b.wake = nil
+		b.mu.Unlock()
+		// Stop delivers each signal that has arrived before it returns. Stop
+		// wake first: arrived still takes a signal sent between the two stops.
+		signal.Stop(wake)
+		signal.Stop(arrived)
+		close(done)
+		b.mu.Lock()
+		b.takeSignalLocked()
+		b.arrived = nil
+		b.mu.Unlock()
+	}
+}
+
+// takeSignalLocked holds a signal from trapSignalsAfterChild, and ends the
+// build with it once no child runs.
+func (b *builder) takeSignalLocked() {
+	if b.arrived != nil && b.pending == nil {
+		if b.wake != nil {
+			// Stop returns only after Go has passed each signal that has reached
+			// the process to every channel, arrived too, which stays notified.
+			signal.Stop(b.wake)
+			signal.Notify(b.wake, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+		}
+		select {
+		case sig := <-b.arrived:
+			b.pending = sig
+		default:
+		}
+	}
+	if b.pending != nil && b.current == nil {
+		b.signalExitLocked(b.pending)
+	}
+}
+
+// signalExitLocked stops the version probe's group and the running child,
+// removes what the build owns, and exits with 128 plus the signal number.
+func (b *builder) signalExitLocked(sig os.Signal) {
+	if b.group > 0 {
+		killGroup(b.group)
+	}
+	if b.current != nil && b.current.Process != nil {
+		_ = b.current.Process.Signal(sig)
+	}
+	b.cleanupLocked()
+	b.reportInstalledLocked()
+	os.Exit(128 + int(sig.(syscall.Signal)))
 }
 
 // cleanup removes the install staging files, a sandbox probe and the build's

@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# build.sh — canonical documentation-repository build launcher, release-prep, and release tooling.
-# Requires Bash 5.0 or later. gavel build runs the Markdown checks; prep and release run here.
+# build.sh — canonical documentation-repository launcher and release-prep tooling.
+# Requires Bash 5.0 or later. gavel build runs the Markdown checks and the release; prep runs here.
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
   printf 'build.sh: needs Bash 5.0 or later; this is Bash %s (%s). Install a newer Bash, such as with brew install bash, put it first on PATH, and rerun ./build.sh.\n' "$BASH_VERSION" "$BASH" >&2
   exit 1
 fi
 set -euo pipefail
-
-_rel_assume_yes=0
-_rel_push_branch_args=(push origin HEAD)
-_rel_prepared_tree=''
-# A documentation release makes an annotated tag that holds the release message.
-_rel_tag_annotate=1
 
 _byte_len() { LC_ALL=C printf '%s' "$1" | LC_ALL=C wc -c | tr -d ' '; }
 
@@ -100,28 +94,9 @@ yel7() { _wrap '38;5;227' "$1"; }
 grn3() { _wrap '38;5;34' "$1"; }
 cya4() { _wrap '38;5;44' "$1"; }
 red3() { _wrap '38;5;124' "$1"; }
-whi5() { _wrap '38;5;231' "$1"; }
-
-bold() {
-  if [ "$_color_on" = 1 ] && [ "$_color256" = 1 ]; then
-    local reset bold1
-    reset=$(printf '\033[0m')
-    bold1=$(printf '\033[1m')
-    local s=${1//"$reset"/"$reset$bold1"}
-    printf '\033[1m%s\033[0m' "$s"
-  else
-    printf '%s' "$1"
-  fi
-}
 
 _failure() {
   printf '%s\n' "$(red3 "$1")" >&2
-}
-
-_emit_usage_line() {
-  local flag="$1" desc="$2" col=$((2 + ${#1})) pad
-  if [ "$col" -lt 38 ]; then pad=$(printf '%*s' $((38 - col)) ''); else pad='  '; fi
-  printf '  %s%s%s\n' "$flag" "$pad" "$desc"
 }
 
 # ── build ────────────────────────────────────────────────────────────────────
@@ -129,7 +104,7 @@ _emit_usage_line() {
 # --- build launcher ---
 # gavel build runs the build. _build_pin names the gavel version that builds
 # this repository; it moves only in a release that changes what gavel build does.
-_build_pin=v0.41.0
+_build_pin=v0.42.0
 _build_stack=doc
 _build_module=github.com/queone/gavel
 
@@ -612,99 +587,6 @@ prep_main() {
     return 2
   fi
   prep_run "$dry" "${positional[0]}" "${positional[1]}"
-}
-
-# ── release ──────────────────────────────────────────────────────────────────
-
-rel_usage() {
-  printf '%s %s\n' "$(bold "$(whi5 'Usage:')")" 'rel VERSION "release message" --tree=TREE [--yes|-y]'
-  _emit_usage_line '-y, --yes' 'skip the approval prompt for an agent-run release'
-  _emit_usage_line '-h, -?, --help' 'show this help'
-  printf '\n%s\n' 'VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.
-Release message must be 80 bytes or fewer.'
-}
-
-_release_refuse() { # $1=condition $2=tag $3=message
-  _failure "$(printf 'release: %s in %s; run ./build.sh prep %s %s in the intended repository' \
-    "$1" "$PWD" "$2" "$(_quote "$3")")"
-  return 1
-}
-
-# Refuse a release that prep did not prepare in this repository: the exact
-# CHANGELOG row after Unreleased.
-_release_validate_prepared() { # $1=tag $2=message
-  local tag="$1" message="$2" version="${1#v}"
-  [ -f CHANGELOG.md ] || { _release_refuse 'CHANGELOG.md is missing' "$tag" "$message"; return 1; }
-  _validate_changelog_shape CHANGELOG.md ||
-    { _release_refuse 'CHANGELOG.md does not use the canonical changelog heading and two-column table shape' "$tag" "$message"; return 1; }
-  _validate_changelog_release_row CHANGELOG.md "$version" "$message" ||
-    { _release_refuse "CHANGELOG.md must contain the exact row | $version | $message | immediately after Unreleased" "$tag" "$message"; return 1; }
-}
-
-# Release hooks for the shared release core.
-_release_stack_validate() { # $1=tag $2=message
-  _validate_release_inputs release "$1" "$2" || return 1
-  _validate_git_state release "$1"
-}
-
-_release_stack_sequence() { :; }
-
-_release_stack_after_commit() { :; }
-
-_release_stack_tag() { # $1=tag $2=message $3=completed steps
-  _rel_step 'git tag' "$3" tag -a "$1" -m "$2" --cleanup=verbatim
-}
-
-rel_run() {
-  _release_core_main "$1" "$2"
-}
-
-rel_main() {
-  if [ "$#" -eq 0 ]; then rel_usage; return 0; fi
-  if [ "$#" -eq 1 ]; then
-    case "$1" in -h | -\? | --help) rel_usage; return 0 ;; esac
-  fi
-  local usage='usage: rel VERSION "release message" --tree=TREE [--yes|-y]' tag message arg
-  if [ "$#" -lt 2 ]; then
-    printf '%s\n' "$usage" >&2
-    return 2
-  fi
-  tag="$1"
-  message="$2"
-  shift 2
-  _rel_prepared_tree=''
-  for arg in "$@"; do
-    case "$arg" in
-    -y | --yes) _rel_assume_yes=1 ;;
-    --tree=?*)
-      [ -z "$_rel_prepared_tree" ] || { printf '%s\n' "$usage" >&2; return 2; }
-      _rel_prepared_tree="${arg#--tree=}"
-      ;;
-    *) printf '%s\n' "$usage" >&2; return 2 ;;
-    esac
-  done
-  if ! _is_release_version "$tag"; then
-    printf 'unsupported argument %s; release tag must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa\n' "$(_quote "$tag")" >&2
-    return 2
-  fi
-  [ -n "$_rel_prepared_tree" ] || {
-    printf 'release: --tree is missing; run the release command that prep printed\n' >&2
-    return 2
-  }
-  _validate_release_message release "$message" || return 2
-
-  rel_run "$tag" "$message" || return 1
-}
-
-# _rel_choose_branch_push — set _rel_push_branch_args to the branch push: the
-# plain push when the branch tracks an upstream, or a push that sets origin
-# as the upstream when it has none.
-_rel_choose_branch_push() {
-  if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-    _rel_push_branch_args=(push origin HEAD)
-  else
-    _rel_push_branch_args=(push -u origin HEAD)
-  fi
 }
 
 # --- bare identifier scan ---
@@ -1879,8 +1761,8 @@ _drift_notice() {
 }
 # --- end drift notice ---
 
-# main routes a release by the loose shape of its first argument, so that
-# release, not the check, refuses a malformed version of either form.
+# main runs prep here and sends every other command, the release included,
+# to gavel build.
 main() {
   _color_init
   _drift_notice 3>&2 2>/dev/null || :
@@ -1888,10 +1770,6 @@ main() {
   if [ "${1:-}" = prep ]; then
     shift
     prep_main "$@"
-    return $?
-  fi
-  if [[ ${1:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$ ]]; then
-    rel_main "$@"
     return $?
   fi
   build_launch "$@"
