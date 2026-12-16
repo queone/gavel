@@ -52,7 +52,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	out, err := exec.Command(filepath.Join(bin, "gavel"), "--version").Output()
-	if gavelVersion = strings.TrimPrefix(strings.TrimSpace(string(out)), "gavel "); err != nil || !strings.HasPrefix(gavelVersion, "v") {
+	// A build from a changed checkout prints vX.Y.Z+dirty; the pin is the plain version.
+	gavelVersion = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(string(out)), "gavel "), "+dirty")
+	if err != nil || !strings.HasPrefix(gavelVersion, "v") {
 		fmt.Fprintf(os.Stderr, "buildtest: gavel --version: %v %q\n", err, out)
 		os.Exit(1)
 	}

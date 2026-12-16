@@ -195,6 +195,8 @@ func TestDriftNotice(t *testing.T) {
 		with("clean drift", func(c *noticeCase) { c.drift, c.dstatus, c.notice = `Checking against gavel v0.10.0\n`, "0", "" }),
 		with("failed version", func(c *noticeCase) { c.vstatus, c.calls, c.notice = "2", versionOnly, "" }),
 		with("malformed version", func(c *noticeCase) { c.version, c.calls, c.notice = `gavel 0.10.0\n`, versionOnly, "" }),
+		// A build from a changed checkout is not a release, so the notice ignores it.
+		with("newer dirty build", func(c *noticeCase) { c.version, c.calls, c.notice = `gavel v0.10.0+dirty\n`, versionOnly, "" }),
 		with("version with a second line", func(c *noticeCase) { c.version, c.calls, c.notice = `gavel v0.10.0\nextra\n`, versionOnly, "" }),
 		with("exit 1 without a file", func(c *noticeCase) { c.drift, c.notice = `Checking against gavel v0.10.0\n`, "" }),
 		with("exit 2 after a file", func(c *noticeCase) { c.dstatus, c.notice = "2", "" }),

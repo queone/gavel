@@ -8,6 +8,7 @@ import (
 	"go/version"
 	"io/fs"
 	"regexp"
+	"runtime/debug"
 	"strings"
 
 	"github.com/queone/gavel/canon"
@@ -177,6 +178,25 @@ func releases() catalog {
 // Indexed reports whether the embedded index holds fingerprints for version.
 // It reads only the index, so it neither hashes the canon nor needs a checkout.
 func Indexed(version string) bool { return len(releases()[version]) > 0 }
+
+// Label returns version with "+dirty" when Go's build info says the binary
+// came from a checkout with uncommitted changes. It is for display only:
+// every version gavel compares or writes stays plain.
+func Label(version string) string {
+	info, ok := debug.ReadBuildInfo()
+	return labelFrom(version, info, ok)
+}
+
+func labelFrom(version string, info *debug.BuildInfo, ok bool) string {
+	if ok && info != nil {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.modified" && s.Value == "true" {
+				return version + "+dirty"
+			}
+		}
+	}
+	return version
+}
 
 func (c catalog) known(version, before, key, s string) bool {
 	digest := hash(s)

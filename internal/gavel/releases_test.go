@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -289,8 +290,9 @@ func cliFixture(t *testing.T) string {
 	return fixture
 }
 
-// buildCLI builds the fixture's command with index c at version tag.
-func buildCLI(t *testing.T, fixture string, c catalog, tag string) string {
+// buildCLI builds the fixture's command with index c at version tag, adding
+// flags to go build.
+func buildCLI(t *testing.T, fixture string, c catalog, tag string, flags ...string) string {
 	t.Helper()
 	data, err := json.Marshal(c)
 	must(t, err)
@@ -299,7 +301,7 @@ func buildCLI(t *testing.T, fixture string, c catalog, tag string) string {
 	decl := regexp.MustCompile(`const programVersion = "[0-9.]+"`)
 	put(t, fixture, "cmd/gavel/main.go", decl.ReplaceAllString(src, `const programVersion = "`+tag[1:]+`"`))
 	bin := filepath.Join(t.TempDir(), "gavel")
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/gavel")
+	cmd := exec.Command("go", append(append([]string{"build"}, flags...), "-o", bin, "./cmd/gavel")...)
 	cmd.Dir = fixture
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v %s", tag, err, out)
@@ -392,6 +394,100 @@ func TestDevelopmentBuild(t *testing.T) {
 	invoke(t, 0, "update", dir)
 	if info, err := os.Stat(filepath.Join(dir, script)); err != nil || info.Mode().Perm()&0100 == 0 {
 		t.Fatal("update did not restore the script mode", err)
+	}
+}
+
+func TestLabel(t *testing.T) {
+	t.Parallel()
+	setting := func(value string) *debug.BuildInfo {
+		return &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs", Value: "git"}, {Key: "vcs.modified", Value: value}}}
+	}
+	for _, tc := range []struct {
+		info *debug.BuildInfo
+		ok   bool
+		want string
+	}{
+		{setting("true"), true, "v1.2.3+dirty"},
+		{setting("false"), true, "v1.2.3"},
+		{&debug.BuildInfo{}, true, "v1.2.3"},
+		{setting("true"), false, "v1.2.3"},
+		{nil, false, "v1.2.3"},
+	} {
+		if got := labelFrom("v1.2.3", tc.info, tc.ok); got != tc.want {
+			t.Errorf("labelFrom(%v, %v) = %q, want %q", tc.info, tc.ok, got, tc.want)
+		}
+	}
+}
+
+// A build from a changed checkout labels its version and drift's header, and
+// nothing else: help, init, update and drift's findings stay as a clean build's.
+//
+//gavel:serial it changes the environment
+func TestDirtyBuild(t *testing.T) {
+	fixture := cliFixture(t)
+	v := current(t)
+	put(t, fixture, "note.txt", "committed\n")
+	// No VCS settings: the build ignores any checkout around the fixture.
+	plain := buildCLI(t, fixture, releases(), v, "-buildvcs=false")
+	repo(t, fixture)
+	baseline(t, fixture)
+	clean := buildCLI(t, fixture, releases(), v, "-buildvcs=true")
+	put(t, fixture, "note.txt", "changed\n")
+	dirty := buildCLI(t, fixture, releases(), v, "-buildvcs=true")
+	for _, bin := range []struct{ path, want string }{{plain, v}, {clean, v}, {dirty, v + "+dirty"}} {
+		for _, alias := range versionAliases {
+			if code, stdout, stderr := runCLI(t, bin.path, t.TempDir(), alias); code != 0 || stdout != "gavel "+bin.want+"\n" || stderr != "" {
+				t.Fatalf("%s %s: %d %q %q", bin.want, alias, code, stdout, stderr)
+			}
+		}
+		if code, stdout, _ := runCLI(t, bin.path, t.TempDir(), "help"); code != 0 || !strings.HasPrefix(stdout, "gavel "+v+"\n") {
+			t.Fatalf("%s help: %d %q", bin.want, code, stdout)
+		}
+	}
+	dir := repo(t, t.TempDir())
+	owner := "`gavel` " + v + " owns "
+	if code, _, stderr := runCLI(t, dirty, dir, "init", "go"); code != 0 || !strings.Contains(get(t, dir, contract), owner) {
+		t.Fatal("init", code, stderr)
+	}
+	header := "Checking against gavel " + v + "\n"
+	for _, want := range []int{0, 1} {
+		if want == 1 {
+			// Update can repair this drift, so the update below writes.
+			must(t, os.Chmod(filepath.Join(dir, script), 0644))
+		}
+		baseline(t, dir)
+		code, stdout, stderr := runCLI(t, clean, dir, "drift")
+		dcode, dstdout, dstderr := runCLI(t, dirty, dir, "drift")
+		labeled := strings.Replace(stdout, header, "Checking against gavel "+v+"+dirty\n", 1)
+		if code != want || dcode != code || dstderr != stderr || !strings.HasPrefix(stdout, header) || dstdout != labeled ||
+			want == 1 && !strings.Contains(stdout, "drift ") {
+			t.Fatalf("drift %d: clean %d %q %q, dirty %d %q %q", want, code, stdout, stderr, dcode, dstdout, dstderr)
+		}
+	}
+	if code, _, stderr := runCLI(t, dirty, dir, "update"); code != 0 || !strings.Contains(get(t, dir, contract), owner) {
+		t.Fatal("update", code, stderr)
+	}
+	if info, err := os.Stat(filepath.Join(dir, script)); err != nil || info.Mode().Perm()&0100 == 0 {
+		t.Fatal("update did not restore the script mode", err)
+	}
+	if code, stdout, _ := runCLI(t, clean, dir, "drift"); code != 0 {
+		t.Fatal("drift after update", code, stdout)
+	}
+	// A dirty build of a newer release advances the ownership line to its plain version.
+	template := "canon/gavel/ac-template.md"
+	put(t, fixture, template, get(t, fixture, template)+"\nNew release text.\n")
+	c := releases()
+	h, err := fingerprints(os.DirFS(filepath.Join(fixture, "canon")), "v1.0.0")
+	must(t, err)
+	c["v1.0.0"] = h
+	newer := buildCLI(t, fixture, c, "v1.0.0", "-buildvcs=true")
+	if code, stdout, _ := runCLI(t, newer, dir, "version"); code != 0 || stdout != "gavel v1.0.0+dirty\n" {
+		t.Fatal("newer version", code, stdout)
+	}
+	baseline(t, dir)
+	if code, _, stderr := runCLI(t, newer, dir, "update"); code != 0 || installedVersion(get(t, dir, contract)) != "v1.0.0" ||
+		!strings.Contains(get(t, dir, contract), "`gavel` v1.0.0 owns ") {
+		t.Fatal("newer update", code, stderr)
 	}
 }
 

@@ -318,6 +318,20 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   `gavel` would change the project's shared files. After `gavel update`, the new `build.sh` carries
   the new pin.
 
+### The dirty label
+
+- `gavel version`, `-v` and `--version` print `gavel vX.Y.Z+dirty` when Go's build info has
+  `vcs.modified=true`: the binary came from a checkout with uncommitted changes. Drift's
+  `Checking against gavel` line shows the same label.
+- Nothing else uses the label. Help, `gavel build` and every version that `init`, `update` and
+  `drift` compare or write keep the plain version.
+- A binary without a changed checkout prints the plain version. That covers a release, which
+  compiles from the committed tree, `go install ...@vX.Y.Z`, which stamps no VCS settings, and
+  `go build -buildvcs=false`.
+- The drift notice accepts only a plain version reply, so it stays silent for a dirty build.
+- Only `gavel`'s own build accepts the label in its version check, so that build passes in a
+  changed checkout. Every other utility's check, and the release check in `build.sh`, stay exact.
+
 ## From request to release
 
 The [root agreement](AGENTS.md) governs work here. The Director is the person who requests the

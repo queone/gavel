@@ -2,6 +2,26 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.36.0
+
+Added:
+- `gavel version` prints `gavel vX.Y.Z+dirty` when Go's build info says the binary came from a checkout
+  with uncommitted changes. Drift's `Checking against gavel` line shows the same label. A release, or
+  `go install ...@vX.Y.Z`, still prints the plain version.
+
+Decisions:
+- The label is for display only. Help, `gavel build`, and every version that init, update and drift
+  compare or write keep the plain version.
+- The build's drift notice accepts only a plain version reply, so it stays silent for a dirty build.
+  This closes the v0.35.0 risk of a notice that no release would raise.
+- Only `gavel`'s own build accepts the label in its version check, and only for the `gavel` utility.
+  Other utilities and the release check in `build.sh` stay exact. The Go launcher's pin moves to v0.36.0.
+
+Risks:
+- After release, check that the released binary prints `gavel v0.36.0`, with no label.
+- No test fails if the build passes the wrong flag to its version matcher. A build in a changed
+  `gavel` checkout covers it by hand.
+
 ## v0.35.0
 
 Added:

@@ -10,7 +10,7 @@ import (
 	"github.com/queone/gavel/internal/gavel"
 )
 
-const programVersion = "0.35.0"
+const programVersion = "0.36.0"
 
 const description = `Install, update and check shared project files
 github.com/queone/gavel
@@ -78,7 +78,7 @@ func main() {
 				fmt.Fprintf(os.Stderr, "gavel: no fingerprints for %s; before prep, run GAVEL_INDEX=%s go test ./internal/gavel -run '^TestReleaseIndex$' -count=1; after a failed release, roll forward as README.md says\n", version, version)
 				os.Exit(2)
 			}
-			fmt.Println("gavel", version)
+			fmt.Println("gavel", gavel.Label(version))
 			return
 		case "-h", "-?", "--help", "help":
 			info, err := os.Stdout.Stat()

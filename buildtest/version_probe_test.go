@@ -53,6 +53,7 @@ if IFS= read -r line; then echo 'unexpected input' >&2; exit 3; fi
 case "$BEHAVIOR" in
   exit) exit 124 ;;
   wrong) echo wrong; exit 0 ;;
+  dirty) printf 'sample v1.2.3+dirty\n'; exit 0 ;;
   noisy) echo noisy >&2 ;;
 esac
 printf 'sample v1.2.3\n'
@@ -60,7 +61,8 @@ printf 'sample v1.2.3\n'
 			writeBuildFixture(t, filepath.Join(dir, "sample"), []byte(utility), 0755)
 			writeBuildFixture(t, filepath.Join(dir, "release/sample"), []byte(utility), 0755)
 			for _, result := range []struct{ behavior, want string }{
-				{"valid", ""}, {"exit", tc.exit}, {"wrong", tc.wrong}, {"noisy", tc.noisy},
+				// A release builds from a clean checkout, so its check rejects the +dirty label.
+				{"valid", ""}, {"exit", tc.exit}, {"wrong", tc.wrong}, {"dirty", tc.wrong}, {"noisy", tc.noisy},
 			} {
 				t.Run(result.behavior, func(t *testing.T) {
 					ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)

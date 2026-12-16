@@ -34,6 +34,14 @@ func (b *builder) probeDir(kind string) (string, error) {
 	return os.MkdirTemp(root, "gavel-"+kind+".")
 }
 
+// versionMatches reports whether out is exactly want and a newline. For the
+// gavel utility in gavel's own build, worktree, it also accepts
+// want+"+dirty", which gavel version prints when built from a checkout with
+// uncommitted changes.
+func versionMatches(out, utility, want string, worktree bool) bool {
+	return out == want+"\n" || worktree && utility == "gavel" && out == want+"+dirty\n"
+}
+
 // validateVersion checks that the compiled utility's --version prints exactly
 // "<utility> v<version>" on standard output, nothing on standard error, and
 // exits 0 within 5 seconds.
@@ -74,7 +82,7 @@ func (b *builder) validateVersion(binary, utility, declared string) error {
 		return fmt.Errorf("utility %s: --version failed with exit status %d; implement --version to print %s", utility, code, want)
 	}
 	out, _ := os.ReadFile(stdout)
-	if string(out) != want+"\n" {
+	if !versionMatches(string(out), utility, want, b.worktree) {
 		return fmt.Errorf("utility %s: --version output %s; expected exactly %s on stdout; print the v form and rebuild",
 			utility, goQuote(strings.ReplaceAll(string(out), "\n", " ")), goQuote(want))
 	}

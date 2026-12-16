@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 26
+Highest IE number used: 27
 
 ### Deferred
 
@@ -68,5 +68,6 @@ Highest IE number used: 26
   finds a new case of a kind you fixed, reassess the design: show why your fix closes the kind, or ask the
   Director." Named mistake: review rounds 4 to 8 of AC 33, the Go build move.
 
-- IE26: Make gavel version show a build from a changed checkout, such as v0.35.0+dirty, from Go's build
-  info. Then drift output shows it is not a release, and the build's drift notice stays silent for it.
+- IE27: Have the index writer also move the root AGENTS.md ownership line when the release changes the
+  root's shared text, so no agent edits AGENTS.md by hand. Then drop the clause "this edit needs no separate
+  approval" from the root-identity rule.

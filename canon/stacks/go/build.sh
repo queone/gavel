@@ -143,7 +143,7 @@ _validate_release_message() { # $1=prefix $2=message
 # --- build launcher ---
 # gavel build runs the build. _build_pin names the gavel version that builds
 # this repository; it moves only in a release that changes what gavel build does.
-_build_pin=v0.34.0
+_build_pin=v0.36.0
 _build_stack=go
 _build_module=github.com/queone/gavel
 

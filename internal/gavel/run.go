@@ -263,7 +263,7 @@ func (r *run) execute(args []string) {
 		r.project(root, args[0])
 	case "update", "drift":
 		if r.command == "drift" {
-			fmt.Fprintln(r.out, "Checking against gavel", r.version)
+			fmt.Fprintln(r.out, "Checking against gavel", Label(r.version))
 		}
 		if len(args) == 0 {
 			args = []string{"."}
