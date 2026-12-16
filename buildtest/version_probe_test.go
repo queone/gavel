@@ -33,60 +33,6 @@ fi
 wait "$child"
 `
 
-func TestVersionProbeOutput(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		stack, call, exit, wrong, noisy string
-	}{
-		{"go", `_validate_utility_version_output "$PWD/sample" sample 1.2.3`, "exit status 124", "expected exactly", "wrote diagnostics to stderr"},
-	} {
-		t.Run(tc.stack, func(t *testing.T) {
-			dir := t.TempDir()
-			writeBuildFixture(t, filepath.Join(dir, "build.sh"), mustRead(t, canonPath("stacks/"+tc.stack+"/build.sh")), 0755)
-			const utility = `#!/bin/sh
-if IFS= read -r line; then echo 'unexpected input' >&2; exit 3; fi
-case "$BEHAVIOR" in
-  exit) exit 124 ;;
-  wrong) echo wrong; exit 0 ;;
-  dirty) printf 'sample v1.2.3+dirty\n'; exit 0 ;;
-  noisy) echo noisy >&2 ;;
-esac
-printf 'sample v1.2.3\n'
-`
-			writeBuildFixture(t, filepath.Join(dir, "sample"), []byte(utility), 0755)
-			writeBuildFixture(t, filepath.Join(dir, "release/sample"), []byte(utility), 0755)
-			for _, result := range []struct{ behavior, want string }{
-				// A release builds from a clean checkout, so its check rejects the +dirty label.
-				{"valid", ""}, {"exit", tc.exit}, {"wrong", tc.wrong}, {"dirty", tc.wrong}, {"noisy", tc.noisy},
-			} {
-				t.Run(result.behavior, func(t *testing.T) {
-					ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-					defer cancel()
-					script := `source ./build.sh
-_color_init
-trap 'exit 129' HUP
-trap '' TERM
-before=$(trap -p HUP INT TERM)
-status=0
-` + tc.call + ` || status=$?
-[[ $(trap -p HUP INT TERM) == "$before" ]] || exit 97
-exit "$status"`
-					cmd := exec.CommandContext(ctx, bash5, "-c", script)
-					cmd.Dir = dir
-					cmd.Env = append(environWithout(t, sandboxMarker), "BEHAVIOR="+result.behavior, "NO_COLOR=1")
-					cmd.Stdin = strings.NewReader("piped input\n")
-					cmd.WaitDelay = time.Second
-					out, err := cmd.CombinedOutput()
-					if (err == nil) != (result.want == "") || !strings.Contains(string(out), result.want) ||
-						ctx.Err() != nil || cmd.ProcessState.ExitCode() == 97 || bytes.Contains(out, []byte("timed out")) {
-						t.Fatalf("unexpected probe result: %v\n%s", err, out)
-					}
-				})
-			}
-		})
-	}
-}
-
 // TestVersionProbeDeadline runs before the parallel tests and alone, so its
 // timing checks hold; each case has its own fixture and runs in parallel.
 //

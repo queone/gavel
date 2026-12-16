@@ -25,13 +25,13 @@ func TestHelperClosure(t *testing.T) {
 func TestHelperClosureRejectsMutations(t *testing.T) {
 	t.Parallel()
 	script := string(masterScript(t))
-	removed := strings.Replace(script, "_extract_program_version() {", "extract_program_version_removed() {", 1)
+	removed := strings.Replace(script, "_go_module() {", "go_module_removed() {", 1)
 	if removed == script {
 		t.Fatal("definition-removal mutation did not change the script")
 	}
 	mutations := map[string]string{
 		"definition removed":          removed,
-		"definition duplicated":       script + "\n_extract_program_version() { :; }\n",
+		"definition duplicated":       script + "\n_go_module() { :; }\n",
 		"direct call":                 script + "\n_missing_helper\n",
 		"command-boundary call":       script + "\ntrue && _missing_helper\n",
 		"conditional call":            script + "\nif ! _missing_helper; then :; fi\n",

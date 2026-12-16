@@ -3,7 +3,6 @@ package buildtest
 import (
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -85,40 +84,5 @@ func TestGoBuildUnderSandboxMarkerInstallsIntoTemporaryFolder(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(f.tmpRoot); err != nil || len(entries) != 1 || entries[0].Name() != private {
 		t.Fatalf("expected only %s after the build, got %v, %v", private, entries, err)
-	}
-}
-
-// TestGoReleaseSignalCleansOwnedOutputs sends TERM from inside a release's
-// compile step, so the release's own trap must remove the owned folder and the
-// install staging file, then exit 143.
-func TestGoReleaseSignalCleansOwnedOutputs(t *testing.T) {
-	t.Parallel()
-	dir, remote := t.TempDir(), filepath.Join(t.TempDir(), "origin.git")
-	prepareReleaseFixture(t, dir, "1.0.0", "AC29 release", remote)
-	tmpRoot, staging := filepath.Join(t.TempDir(), "tmp"), filepath.Join(t.TempDir(), ".gavel-install-widget.fixture")
-	if err := os.Mkdir(tmpRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bash5, "-c", `source ./build.sh
-_color_init
-_rel_assume_yes=1
-_release_compile_validate_install() {
-  : >"$_build_owned_dir/widget"
-  : >"$INSTALL_STAGING"
-  _build_install_temps=("$INSTALL_STAGING")
-  kill -TERM $$
-}
-rel_run v1.0.0 'AC29 release'
-exit 99
-`)
-	cmd.Dir = dir
-	cmd.Env = append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb", "TMPDIR="+tmpRoot, "INSTALL_STAGING="+staging)
-	out, _ := cmd.CombinedOutput()
-	if exit := cmd.ProcessState.ExitCode(); exit != 143 {
-		t.Fatalf("release signal exit=%d want=143 output=%s", exit, out)
-	}
-	assertEmptyDir(t, tmpRoot)
-	if _, err := os.Lstat(staging); !os.IsNotExist(err) {
-		t.Fatalf("the install staging file remains after the signal: %v", err)
 	}
 }

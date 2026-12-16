@@ -159,9 +159,8 @@ dated `vYY.MM.DDa` tags.
 
 ### Shared prep and release checks
 
-The Go script still holds six sections for the identifier scan, plan check, changelog checks, AC
-cleanup, clean-tag check and release code, but no command runs them. Prep and release for every
-stack run the Go port of those sections in `gavel build`, with the same checks.
+No master holds Bash checks, prep or release code. Every stack runs the identifier scan, plan check,
+changelog checks, AC cleanup, clean-tag check and release in `gavel build`, which ported them from Bash.
 The identifier scan waits for
 `git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
 even if it returned some paths. Git lists only candidate Markdown paths. The scan
@@ -235,8 +234,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 ### Builds through `gavel build`
 
 - Every command of every stack, prep and the release included, runs the launcher, which passes the
-  script's arguments to `gavel build <stack> <pin>`. The four launchers differ only in their `_build_stack` line, and all
-  pin the same `gavel`.
+  script's arguments to `gavel build <stack> <pin>`. The four launchers differ only in their two header lines and
+  their `_build_stack` line, and all pin the same `gavel`.
 - `_build_pin` names a `gavel` release. The launcher runs its own copy from
   `${XDG_CACHE_HOME:-$HOME/.cache}/gavel/<pin>/<uname -s>-<uname -m>/gavel`, or `gavel.exe` on
   Windows. It never runs a `gavel` found on `PATH`. The launcher checks the `gavel` cache

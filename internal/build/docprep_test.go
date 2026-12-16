@@ -93,6 +93,9 @@ func TestDocPrepClasses(t *testing.T) {
 		{"patch", "v1.2.3", "v1.2.4", "PATCH"},
 		{"dated", "v1.2.3", "v26.12.14a", "dated release"},
 		{"after dated", "v26.12.14a", "v1.0.0", "first release"},
+		{"other tag", "release-1", "v1.0.0", "first release"},
+		{"huge major", "v1.2.3", "v18446744073709551617.3.0", "MAJOR"},
+		{"leading zero tag", "v1.02.3", "v1.2.4", "first release"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -308,11 +311,13 @@ func TestDocPrepRefusals(t *testing.T) {
 func TestDocPrepReferences(t *testing.T) {
 	t.Parallel()
 	for message, want := range map[string][]string{
-		"Fix MAC12 pages (AC3)": {"3"},
-		"AC1-AC2,AC1 AC10":      {"1", "2", "10"},
-		"AC2AC3 xAC4 AC5_ AC6é": {"6"},
-		"AC007 and AC7":         {"007"},
-		"update":                nil,
+		"Fix MAC12 pages (AC3)":           {"3"},
+		"AC1-AC2,AC1 AC10":                {"1", "2", "10"},
+		"AC2AC3 xAC4 AC5_ AC6é":           {"6"},
+		"AC007 and AC7":                   {"007"},
+		"AC71+AC70+AC71 delivered result": {"70", "71"},
+		"Fix the café menu →AC70":         {"70"},
+		"update":                          nil,
 	} {
 		if got := acRefs(message); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", message, got, want)
@@ -321,6 +326,12 @@ func TestDocPrepReferences(t *testing.T) {
 	f := newPrepFix(t, true)
 	writeFiles(t, f.dir, map[string]string{"gavel/ac3-a.md": "a", "gavel/ac12-b.md": "b", "gavel/ac-template.md": "t", "gavel/ac3x-c.md": "c"})
 	if got, want := f.dirBuilder().findACFiles([]string{"3"}), []string{filepath.Join(f.dir, "gavel", "ac3-a.md")}; !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	writeFiles(t, f.dir, map[string]string{"gavel/ac70-first.md": "a", "gavel/ac71-second.md": "b", "gavel/ac72-unrelated.md": "c"})
+	got, want := f.dirBuilder().findACFiles(acRefs("AC71+AC70+AC71 delivered result")),
+		[]string{filepath.Join(f.dir, "gavel", "ac70-first.md"), filepath.Join(f.dir, "gavel", "ac71-second.md")}
+	if !slices.Equal(got, want) {
 		t.Fatalf("%q, want %q", got, want)
 	}
 }

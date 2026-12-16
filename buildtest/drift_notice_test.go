@@ -36,8 +36,6 @@ const fakeNetwork = "#!/bin/sh\nprintf 'network %s\\n' \"$0\" >>\"$TRACE\"\nexit
 const noticeHarness = `source ./build.sh
 _stub() { printf 'handler %s\n' "$*" >>"$TRACE"; printf 'handler out\n'; printf 'handler err\n' >&2; return "$HANDLER_STATUS"; }
 build_launch() { _stub build_launch "$@"; }
-prep_main() { _stub prep_main "$@"; }
-rel_main() { _stub rel_main "$@"; }
 main "$@"
 `
 
@@ -259,12 +257,6 @@ func TestDriftNotice(t *testing.T) {
 		}
 		for _, args := range [][]string{nil, {"-h"}, {"--markdown"}, {"-v"}, {"prep", "v1.2.3", "Ship it"}, {"v1.2.3", "Ship it", "--tree=abc"}} {
 			call := strings.TrimSpace(build + " " + strings.Join(args, " "))
-			switch {
-			case len(args) > 0 && args[0] == "prep" && !prepInGavel(stack):
-				call = "prep_main " + strings.Join(args[1:], " ")
-			case len(args) > 0 && args[0] == "v1.2.3" && !prepInGavel(stack):
-				call = "rel_main " + strings.Join(args, " ")
-			}
 			t.Run("dispatch "+call, func(t *testing.T) {
 				t.Parallel()
 				runNotice(t, master, drifted, call, args...)

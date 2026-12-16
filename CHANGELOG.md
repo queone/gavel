@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.47.0 | Cut the Go build.sh to the launcher; race-test one flaky package (AC47) |
 | 0.46.0 | Run Go prep and release in gavel, reading go.mod with Go's parser (AC46) |
 | 0.45.0 | Run Rust prep and release in gavel with no prep build (AC45) |
 | 0.44.0 | Run Swift prep and release in gavel with no prep build (AC44) |

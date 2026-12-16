@@ -137,7 +137,8 @@ code, so convert the tests in the change that updates a Go project:
 2. Call `t.Parallel()` in each named test. Mark a test serial instead, with
    `//gavel:serial <what it changes>` on the line right above its `func` line, when it changes the
    environment, the working folder or package state, itself or through a helper.
-3. Run `go test -race -count=3 ./...` once in each module, the children's too.
+3. When a test of a package starts failing at random, run `go test -race` on that package.
+   A race run over a whole large module can take more than an hour.
 4. When a parallel run exposes a real bug, mark that test serial and name the bug as its reason.
    Record the bug in the project's `plan.md`, and fix it later.
 

@@ -139,18 +139,6 @@ func TestMarkdownListing(t *testing.T) {
 				})
 			}
 		}
-		const scan = "source ./build.sh; _color_init; _bare_id_check"
-		t.Run("outside Git", func(t *testing.T) {
-			if prepInGavel(stack) {
-				t.Skip(docScanMoved)
-			}
-			dir := t.TempDir()
-			writeBuildFixture(t, filepath.Join(dir, "build.sh"), master, 0o755)
-			writeBuildFixture(t, filepath.Join(dir, "gavel/a guide.md"), []byte("See AC7\n"), 0o644)
-			if out, err := run(t, dir, "", "-c", scan); err == nil || !strings.Contains(out, bareIDFinding("gavel/a guide.md", 1, "AC7")) {
-				t.Fatal(err, out)
-			}
-		})
 		t.Run("unreadable directory outside Git", func(t *testing.T) {
 			if os.Geteuid() == 0 {
 				t.Skip("root can list a locked directory")
@@ -168,9 +156,9 @@ func TestMarkdownListing(t *testing.T) {
 				}
 			})
 			if stack == "swift" {
-				// The Swift build requires a worktree for source discovery before
-				// the scan, and the master has no Bash scan.
-				t.Skip(docScanMoved)
+				// The Swift build requires a work tree for source discovery before
+				// the scan.
+				t.Skip("the Swift build needs a work tree before the scan")
 			}
 			out, err := run(t, dir, "", "./build.sh")
 			if err == nil || !strings.Contains(out, "locked") || !strings.Contains(out, listFailure) || strings.Contains(out, bareIDCleanLine) {
@@ -192,8 +180,6 @@ func TestMarkdownListing(t *testing.T) {
 		})
 	})
 }
-
-const scanMarkdown = "source ./build.sh; _color_init; _bare_id_check"
 
 func scanFixture(t *testing.T, master []byte) string {
 	t.Helper()
@@ -222,15 +208,12 @@ func denyListing(t *testing.T, dir string) {
 	}
 }
 
-// docScanMoved names why a case that calls the Bash scan skips DOC and Swift.
-const docScanMoved = "the DOC and Swift masters have no Bash scan; gavel runs it, see internal/build/markdown_test.go"
-
 func TestMarkdownPermissions(t *testing.T) {
 	t.Parallel()
-	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if prepInGavel(stack) {
-			t.Skip(docScanMoved)
-		}
+	// gavel runs the same scan for every stack; the DOC build runs only the
+	// Markdown checks, with or without Git.
+	master := docMaster(t)
+	{
 		for _, kind := range []string{"untracked", "ignored", "tracked under ignored parent"} {
 			t.Run(kind, func(t *testing.T) {
 				dir := scanFixture(t, master)
@@ -249,7 +232,7 @@ func TestMarkdownPermissions(t *testing.T) {
 				if strings.Contains(string(list), path+"\x00") != tracked {
 					t.Fatalf("unexpected Git listing %q", list)
 				}
-				out, err := run(t, dir, "", "-c", scanMarkdown)
+				out, err := run(t, dir, "", "./build.sh")
 				if kind == "ignored" {
 					if err != nil || !strings.Contains(out, bareIDCleanLine) {
 						t.Fatal(err, out)
@@ -262,7 +245,7 @@ func TestMarkdownPermissions(t *testing.T) {
 				if err := os.Chmod(locked, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if out, err := run(t, dir, "", "-c", scanMarkdown); err == nil || !strings.Contains(out, bareIDFinding(path, 1, "AC7")) {
+				if out, err := run(t, dir, "", "./build.sh"); err == nil || !strings.Contains(out, bareIDFinding(path, 1, "AC7")) {
 					t.Fatal(err, out)
 				}
 			})
@@ -278,7 +261,7 @@ func TestMarkdownPermissions(t *testing.T) {
 			if err := os.Symlink("../other/file.md", link); err != nil {
 				t.Fatal(err)
 			}
-			if out, err := run(t, dir, "", "-c", scanMarkdown); err != nil || !strings.Contains(out, bareIDCleanLine) {
+			if out, err := run(t, dir, "", "./build.sh"); err != nil || !strings.Contains(out, bareIDCleanLine) {
 				t.Fatal(err, out)
 			}
 		})
@@ -291,19 +274,19 @@ func TestMarkdownPermissions(t *testing.T) {
 			if _, err := os.ReadFile(file); err == nil {
 				t.Skip("file remains readable, rerun unprivileged for the release gate")
 			}
-			if out, err := run(t, dir, "", "-c", scanMarkdown); err == nil || !strings.Contains(out, "reading Markdown failed") || strings.Contains(out, listFailure) {
+			if out, err := run(t, dir, "", "./build.sh"); err == nil || !strings.Contains(out, "reading Markdown failed") || strings.Contains(out, listFailure) {
 				t.Fatal(err, out)
 			}
 		})
-	})
+	}
 }
 
 func TestMarkdownGitDiagnostics(t *testing.T) {
 	t.Parallel()
-	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if prepInGavel(stack) {
-			t.Skip(docScanMoved)
-		}
+	// gavel runs the same scan for every stack; the DOC build runs only the
+	// Markdown checks, with or without Git.
+	master := docMaster(t)
+	{
 		dir := scanFixture(t, master)
 		const name = "gavel/sub/a guide\nmore.md"
 		writeBuildFixture(t, filepath.Join(dir, name), []byte("AC7\n"), 0o644)
@@ -322,7 +305,7 @@ func TestMarkdownGitDiagnostics(t *testing.T) {
 				audit := filepath.Join(t.TempDir(), "commands")
 				setVar(t, "AUDIT_SCAN", audit)
 				trace := stubMarkdownList(t, "scan", mode, map[string]string{"find": "#!/bin/sh\necho find >>\"$AUDIT_SCAN\"\nexit 1\n"})
-				out, err := run(t, dir, "", "-c", scanMarkdown)
+				out, err := run(t, dir, "", "./build.sh")
 				if commands := string(mustRead(t, audit)); commands != "ls-files\n" {
 					t.Fatalf("expected only one Git listing, got %q", commands)
 				}
@@ -344,20 +327,20 @@ func TestMarkdownGitDiagnostics(t *testing.T) {
 		for _, key := range []string{"GIT_LITERAL_PATHSPECS", "GIT_ICASE_PATHSPECS"} {
 			t.Run(key, func(t *testing.T) {
 				setVar(t, key, "1")
-				if out, err := run(t, dir, "", "-c", scanMarkdown); err == nil || !strings.Contains(out, bareIDFinding(mixed, 1, "AC7")) {
+				if out, err := run(t, dir, "", "./build.sh"); err == nil || !strings.Contains(out, bareIDFinding(mixed, 1, "AC7")) {
 					t.Fatal(err, out)
 				}
 			})
 		}
-	})
+	}
 }
 
 func TestMarkdownGitTrace(t *testing.T) {
 	t.Parallel()
-	eachMaster(t, func(t *testing.T, stack string, master []byte) {
-		if prepInGavel(stack) {
-			t.Skip(docScanMoved)
-		}
+	// gavel runs the same scan for every stack; the DOC build runs only the
+	// Markdown checks, with or without Git.
+	master := docMaster(t)
+	{
 		dir := scanFixture(t, master)
 		before := pathSnapshot(t, dir)
 		for _, key := range []string{"GIT_TRACE", "GIT_TRACE2"} {
@@ -374,7 +357,7 @@ func TestMarkdownGitTrace(t *testing.T) {
 					for _, mode := range []string{"real", "warning", "warn"} {
 						setVar(t, "LIST_MODE", mode)
 						writeBuildFixture(t, path, nil, 0o600)
-						out, err := run(t, dir, "", "-c", `exec 3>>"$1"; `+scanMarkdown, "scan", path)
+						out, err := run(t, dir, "", "-c", `exec 3>>"$1"; ./build.sh`, "scan", path)
 						pass := mode == "real"
 						if (err == nil) != pass || strings.Contains(out, bareIDCleanLine) != pass || before != pathSnapshot(t, dir) {
 							t.Fatal(mode, err, out)
@@ -393,7 +376,7 @@ func TestMarkdownGitTrace(t *testing.T) {
 				})
 			}
 		}
-	})
+	}
 }
 
 func TestMarkdownChangeLists(t *testing.T) {
@@ -560,18 +543,18 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 	}
 	scan := func(t *testing.T, label, dir, places string, want ...[]string) {
 		t.Helper()
-		out, err := sourceMaster(t, dir, "", "", "_bare_id_check")
+		out, err := run(t, dir, "", "./build.sh")
 		all := slices.Concat(want...)
 		slices.Sort(all)
 		if got := bareIDFindings(out); !slices.Equal(got, all) {
-			t.Fatalf("%s findings:\n%s\nwant:\n%s", label, strings.Join(got, "\n"), strings.Join(all, "\n"))
+			t.Fatalf("%s findings:\n%s\nwant:\n%s\noutput:\n%s", label, strings.Join(got, "\n"), strings.Join(all, "\n"), out)
 		}
 		if err == nil || !strings.Contains(out, fmt.Sprintf("bare identifier scan found %d issue(s)%s", len(all), places)) || !strings.HasPrefix(out, bareIDStepHeader+"\n") {
 			t.Fatalf("%s scan did not fail with its header and count line: err=%v\n%s", label, err, out)
 		}
 	}
 	write := func(dir string, extra map[string]string) {
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), docMaster(t), 0o755)
 		for _, set := range []map[string]string{files, extra} {
 			for path, body := range set {
 				writeBuildFixture(t, filepath.Join(dir, filepath.FromSlash(path)), []byte(body), 0o644)
@@ -610,7 +593,8 @@ func TestBareIdentifierScanFindsOnlyDisallowedIdentifiers(t *testing.T) {
 	} {
 		writeBuildFixture(t, filepath.Join(repo, filepath.FromSlash(path)), []byte(body), 0o644)
 	}
-	if out, err := sourceMaster(t, repo, "", "", "_bare_id_check"); err != nil || !strings.Contains(out, bareIDCleanLine+"\n") || len(bareIDFindings(out)) != 0 {
+	// The plan.md check after the scan fails on this plan.md; only the scan counts here.
+	if out, err := run(t, repo, "", "./build.sh"); !strings.HasPrefix(out, bareIDStepHeader+"\n"+bareIDCleanLine+"\n") || len(bareIDFindings(out)) != 0 {
 		t.Fatalf("clean scan: err=%v\n%s", err, out)
 	}
 }
@@ -752,9 +736,10 @@ func TestPlanCheck(t *testing.T) {
 	t.Run("outside Git", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
+		// The Go build refuses --markdown outside Git; the DOC build checks plan.md there.
+		writeBuildFixture(t, filepath.Join(dir, "build.sh"), docMaster(t), 0o755)
 		writeBuildFixture(t, filepath.Join(dir, "plan.md"), []byte(planHead(3)+items+"\n- IE3: Three.\n"), 0o644)
-		cmd := exec.Command(bash5, "-c", "source ./build.sh\n_color_init\n_plan_check\n")
+		cmd := exec.Command(bash5, "./build.sh")
 		cmd.Dir = dir
 		// The ceiling keeps Git from finding a repository above the fixture.
 		cmd.Env = append(environWithout(t), "NO_COLOR=1", "TERM=dumb", "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))

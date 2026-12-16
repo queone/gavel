@@ -1,40 +1,11 @@
 package buildtest
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// TestReleaseMessageByteBoundary checks that prep takes a message of 80 bytes
-// and refuses 81, counting bytes, not characters, before it reads Git state.
-func TestReleaseMessageByteBoundary(t *testing.T) {
-	t.Parallel()
-	script := masterScript(t)
-	if !bytes.Contains(script, []byte("Release message must be 80 bytes or fewer.")) || !bytes.Contains(script, []byte("message must be 80 bytes or fewer")) || bytes.Contains(script, []byte("80 characters")) {
-		t.Fatal("the master's help or error text does not state the byte limit")
-	}
-	dir := t.TempDir()
-	writeBuildFixture(t, filepath.Join(dir, "build.sh"), script, 0o755)
-	const probe = `probe() {
-  local reached=0
-  _prep_validate_git_state() { reached=1; return 1; }
-  prep_run 1 v1.2.3 "$1" >/dev/null 2>&1 || true
-  [ "$reached" -eq "$2" ]
-}
-probe "$1" 1 || exit 10
-probe "$2" 0 || exit 11
-probe "$3" 1 || exit 12
-probe "$4" 0 || exit 13
-`
-	multibyte80, multibyte82 := strings.Repeat("é", 40), strings.Repeat("é", 41)
-	out, err := run(t, dir, "", "-c", "source ./build.sh\n"+probe, "_", strings.Repeat("a", 80), strings.Repeat("a", 81), multibyte80, multibyte82)
-	if err != nil {
-		t.Fatalf("byte-boundary probe: %v: %s", err, out)
-	}
-}
 
 // TestPrepChangelogChecks checks that prep and its dry run stop before any
 // write on a missing, misshapen, or already released CHANGELOG, and pass when

@@ -109,35 +109,6 @@ func TestPrepReleasesDirectChanges(t *testing.T) {
 	}
 }
 
-func TestPrepSelectsCompositeACReferences(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
-	for _, name := range []string{"ac70-first.md", "ac71-second.md", "ac72-unrelated.md"} {
-		writeBuildFixture(t, filepath.Join(dir, "gavel", name), []byte("fixture\n"), 0o644)
-	}
-	for _, tc := range []struct{ message, want string }{
-		{"AC71+AC70+AC71 delivered result", "refs:\n70\n71\nfiles:\ngavel/ac70-first.md\ngavel/ac71-second.md\n"},
-		{"fix help typo", "refs:\n\nfiles:\n"},
-		// An AC number glued to a letter, digit, or underscore is part of a word.
-		{"Fix MAC12 decoding, AC70", "refs:\n70\nfiles:\ngavel/ac70-first.md\n"},
-		{"Rename AC70x and AC71_old", "refs:\n\nfiles:\n"},
-		{"Fix the café menu →AC70", "refs:\n70\nfiles:\ngavel/ac70-first.md\n"},
-	} {
-		// A UTF-8 locale, as in a user's shell, makes byte tools refuse a non-ASCII message.
-		out, err := run(t, dir, "", "-c", `export LC_ALL=en_US.UTF-8
-source ./build.sh
-refs=$(_prep_parse_ac_refs "$1")
-printf 'refs:\n%s\nfiles:\n' "$refs"
-_prep_find_ac_files "$PWD" "$refs" | sed "s|$PWD/||"
-_prep_validate_ac_selection "$PWD" "$refs" "$(_prep_find_ac_files "$PWD" "$refs")"
-`, "_", tc.message)
-		if err != nil || out != tc.want {
-			t.Fatalf("%q: %v\ngot:\n%s\nwant:\n%s", tc.message, err, out, tc.want)
-		}
-	}
-}
-
 // TestPrepDeletesACAndReportsClass checks that prep deletes the named AC once,
 // reports it, and ends with the Package report for the class against the last
 // tag, while a dry run ends with the release command and no report.
@@ -158,27 +129,6 @@ func TestPrepDeletesACAndReportsClass(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "gavel", "ac29-fixture.md")); !os.IsNotExist(err) || strings.Count(out, "prep: deleted ") != 1 || !regexp.MustCompile(`(?m)^prep: deleted /\S+/gavel/ac29-fixture\.md$`).MatchString(out) {
 		t.Fatalf("prep did not delete and report the AC once: %v\n%s", err, out)
-	}
-	for _, tc := range []struct{ tag, version, class string }{
-		{"v1.2.3", "v2.0.0", "MAJOR"},
-		{"v1.2.3", "v1.3.0", "MINOR"},
-		{"v1.2.3", "v1.2.4", "PATCH"},
-		{"", "v1.0.0", "first release"},
-		{"release-1", "v1.0.0", "first release"},
-		{"v1.2.3", "v26.12.08a", "dated release"},
-		{"v1.2.3", "v18446744073709551617.3.0", "MAJOR"},
-		{"v1.02.3", "v1.2.4", "first release"},
-	} {
-		dir := t.TempDir()
-		writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
-		gitCommitAll(t, dir)
-		if tc.tag != "" {
-			gitFixture(t, dir, "tag", tc.tag)
-		}
-		out, err := run(t, dir, "", "-c", "source ./build.sh\n_prep_after_tree=TREE\n_prep_emit_package_report \"$1\" \"$2\"\n", "_", tc.version, "it's ready")
-		if want := "\nPackage complete: " + tc.version + ", " + tc.class + " because <reason>.\n\nRun below to release:\n./build.sh " + tc.version + " 'it'\\''s ready' --tree=TREE\n"; err != nil || out != want {
-			t.Errorf("tag %q version %s: %v\ngot  %q\nwant %q", tc.tag, tc.version, err, out, want)
-		}
 	}
 }
 
@@ -249,15 +199,10 @@ func TestPrepRefusals(t *testing.T) {
 			t.Skip("root ignores unreadable and read-only fixtures")
 		}
 	}
-	wrap := func(fn, extra string) string {
-		return `eval "$(declare -f ` + fn + ` | sed '1s/` + fn + `/_original/')"
-` + fn + `() { _original "$@"; ` + extra + `; }
-`
-	}
 	for _, tc := range []struct {
 		name, message string
 		setup         func(t *testing.T, dir string)
-		probe, want   string
+		want          string
 		unchanged     bool
 		// restores marks a failure after prep began writing: prep prints a
 		// restore command, and running it brings back every planned file.
@@ -301,14 +246,6 @@ func TestPrepRefusals(t *testing.T) {
 			}
 			t.Cleanup(func() { os.Chmod(gavel, 0o755) })
 		}, want: "/gavel/ac29-fixture.md: failed", restores: true},
-		// The AC file is untracked, with content no commit holds, as when it
-		// was written in this batch.
-		{name: "unexpected path after writes", setup: func(t *testing.T, dir string) {
-			gitFixture(t, dir, "rm", "-q", "--cached", "gavel/ac29-fixture.md")
-			gitFixture(t, dir, "commit", "-qm", "untrack the AC file")
-			writeBuildFixture(t, filepath.Join(dir, "gavel/ac29-fixture.md"), []byte("written in this batch\n"), 0o644)
-		}, probe: wrap("_prep_apply_changelog_insert", `printf 'unexpected\n' >> notes.txt`),
-			want: "resulting paths differ from the planned transformations", restores: true, acGone: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -329,7 +266,7 @@ func TestPrepRefusals(t *testing.T) {
 			if err := os.Mkdir(tmpRoot, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			out, err := run(t, dir, "", "-c", "export TMPDIR="+shellQuote(tmpRoot)+"\nsource ./build.sh\n_color_init\n"+tc.probe+`prep_main v1.2.3 "$1"`+"\n", "_", message)
+			out, err := run(t, dir, "", "-c", "export TMPDIR="+shellQuote(tmpRoot)+"\n./build.sh prep v1.2.3 \"$1\"\n", "_", message)
 			if err == nil || !strings.Contains(out, tc.want) || strings.Contains(out, "Run below to release:") || strings.Contains(out, "Package complete:") {
 				t.Fatalf("prep did not refuse with %q: %v\n%s", tc.want, err, out)
 			}

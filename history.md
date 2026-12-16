@@ -2,6 +2,31 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.47.0
+
+Changed:
+- The Go master `build.sh` is now the shared launcher: the DOC master with a Go header and
+  `_build_stack=go`. Its unused Bash prep, release and check code is gone, so the file drops from 2,963
+  lines to 264. A Go project gets the short script at its next `gavel update`, with no change in behavior.
+- No master holds Bash checks, prep or release code now. All four masters differ only in their header lines
+  and their `_build_stack` line, and all pin the same `gavel`.
+- The `buildtest/` cases that ran the removed Bash are gone. Go unit tests in `internal/build` cover each
+  failure they checked, with new tests for the help rules, the install, the version write, the Go release
+  signal and the message byte limit. The Markdown check test compares with the v0.46.0 Bash output, kept in
+  the test file. Five scan tests now run the same Go scan through the DOC launcher.
+- `README.md` now says to run `go test -race` on one package when a test of it starts failing at random, in
+  place of a race run over every module, which took more than an hour on a large project.
+
+Decisions:
+- Only the trim that the cut forces; trimming the other end-to-end prep and release tests waits for a later
+  change (the Director, 2026-12-16).
+- The `_build_pin` stays v0.46.0, since this release changes no non-test code in `internal/build`.
+
+Risks:
+- After release, check that tag v0.47.0 is on the remote and that `gavel version` prints v0.47.0.
+- After release: this release is the first real run of the Go prep and release in `gavel`.
+  Check that prep, then the printed release command, pushed the tag and the branch.
+
 ## v0.46.0
 
 Changed:

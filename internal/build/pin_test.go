@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -37,9 +38,18 @@ func TestInstallRenameFails(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"compiled": "new", "bin/tool": "old"})
 	b := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{})
-	b.rename = func(string, string) error { return os.ErrPermission }
+	// Cleanup after a signal finds the staging file only while it is registered.
+	registered := false
+	b.rename = func(from, _ string) error {
+		registered = slices.Equal(b.temps, []string{from})
+		return os.ErrPermission
+	}
 	dest := filepath.Join(dir, "bin", "tool")
-	if err := b.install(filepath.Join(dir, "compiled"), dest, "tool"); err == nil || !strings.Contains(err.Error(), "utility tool: install failed") {
+	if err := b.install(filepath.Join(dir, "compiled"), dest, "tool"); err == nil || !strings.Contains(err.Error(), "utility tool: install failed") || !registered {
+		t.Fatalf("got %v, staging registered: %v", err, registered)
+	}
+	// A failed copy also keeps the installed utility.
+	if err := b.install(filepath.Join(dir, "absent"), dest, "tool"); err == nil || !strings.Contains(err.Error(), "utility tool: install failed") {
 		t.Fatalf("got %v", err)
 	}
 	entries, _ := os.ReadDir(filepath.Join(dir, "bin"))
@@ -53,6 +63,66 @@ func TestInstallRenameFails(t *testing.T) {
 	info, err := os.Stat(dest)
 	if data, _ := os.ReadFile(dest); err != nil || string(data) != "new" || info.Mode().Perm() != 0o755 {
 		t.Fatalf("installed %q, %v, %v", data, info, err)
+	}
+}
+
+// TestInstallDestination refuses a destination that is a link or a folder,
+// and the build's cleanup removes a staging file that an install left.
+func TestInstallDestination(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"compiled": "new", "bin/real": "old", "bin/folder/x": "x"})
+	if err := os.Symlink("real", filepath.Join(dir, "bin", "link")); err != nil {
+		t.Fatal(err)
+	}
+	b := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{})
+	for _, name := range []string{"link", "folder"} {
+		dest := filepath.Join(dir, "bin", name)
+		want := "utility tool: installed destination must be absent or a regular file: " + dest
+		if err := b.install(filepath.Join(dir, "compiled"), dest, "tool"); err == nil || err.Error() != want {
+			t.Fatalf("%s: got %v", name, err)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "bin", "real")); string(data) != "old" {
+		t.Fatalf("the link's target changed: %q", data)
+	}
+	// A signal can stop the build between the staging file and the rename.
+	staging := filepath.Join(dir, "bin", ".gavel-install-tool.123")
+	writeFiles(t, dir, map[string]string{"bin/.gavel-install-tool.123": "partial"})
+	b.temps = append(b.temps, staging)
+	if err := b.cleanup(); err != nil || exists(staging) || len(b.temps) != 0 {
+		t.Fatalf("cleanup: %v, staging left: %v", err, exists(staging))
+	}
+}
+
+// TestGoBump names the reason a version write fails: a main.go with no
+// version literal, or a file it cannot write.
+func TestGoBump(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"cmd/none/main.go": "package main\n", "cmd/locked/main.go": goMain("0.1.0")})
+	b := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{})
+	if got := b.bump(versionTarget{filepath.Join(dir, "cmd/none/main.go"), "programVersion"}, "1.0.0"); got != "cannot locate the version literal" {
+		t.Fatalf("no literal: %q", got)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes a read-only file")
+	}
+	locked := filepath.Join(dir, "cmd/locked/main.go")
+	if err := os.Chmod(locked, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.bump(versionTarget{locked, "programVersion"}, "1.0.0"); got != "write failed: "+locked {
+		t.Fatalf("read-only: %q", got)
+	}
+	if err := os.Chmod(locked, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.bump(versionTarget{locked, "programVersion"}, "1.0.0"); got != "" {
+		t.Fatalf("writable: %q", got)
+	}
+	if data, _ := os.ReadFile(locked); string(data) != goMain("1.0.0") {
+		t.Fatalf("written: %q", data)
 	}
 }
 

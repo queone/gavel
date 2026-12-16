@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 28
+Highest IE number used: 29
 
 ### Deferred
 
@@ -57,3 +57,14 @@ Highest IE number used: 28
     release all run in `gavel`.
   - Each AC that moves work into `gavel` also moves that work's tests into Go unit tests in `internal/build`.
     `buildtest/` keeps only the launcher tests and one end-to-end build per stack. This replaces IE23.
+
+- IE29: Make adopting `gavel` a one-line request. Today the Director relays a long instruction for each move:
+  follow the README's hand steps, use the installed tag, keep local rules, and leave the private list alone.
+  - Merge `init`, `update` and the Govna move into one command that reads the repository's state: a new
+    repository gets shared files and starters, a Govna project is moved, and a `gavel` project is updated.
+    The command does the mechanical steps and prints the few that need judgment, such as placing local rules
+    under `## Project Rules` and reshaping `plan.md`. A check-only flag replaces `drift`.
+  - Drop the adopter list, `drift --all` and the README step that adds a folder to the list. The drift notice
+    in each `build.sh` already reports drift where the work happens.
+  - The request then reads: "Adopt gavel: run the command and finish what it prints." Weigh the work against
+    the number of repositories still on Govna.

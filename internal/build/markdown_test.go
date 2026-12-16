@@ -46,15 +46,31 @@ func bash5(t *testing.T) string {
 	return ""
 }
 
-// TestMarkdownChecksMatchBash runs the Go Markdown checks and the Bash ones
-// that prep still runs on the same fixtures, and requires the same output.
+// TestMarkdownChecksMatchBash runs the Go Markdown checks on fixtures and
+// requires the stdout, stderr and failure that the v0.46.0 Bash checks
+// printed on them, captured before the Bash was cut.
 func TestMarkdownChecksMatchBash(t *testing.T) {
 	t.Parallel()
-	master, err := filepath.Abs("../../canon/stacks/go/build.sh")
-	if err != nil {
-		t.Fatal(err)
+	type result struct {
+		out, err string
+		failed   bool
 	}
-	bash := bash5(t)
+	bash := map[[2]string]result{
+		{"clean", "bare"}:             {"==> Check markdown for bare AC, AT, and IE identifiers\n    No bare AC, AT, or IE identifiers found.\n", "", false},
+		{"clean", "plan"}:             {"\n==> Check plan.md line width and layout\n    plan.md lines fit and its IE items sit under ### Deferred or ### Open.\n", "", false},
+		{"findings", "bare"}:          {"==> Check markdown for bare AC, AT, and IE identifiers\n    README.md:3: bare identifier AC70; use plain words or a placeholder such as AC<N>\n    README.md:3: bare identifier AC71; use plain words or a placeholder such as AC<N>\n    arch.md:1: bare identifier AT6; use plain words or a placeholder such as AC<N>\n    gavel/ac-template.md:3: bare identifier IE2; use plain words or a placeholder such as AC<N>\n    gavel/notes.md:1: bare identifier AC4; use plain words or a placeholder such as AC<N>\n    history.md:3: bare identifier AT3; use plain words or a placeholder such as AC<N>\n    plan.md:11: bare identifier AC3; use plain words or a placeholder such as AC<N>\n", "bare identifier scan found 7 issue(s); identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in plan.md\n", true},
+		{"findings", "plan"}:          {"\n==> Check plan.md line width and layout\n    plan.md lines fit and its IE items sit under ### Deferred or ### Open.\n", "", false},
+		{"child", "bare"}:             {"==> Check markdown for bare AC, AT, and IE identifiers\n    CHANGELOG.md:1: bare identifier AC12; use plain words or a placeholder such as AC<N>\n    README.md:3: bare identifier AC70; use plain words or a placeholder such as AC<N>\n    README.md:3: bare identifier AC71; use plain words or a placeholder such as AC<N>\n    arch.md:1: bare identifier AT6; use plain words or a placeholder such as AC<N>\n    gavel/ac-template.md:1: bare identifier AT1; use plain words or a placeholder such as AC<N>\n    gavel/ac-template.md:3: bare identifier IE2; use plain words or a placeholder such as AC<N>\n    gavel/ac81-example.md:1: bare identifier AC81; use plain words or a placeholder such as AC<N>\n    gavel/notes.md:1: bare identifier AC4; use plain words or a placeholder such as AC<N>\n    history.md:3: bare identifier AT3; use plain words or a placeholder such as AC<N>\n    history.md:4: bare identifier AC12; use plain words or a placeholder such as AC<N>\n    plan.md:11: bare identifier IE3; use plain words or a placeholder such as AC<N>\n    plan.md:11: bare identifier AC3; use plain words or a placeholder such as AC<N>\n    plan.md:11: bare identifier IE9; use plain words or a placeholder such as AC<N>\n", "bare identifier scan found 13 issue(s); a child repository allows them nowhere\n", true},
+		{"child", "plan"}:             {"\n==> Check plan.md line width and layout\n    plan.md lines fit and its IE items sit under ### Deferred or ### Open.\n", "", false},
+		{"outside Git", "bare"}:       {"==> Check markdown for bare AC, AT, and IE identifiers\n    gavel/ac-template.md:3: bare identifier IE2; use plain words or a placeholder such as AC<N>\n    gavel/notes.md:1: bare identifier AC4; use plain words or a placeholder such as AC<N>\n    history.md:3: bare identifier AT3; use plain words or a placeholder such as AC<N>\n    README.md:3: bare identifier AC70; use plain words or a placeholder such as AC<N>\n    README.md:3: bare identifier AC71; use plain words or a placeholder such as AC<N>\n    plan.md:11: bare identifier AC3; use plain words or a placeholder such as AC<N>\n    arch.md:1: bare identifier AT6; use plain words or a placeholder such as AC<N>\n", "bare identifier scan found 7 issue(s); identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in plan.md\n", true},
+		{"outside Git", "plan"}:       {"\n==> Check plan.md line width and layout\n    plan.md lines fit and its IE items sit under ### Deferred or ### Open.\n", "", false},
+		{"no plan", "bare"}:           {"==> Check markdown for bare AC, AT, and IE identifiers\n    No bare AC, AT, or IE identifiers found.\n", "", false},
+		{"no plan", "plan"}:           {"\n==> Check plan.md line width and layout\n    No plan.md; nothing to check.\n", "", false},
+		{"plan problems", "bare"}:     {"==> Check markdown for bare AC, AT, and IE identifiers\n    No bare AC, AT, or IE identifiers found.\n", "", false},
+		{"plan problems", "plan"}:     {"\n==> Check plan.md line width and layout\n    plan.md:3: line has 115 characters; wrap it at a space within 110 characters\n    plan.md:5: line ends with →; keep → and its pointer path on one line\n    plan.md:7: IE item sits outside ### Deferred and ### Open; move it under one of them\n    plan.md:14: IE item follows the item above with 0 blank lines; keep exactly one blank line between adjacent IE items\n    plan.md:14: IE2 repeats the number of an earlier item; number it one above the Highest IE number used line and raise that line\n    plan.md:16: ### Deferred follows ### Open; put ### Deferred first\n    plan.md:18: line under ### Deferred does not start an IE item; start it with \"- IE<N>: \" or indent it to continue the item above\n    plan.md:24: ## Product Direction belongs in arch.md; move the section body to that section, right before ## Conventions\n    plan.md:9: ## Ideas To Explore lacks a Highest IE number used line; add \"Highest IE number used: <N>\" above ### Deferred, with the highest IE number ever used\n", "plan.md check found 9 issue(s)\n", true},
+		{"plan against HEAD", "bare"}: {"==> Check markdown for bare AC, AT, and IE identifiers\n    No bare AC, AT, or IE identifiers found.\n", "", false},
+		{"plan against HEAD", "plan"}: {"\n==> Check plan.md line width and layout\n    plan.md:5: Highest IE number used dropped from 3 to 2; restore 3 or a higher number\n    plan.md:13: IE2 is a new item, but the committed Highest IE number used is 3; number it one above the line and raise the line\n", "plan.md check found 2 issue(s)\n", true},
+	}
 	child, err := os.ReadFile("../../canon/child/AGENTS.md")
 	if err != nil {
 		t.Fatal(err)
@@ -105,33 +121,29 @@ func TestMarkdownChecksMatchBash(t *testing.T) {
 				}
 			}
 			writeFiles(t, dir, tc.files)
-			for _, check := range []string{"_bare_id_check", "_plan_check"} {
-				cmd := exec.Command(bash, "-c", "source \"$1\"; _color_init; "+check, "check", master)
-				var bashOut, bashErr bytes.Buffer
-				cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, fixtureEnv(), &bashOut, &bashErr
-				bashFailed := cmd.Run() != nil
-
+			for _, check := range []string{"bare", "plan"} {
+				want, ok := bash[[2]string{tc.name, check}]
+				if !ok {
+					t.Fatalf("no Bash result for %s", check)
+				}
 				var goOut, goErr bytes.Buffer
 				b := newBuilder(dir, &goOut, &goErr)
 				b.env = fixtureEnv()
 				run := b.bareIDCheck
-				if check == "_plan_check" {
+				if check == "plan" {
 					run = b.planCheck
 				}
 				err := run()
 				if err != nil {
 					fmt.Fprintln(&goErr, err)
 				}
-				got, want := goOut.String(), bashOut.String()
+				got, wantOut := goOut.String(), want.out
+				// Outside Git the listing order is the file system's.
 				if !tc.git {
-					got, want = sortedLines(got), sortedLines(want)
+					got, wantOut = sortedLines(got), sortedLines(wantOut)
 				}
-				if check == "_bare_id_check" && tc.name == "findings" && !strings.Contains(want, "bare identifier AC70;") ||
-					check == "_plan_check" && tc.name == "plan problems" && strings.Count(want, "plan.md:") < 8 {
-					t.Fatalf("the fixture did not reach the Bash check:\n%s%s", want, bashErr.String())
-				}
-				if got != want || goErr.String() != bashErr.String() || (err != nil) != bashFailed {
-					t.Errorf("%s differs:\nGo (failed=%v):\n%s%s\nBash (failed=%v):\n%s%s", check, err != nil, goOut.String(), goErr.String(), bashFailed, bashOut.String(), bashErr.String())
+				if got != wantOut || goErr.String() != want.err || (err != nil) != want.failed {
+					t.Errorf("%s differs:\nGo (failed=%v):\n%s%s\nBash (failed=%v):\n%s%s", check, err != nil, goOut.String(), goErr.String(), want.failed, want.out, want.err)
 				}
 			}
 		})
@@ -221,9 +233,21 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
+// sortedLines sorts the finding lines, indented and naming a path and line,
+// among the places they hold, and leaves every other line where it is.
 func sortedLines(text string) string {
 	lines := strings.Split(text, "\n")
-	slices.Sort(lines)
+	var at []int
+	var findings []string
+	for i, line := range lines {
+		if strings.HasPrefix(line, "    ") && strings.Contains(line, ".md:") {
+			at, findings = append(at, i), append(findings, line)
+		}
+	}
+	slices.Sort(findings)
+	for i, line := range findings {
+		lines[at[i]] = line
+	}
 	return strings.Join(lines, "\n")
 }
 

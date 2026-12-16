@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -350,43 +351,18 @@ func TestGoBuildStopsOnTestNameLint(t *testing.T) {
 func TestGoBuildPinsToolchainFromGoMod(t *testing.T) {
 	t.Parallel()
 	script := masterScript(t)
-	for _, tc := range []struct {
-		name, gomod, preset, want string
-	}{
-		{"toolchain directive wins", "module example.com/widget\n\ngo 1.27.0\ntoolchain go1.27.1\n", "", "go1.27.1"},
-		{"two-part go directive gains .0", "module example.com/widget\n\ngo 1.27\n", "", "go1.27.0"},
-		{"prerelease go directive passes through", "module example.com/widget\n\ngo 1.28rc1\n", "", "go1.28rc1"},
-		{"pin replaces a preset value", "module example.com/widget\n\ngo 1.27.0\n", "local", "go1.27.0"},
-		{"no go directive leaves the preset", "module example.com/widget\n", "local", "local"},
-		{"missing go.mod leaves the preset", "", "local", "local"},
-		{"non-version toolchain directive leaves the preset", "module example.com/widget\n\ngo 1.27.0\ntoolchain default\n", "local", "local"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			writeBuildFixture(t, filepath.Join(dir, "build.sh"), script, 0o755)
-			if tc.gomod != "" {
-				writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte(tc.gomod), 0o644)
-			}
-			command := "unset GOTOOLCHAIN\n"
-			if tc.preset != "" {
-				command = "export GOTOOLCHAIN=" + tc.preset + "\n"
-			}
-			command += "source ./build.sh\n_pin_go_toolchain\nprintf '%s' \"${GOTOOLCHAIN:-}\"\n"
-			if out, err := run(t, dir, "", "-c", command); err != nil || out != tc.want {
-				t.Fatalf("GOTOOLCHAIN=%q err=%v, want %q", out, err, tc.want)
-			}
-		})
-	}
 	// gavel pins for the release too, and its prep runs no go, so main hands
 	// every command to the launcher with no pin of its own.
+	// Each argument prints in brackets, so a split or joined argument shows.
 	t.Run("main launches with no pin", func(t *testing.T) {
 		dir := t.TempDir()
 		writeBuildFixture(t, filepath.Join(dir, "build.sh"), script, 0o755)
 		writeBuildFixture(t, filepath.Join(dir, "go.mod"), []byte("module example.com/widget\n\ngo 1.27.0\n"), 0o644)
-		command := "unset GOTOOLCHAIN\nsource ./build.sh\n_pin_go_toolchain() { echo pinned; }\n" +
-			"build_launch() { printf '%s|%s\\n' \"$*\" \"${GOTOOLCHAIN:-}\"; }\n" +
-			"main prep -h\nmain prep v1.2.3 'update' -n\nmain v1.2.3 'update' --tree=abc\nmain --fix\n"
-		want := "prep -h|\nprep v1.2.3 update -n|\nv1.2.3 update --tree=abc|\n--fix|\n"
+		command := "unset GOTOOLCHAIN\nsource ./build.sh\n" +
+			"build_launch() { printf '%d:' \"$#\"; [ \"$#\" -eq 0 ] || printf '[%s]' \"$@\"; printf '|%s\\n' \"${GOTOOLCHAIN-unset}\"; }\n" +
+			"main\nmain prep -h\nmain prep v1.2.3 'two words'\nmain prep v1.2.3 'two words' -n\nmain v1.2.3 'two words' --tree=abc\nmain --fix\n"
+		want := "0:|unset\n2:[prep][-h]|unset\n3:[prep][v1.2.3][two words]|unset\n4:[prep][v1.2.3][two words][-n]|unset\n" +
+			"3:[v1.2.3][two words][--tree=abc]|unset\n1:[--fix]|unset\n"
 		if out, err := run(t, dir, "", "-c", command); err != nil || out != want {
 			t.Fatalf("main err=%v, got:\n%s\nwant:\n%s", err, out, want)
 		}
@@ -485,5 +461,33 @@ func TestGoBuildInstallFolder(t *testing.T) {
 				t.Errorf("the compile hook did not run: %v", err)
 			}
 		})
+	}
+}
+
+// TestGoLauncher checks that the Go master is the DOC launcher with only its
+// header and stack changed, and that the four masters pin the same gavel.
+func TestGoLauncher(t *testing.T) {
+	t.Parallel()
+	doc := string(mustRead(t, canonPath("doc/build.sh")))
+	goMaster := doc
+	for _, pair := range [][2]string{
+		{"# build.sh — canonical documentation-repository launcher.\n# Requires Bash 5.0 or later. gavel build runs the Markdown checks, prep and the release.\n",
+			"# build.sh — Go build launcher.\n# Requires Bash 5.0 or later. gavel build runs the build, prep and the release.\n"},
+		{"\n_build_stack=doc\n", "\n_build_stack=go\n"},
+	} {
+		if strings.Count(goMaster, pair[0]) != 1 {
+			t.Fatalf("DOC master lacks %q", pair[0])
+		}
+		goMaster = strings.Replace(goMaster, pair[0], pair[1], 1)
+	}
+	if string(mustRead(t, canonPath("stacks/go/build.sh"))) != goMaster {
+		t.Error("Go master differs from the DOC launcher beyond its header and stack")
+	}
+	pin := regexp.MustCompile(`(?m)^_build_pin=v\d+\.\d+\.\d+$`)
+	want := pin.FindString(doc)
+	for _, path := range []string{"doc/build.sh", "stacks/go/build.sh", "stacks/rust/build.sh", "stacks/swift/build.sh"} {
+		if got := pin.FindAllString(string(mustRead(t, canonPath(path))), -1); want == "" || len(got) != 1 || got[0] != want {
+			t.Errorf("%s pins %q, want one %q", path, got, want)
+		}
 	}
 }

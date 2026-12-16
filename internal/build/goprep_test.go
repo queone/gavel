@@ -8,7 +8,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // goFake is the fake go of the Go prep and release tests. It logs each call
@@ -16,7 +18,8 @@ import (
 // utility as a script that sources FAKE_UTILITY and records the build's
 // revision and state for go version -m. A build also logs its arguments,
 // each in brackets, to GO_LOG.args. GO_BAD_VERSION, GO_DIRTY and
-// GO_REVISION inject faults.
+// GO_REVISION inject faults. With GO_BLOCK, a build makes that file, then
+// waits for GO_BLOCK.go.
 const goFake = `#!/bin/sh
 printf '%s|%s\n' "${GOTOOLCHAIN:-}" "$*" >>"$GO_LOG"
 case "$1" in
@@ -28,6 +31,10 @@ env)
   *) exit 2 ;;
   esac ;;
 build)
+  if [ -n "${GO_BLOCK:-}" ]; then
+    : >"$GO_BLOCK"
+    while [ ! -e "$GO_BLOCK.go" ]; do sleep 0.05; done
+  fi
   printf '[%s]' "$@" >>"$GO_LOG.args"
   echo >>"$GO_LOG.args"
   out='' prev='' pkg=''
@@ -627,8 +634,103 @@ func TestGoReleaseRefusals(t *testing.T) {
 				f.git(t, "tag", "-l") != "" || f.remoteRefs(t) != "" {
 				t.Fatalf("HEAD, index or refs moved:\n%s%s", out, errOut)
 			}
+			if tc.name == "utility version" {
+				// The same command, rerun once the fault is gone, tags the
+				// commit the failed run made.
+				commit := f.git(t, "rev-parse", "HEAD")
+				out, errOut, code = f.release(t, "", nil, nil, "v1.0.0", "ship", "--tree="+tree, "--yes")
+				if code != 0 || f.git(t, "rev-parse", "HEAD") != commit || f.git(t, "rev-parse", "refs/tags/v1.0.0^{commit}") != commit {
+					t.Fatalf("retry: exit %d:\n%s%s", code, out, errOut)
+				}
+			}
 		})
 	}
+}
+
+// TestGoReleaseModuleAndSandbox stops after the commit, with no tag, when
+// go.mod has no module line for the help check, and installs into
+// GOPATH/bin inside the Codex sandbox, whose marker the release ignores.
+func TestGoReleaseModuleAndSandbox(t *testing.T) {
+	t.Parallel()
+	t.Run("no module line", func(t *testing.T) {
+		t.Parallel()
+		f := newGoFix(t, "go 1.22\n", "widget")
+		f.goPrepared(t)
+		head := f.git(t, "rev-parse", "HEAD")
+		out, errOut, code := f.release(t, "", nil, nil, "v1.0.0", "ship", "--tree="+f.tree(t), "--yes")
+		if code != 1 || !strings.HasPrefix(errOut, "utility widget: help probe needs the module line in go.mod\n") ||
+			f.git(t, "rev-parse", "HEAD") == head || f.git(t, "tag", "-l") != "" || f.remoteRefs(t) != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("sandbox", func(t *testing.T) {
+		t.Parallel()
+		f := newGoFix(t, goModFile, "widget")
+		f.goPrepared(t)
+		bin := filepath.Join(f.gopath(), "bin")
+		out, errOut, code := f.release(t, "", nil, []string{"CODEX_SANDBOX=seatbelt"}, "v1.0.0", "ship", "--tree="+f.tree(t), "--yes")
+		if code != 0 || !strings.Contains(out, "    installed: 1 utility to "+bin+"\n") || !exists(filepath.Join(bin, "widget")) {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+}
+
+// TestGoPrepMessageBytes prepares a release whose message is 80 bytes with a
+// two-byte letter, and refuses 81 bytes before it reads Git state or writes:
+// Git only finds the root. The help states the limit in bytes.
+func TestGoPrepMessageBytes(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{78, 79} {
+		message := strings.Repeat("x", n) + "\u00e9"
+		f := newGoFix(t, goModFile, "widget")
+		before := f.state(t)
+		trace := filepath.Join(t.TempDir(), "git")
+		hook := f.hook(t, "printf '%s\\n' \"$*\" >>\""+trace+"\"\n")
+		out, errOut, code := f.prep(t, []string{"FAKE_BEFORE=" + hook}, "v1.0.0", message)
+		if n == 78 && (code != 0 || !strings.Contains(f.read(t, "CHANGELOG.md"), "| 1.0.0 | "+message+" |")) {
+			t.Fatalf("80 bytes: exit %d:\n%s%s", code, out, errOut)
+		}
+		if n == 79 && (code != 1 || errOut != "prep: message must be 80 bytes or fewer (got 81)\n" || f.state(t) != before || readText(trace) != "rev-parse --show-toplevel\n") {
+			t.Fatalf("81 bytes: exit %d:\n%s%q", code, out, errOut)
+		}
+	}
+	f := newGoFix(t, goModFile, "widget")
+	if out, _, code := f.prep(t, nil, "-h"); code != 0 || !strings.Contains(out, "\nRelease message must be 80 bytes or fewer.\n") {
+		t.Fatalf("help: exit %d:\n%s", code, out)
+	}
+}
+
+// TestGoReleaseSignal ends a release with TERM while it compiles: the build
+// finishes, then the release exits 143 with no tag and no install, and the
+// folder with the compiled utilities is gone.
+func TestGoReleaseSignal(t *testing.T) {
+	t.Parallel()
+	f := newGoFix(t, goModFile, "widget")
+	f.goPrepared(t)
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	cmd, out := startRelease(t, f, blocked, "GAVEL_RELEASE_CHILD_YES=1", "GAVEL_RELEASE_CHILD_STACK=go",
+		"GAVEL_RELEASE_CHILD_MESSAGE=ship", "GO_BLOCK="+blocked)
+	owned, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-go-release.*"))
+	if len(owned) != 1 {
+		t.Fatalf("temporary folder %v", owned)
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	// Give the release time to act on the signal before the build goes on.
+	time.Sleep(300 * time.Millisecond)
+	writeFiles(t, filepath.Dir(blocked), map[string]string{"blocked.go": ""})
+	code := waitExit(t, cmd)
+	if left, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-go-release.*")); code != 143 || len(left) != 0 ||
+		f.git(t, "tag", "--list") != "" || exists(filepath.Join(f.gopath(), "bin", "widget")) || strings.Contains(out(), "running: git tag") {
+		t.Fatalf("exit %d, left %v:\n%s", code, left, out())
+	}
+}
+
+// readText returns the file's text, or "" when it cannot be read.
+func readText(path string) string {
+	data, _ := os.ReadFile(path)
+	return string(data)
 }
 
 // TestGoReleaseToolchain pins the release's go commands from go.mod with Go's

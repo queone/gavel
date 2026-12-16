@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -740,7 +741,8 @@ func waitExit(t *testing.T, cmd *exec.Cmd) int {
 }
 
 // TestDocReleaseChild runs a release as a child process of the signal and
-// environment tests, from the real process environment and stdin.
+// environment tests, from the real process environment and stdin. The stack
+// and message default to doc and update.
 func TestDocReleaseChild(t *testing.T) {
 	dir := os.Getenv("GAVEL_RELEASE_CHILD_DIR")
 	if dir == "" {
@@ -748,7 +750,8 @@ func TestDocReleaseChild(t *testing.T) {
 	}
 	b := newBuilder(dir, os.Stdout, os.Stderr)
 	b.color = false
-	args := []string{"doc", "v1.0.0", "v1.0.0", "update", "--tree=" + os.Getenv("GAVEL_RELEASE_CHILD_TREE")}
+	stack, message := cmp.Or(os.Getenv("GAVEL_RELEASE_CHILD_STACK"), "doc"), cmp.Or(os.Getenv("GAVEL_RELEASE_CHILD_MESSAGE"), "update")
+	args := []string{stack, "v1.0.0", "v1.0.0", message, "--tree=" + os.Getenv("GAVEL_RELEASE_CHILD_TREE")}
 	if os.Getenv("GAVEL_RELEASE_CHILD_YES") != "" {
 		args = append(args, "--yes")
 	}

@@ -123,83 +123,6 @@ func prepareUnbornReleaseFixture(t *testing.T, dir, version, message string) str
 	return remote
 }
 
-// TestReleaseCompilesEachUtilityOnce runs the release compile step: one build
-// per utility in order with release flags, no build checks, summary lines only,
-// and no install unless every utility passes provenance and help checks.
-func TestReleaseCompilesEachUtilityOnce(t *testing.T) {
-	t.Parallel()
-	dir := writeGoModuleFixture(t, "example.com/widget", map[string]string{"alpha": "1.2.3", "widget": "1.2.3"})
-	compile := func(t *testing.T, extra ...string) (string, string, string, error) {
-		external := t.TempDir()
-		gopath, trace, tmpRoot := filepath.Join(external, "gopath"), filepath.Join(external, "go.trace"), filepath.Join(external, "tmp")
-		if err := os.MkdirAll(tmpRoot, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(bash5, "-c", `source ./build.sh
-_color_init
-_build_install_temps=()
-_build_owned_dir=$(mktemp -d "$TMPDIR/release-test.XXXXXX")
-rc=0
-_release_compile_validate_install v1.2.3 || rc=$?
-_cleanup_build_owned
-exit "$rc"
-`)
-		cmd.Dir = dir
-		// Release ignores the Codex sandbox marker, so it installs into the bin folder.
-		cmd.Env = append(append(environWithout(t, sandboxMarker), "NO_COLOR=1", "TERM=dumb", sandboxMarker+"=seatbelt",
-			"FAKE_TRACE="+trace, "FAKE_GOPATH="+gopath, "FAKE_VERSION=1.2.3", "TMPDIR="+tmpRoot,
-			"PATH="+fakeBinDir(t, map[string]string{"go": fakeReleaseGo})+":"+getVar(t, "PATH")), extra...)
-		out, err := cmd.CombinedOutput()
-		assertEmptyDir(t, tmpRoot)
-		return string(out), filepath.Join(gopath, "bin"), string(mustRead(t, trace)), err
-	}
-	out, binDir, trace, err := compile(t)
-	if err != nil {
-		t.Fatalf("release compile: %v:\n%s", err, out)
-	}
-	for _, summary := range []string{"verified: 2 utilities\n", "installed: 2 utilities to " + binDir + "\n"} {
-		if strings.Count(out, summary) != 1 {
-			t.Fatalf("release summary line %q is not there once:\n%s", summary, out)
-		}
-	}
-	if strings.Contains(out, "verified: alpha") || strings.Contains(out, "installed: "+filepath.Join(binDir, "alpha")) {
-		t.Fatalf("release printed a per-utility line:\n%s", out)
-	}
-	var targets []string
-	for _, row := range traceFields(trace, "build ") {
-		if !strings.HasPrefix(strings.Join(row, " "), "build -mod=readonly -buildvcs=true -o ") {
-			t.Fatalf("release build command=%v", row)
-		}
-		targets = append(targets, row[len(row)-1])
-	}
-	if strings.Join(targets, ",") != "./cmd/alpha,./cmd/widget" {
-		t.Fatalf("release built %v", targets)
-	}
-	for _, check := range []string{"fmt ", "fix ", "vet ", "test ", "mod tidy", "install "} {
-		if strings.Contains(trace, check) {
-			t.Fatalf("release ran the build check %q:\n%s", check, trace)
-		}
-	}
-	for _, utility := range []string{"alpha", "widget"} {
-		installed := filepath.Join(binDir, utility)
-		if out, err := exec.Command(installed, "--version").CombinedOutput(); err != nil || string(out) != utility+" v1.2.3\n" {
-			t.Fatalf("installed %s: %v: %s", utility, err, out)
-		}
-	}
-	for _, tc := range []struct{ env, want string }{
-		{"FAKE_DIRTY=1", "release: compiled alpha build information is dirty"},
-		{"FAKE_BAD_HELP_TARGET=widget", "utility widget: heading Notes: Usage appears once; Overview belongs in the README and Notes in arch.md Behavior"},
-	} {
-		out, binDir, _, err := compile(t, tc.env)
-		if err == nil || !strings.Contains(out, tc.want) {
-			t.Fatalf("%s accepted: %v:\n%s", tc.env, err, out)
-		}
-		if _, err := os.Stat(filepath.Join(binDir, "alpha")); !os.IsNotExist(err) {
-			t.Fatalf("%s: a utility was installed before every check passed: %v", tc.env, err)
-		}
-	}
-}
-
 // TestFirstReleaseInEmptyRepository preps and releases a clone of an empty
 // remote: one commit holds every file, and the branch push sets the upstream.
 func TestFirstReleaseInEmptyRepository(t *testing.T) {
@@ -290,8 +213,9 @@ func TestReleaseTakesPreparedTree(t *testing.T) {
 	if err := os.Remove(notes); err != nil {
 		t.Fatal(err)
 	}
-	failAfterCommit := "source ./build.sh\n_release_stack_after_commit() { return 9; }\nmain \"$@\"\n"
-	if out, err := run(t, dir, "", append([]string{"-c", failAfterCommit, "_"}, command...)...); err == nil || headMessage(t, dir) != "AC29 Ship it" {
+	// A utility that reports another version fails the release after its commit.
+	if out, err := runRelease(t, dir, "9.9.9", command...); err == nil || headMessage(t, dir) != "AC29 Ship it" ||
+		!strings.Contains(out, "no tag or push was attempted") {
 		t.Fatalf("release did not commit before its later step failed: %v:\n%s", err, out)
 	}
 	if out, err := runRelease(t, dir, "1.0.1", command...); err != nil || !strings.Contains(out, "Retry commit files:") ||
@@ -374,101 +298,6 @@ func TestGoLibraryReleasesFromItsTagAlone(t *testing.T) {
 // TestReleaseCandidateAndRetry checks that a change after approval stops the
 // release with nothing staged, and that a failure after the release commit
 // leaves a retry that reuses that commit for the tag.
-func TestReleaseCandidateAndRetry(t *testing.T) {
-	t.Parallel()
-	for _, unborn := range []bool{false, true} {
-		t.Run(fmt.Sprintf("unborn=%v", unborn), func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			remote := prepareUnbornReleaseFixture(t, dir, "1.0.0", "release safety")
-			if !unborn {
-				gitFixture(t, dir, "add", ".")
-				gitFixture(t, dir, "commit", "-qm", "baseline")
-			}
-			writeBuildFixture(t, filepath.Join(dir, "notes.txt"), []byte("candidate\n"), 0o644)
-			before := pathSnapshot(t, filepath.Join(dir, ".git"), "objects", "index")
-			index := string(gitFixtureOutput(t, dir, "ls-files", "--stage"))
-			out, err := run(t, dir, "", "-c", `source ./build.sh
-_color_init
-read() {
-  if [ "$#" -eq 2 ] && [ "$2" = answer ]; then
-    printf 'changed\n' >> notes.txt
-    printf -v "$2" '%s' y
-    return 0
-  fi
-  builtin read "$@"
-}
-rel_run v1.0.0 'release safety'
-`)
-			if err == nil || !strings.Contains(out, "candidate tree changed after approval; nothing was staged") {
-				t.Fatalf("candidate change accepted: %v\n%s", err, out)
-			}
-			if pathSnapshot(t, filepath.Join(dir, ".git"), "objects", "index") != before || string(gitFixtureOutput(t, dir, "ls-files", "--stage")) != index || remoteRefs(t, remote) != "" {
-				t.Fatal("candidate refusal changed HEAD, the index, tags, or the remote")
-			}
-			out, err = run(t, dir, "", "-c", "source ./build.sh\n_color_init\n_rel_assume_yes=1\n_release_stack_after_commit() { return 9; }\nrel_run v1.0.0 'release safety'\n")
-			if err == nil || !strings.Contains(out, "Candidate tree files:") || !strings.Contains(out, "release sequence:") {
-				t.Fatalf("post-commit failure: %v\n%s", err, out)
-			}
-			committed := revParse(t, dir, "HEAD")
-			if headMessage(t, dir) != "release safety" || len(gitFixtureOutput(t, dir, "status", "--porcelain")) != 0 || len(gitFixtureOutput(t, dir, "tag", "--list")) != 0 {
-				t.Fatal("the release commit has the wrong message, left a dirty tree, or a tag came after the failure")
-			}
-			out, err = runRelease(t, dir, "1.0.0", "v1.0.0", "release safety", "--yes")
-			if err != nil || !strings.Contains(out, "reuse the displayed clean HEAD commit") {
-				t.Fatalf("retry failed: %v\n%s", err, out)
-			}
-			if revParse(t, dir, "HEAD") != committed || revParse(t, dir, "v1.0.0^{commit}") != committed || revParse(t, remote, "v1.0.0^{commit}") != committed {
-				t.Fatal("HEAD or a tag differs from the verified commit")
-			}
-		})
-	}
-}
-
-// TestReleaseFailureOrdering checks that a compile failure after the commit
-// attempts no tag or push, and that the rerun reuses the commit.
-func TestReleaseFailureOrdering(t *testing.T) {
-	t.Parallel()
-	dir, remote := t.TempDir(), filepath.Join(t.TempDir(), "origin.git")
-	prepareReleaseFixture(t, dir, "1.2.3", "AC29 release", remote)
-	const probe = "source ./build.sh\n_color_init\n_release_compile_validate_install() { return %d; }\nprintf 'y\\n' | rel_run v1.2.3 'AC29 release'\n"
-	beforeRemote := remoteRefs(t, remote)
-	out, err := run(t, dir, "", "-c", fmt.Sprintf(probe, 9))
-	if err == nil || !strings.Contains(out, "no tag or push was attempted") || !strings.Contains(out, "rerun the same release command") {
-		t.Fatalf("release compile failure: %v: %s", err, out)
-	}
-	if len(gitFixtureOutput(t, dir, "tag", "--list")) != 0 || headMessage(t, dir) != "AC29 release" || remoteRefs(t, remote) != beforeRemote {
-		t.Fatal("a tag or push came after the compile failure, or the release commit is missing")
-	}
-	committed := revParse(t, dir, "HEAD")
-	out, err = run(t, dir, "", "-c", fmt.Sprintf(probe, 0))
-	if err != nil || !strings.Contains(out, "Retry commit files:") || !strings.Contains(out, "reuse the displayed clean HEAD commit") {
-		t.Fatalf("release retry: %v: %s", err, out)
-	}
-	if revParse(t, dir, "HEAD") != committed || revParse(t, dir, "v1.2.3^{commit}") != committed || revParse(t, remote, "refs/tags/v1.2.3^{commit}") != committed {
-		t.Fatal("the retry made another commit or tagged another commit")
-	}
-}
-
-func TestReleaseCommandEmission(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
-	out, err := run(t, dir, "", "-c", `source ./build.sh
-_color_init
-msg="$1"
-_prep_after_tree=TREE
-out=$(_prep_emit_package_report v1.2.3 "$msg") || exit 10
-line=$(printf '%s\n' "$out" | grep -F './build.sh ' | head -n 1) || exit 11
-case "$line" in "./build.sh v1.2.3 '"*) ;; *) exit 12 ;; esac
-eval "set -- ${line#./build.sh }"
-[ "$#" -eq 3 ] && [ "$1" = v1.2.3 ] && [ "$2" = "$msg" ] && [ "$3" = --tree=TREE ] || exit 13
-`, "_", "AC1 $HOME `uname` 'sq' \"dq\" \\ ; *")
-	if err != nil {
-		t.Fatalf("release command emission: %v: %s", err, out)
-	}
-}
-
 // TestReleaseRefusals checks each refusal before approval, and the answer n,
 // leave local and remote Git state as they were.
 func TestReleaseRefusals(t *testing.T) {
@@ -511,75 +340,6 @@ func TestReleaseRefusals(t *testing.T) {
 			}
 			if gitState(t, dir) != before || remoteRefs(t, remote) != beforeRemote {
 				t.Fatal("the refusal changed local or remote Git state")
-			}
-		})
-	}
-}
-
-// TestReleaseRejectsCorruptedResults corrupts each release step's result
-// and checks that the release refuses before any push. A failed commit check
-// prints a command that undoes the commit and keeps its files.
-func TestReleaseRejectsCorruptedResults(t *testing.T) {
-	t.Parallel()
-	testCorruptedRelease(t, prepareUnbornReleaseFixture)
-}
-
-func testCorruptedRelease(t *testing.T, prepare func(*testing.T, string, string, string) string) {
-	t.Helper()
-	const commitTree = `if [ "$1" = commit ]; then printf 'corrupt\n' >> notes.txt; command git add notes.txt; command git commit --amend --no-verify -qm 'guard safety'; fi`
-	for _, tc := range []struct {
-		name, mutation, refusal string
-		undo, unborn            bool
-	}{
-		{"staged tree", `if [ "$1" = add ] && [ -z "${GIT_INDEX_FILE:-}" ]; then printf 'corrupt\n' >> notes.txt; command git add notes.txt; fi`, "staged tree differs from the approved candidate", false, false},
-		{"committed tree", commitTree, "new commit differs from the approved candidate tree", true, false},
-		{"committed tree, first commit", commitTree, "new commit differs from the approved candidate tree", true, true},
-		{"commit message", `if [ "$1" = commit ]; then command git commit --amend --no-verify -qm 'wrong message'; fi`, "new commit message differs from the approved release message", true, false},
-		{"dirt after commit", `if [ "$1" = commit ]; then printf 'corrupt\n' >> notes.txt; fi`, "working tree is not clean after commit", true, false},
-		{"tag target", `if [ "$1" = tag ]; then command git tag -f v1.0.0 HEAD^; fi`, "created tag does not identify verified HEAD", false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			remote := prepare(t, dir, "1.0.0", "guard safety")
-			baseline := ""
-			if !tc.unborn {
-				gitFixture(t, dir, "add", ".")
-				gitFixture(t, dir, "commit", "-qm", "baseline")
-				baseline = revParse(t, dir, "HEAD")
-			}
-			writeBuildFixture(t, filepath.Join(dir, "notes.txt"), []byte("candidate\n"), 0o644)
-			tree := preparedTree(t, dir)
-			out, err := run(t, dir, "", "-c", `source ./build.sh
-_color_init
-_rel_assume_yes=1
-_release_stack_after_commit() { :; }
-git() {
-  if [ "$1" = push ]; then printf 'UNEXPECTED PUSH\n'; return 99; fi
-  command git "$@" || return $?
-`+tc.mutation+`
-  return 0
-}
-rel_main v1.0.0 'guard safety' "--tree=$1" --yes
-`, "fixture", tree)
-			if err == nil || !strings.Contains(out, tc.refusal) || strings.Contains(out, "UNEXPECTED PUSH") || remoteRefs(t, remote) != "" {
-				t.Fatalf("corrupted %s was not refused before push: %v\n%s", tc.name, err, out)
-			}
-			const lead = "recovery: no tag or push was attempted; to undo the release commit and keep its files, run:\n  "
-			_, rest, found := strings.Cut(out, lead)
-			if found != tc.undo {
-				t.Fatalf("undo command printed = %v, want %v:\n%s", found, tc.undo, out)
-			}
-			if !tc.undo {
-				return
-			}
-			undo, _, _ := strings.Cut(rest, "\n")
-			if got, err := run(t, dir, "", "-c", undo); err != nil {
-				t.Fatalf("undo %q: %v\n%s", undo, err, got)
-			}
-			head, _ := exec.Command("git", "-C", dir, "rev-parse", "-q", "--verify", "HEAD").Output()
-			if strings.TrimSpace(string(head)) != baseline || !strings.Contains(string(gitFixtureOutput(t, dir, "status", "--porcelain")), "notes.txt") {
-				t.Fatalf("undo %q left HEAD at %q, want %q, or lost the release files", undo, head, baseline)
 			}
 		})
 	}
