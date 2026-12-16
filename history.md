@@ -2,6 +2,31 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.50.0
+
+Changed:
+- `gavel build` now runs the drift notice; `build.sh` no longer holds it. The launcher holds only the pin
+  and the code that starts `gavel`. The checks, the two probes and the message are the same.
+- The notice runs once the pin matches, before `gavel build` finds the stack. The launcher starts `gavel`
+  first, so launcher output, such as a first install, comes before the notice, and a launcher that fails
+  prints no notice.
+- `_build_pin` is v0.50.0, so every project shows drift in `build.sh` until its next `gavel update`. Until
+  then its old launcher keeps its own notice and runs an older `gavel`, so no build prints the notice twice.
+
+Decisions:
+- The move ports the rules in `arch.md`, not the accidental side effects of Bash. A drift reply with a
+  `0x1e` byte no longer silences the notice (the Director, 2026-12-16).
+- The notice keeps its own `go.mod` read for the skip in `gavel`'s own tree, and takes the first regular
+  file named `gavel` on `PATH` that this user can run, with each `PATH` entry joined as written.
+- The probes run with the build's environment, which adds `GIT_OPTIONAL_LOCKS=0`.
+
+Risks:
+- The probes still have no time limit, so a `gavel` on `PATH` that hangs also hangs every build command.
+- No test covers a probe that cannot start, or the early stop of a read in a large file.
+- After release, check that tag v0.50.0 is on the remote and that `gavel version` prints v0.50.0.
+- After release, at the next adopter round: in one project on an older `gavel`, `./build.sh` prints the
+  notice once; after `gavel update`, `./build.sh` passes and prints none.
+
 ## v0.49.0
 
 Changed:

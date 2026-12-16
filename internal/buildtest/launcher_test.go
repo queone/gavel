@@ -429,7 +429,7 @@ func TestOneLauncher(t *testing.T) {
 		t.Error("canon/build.sh lacks the header or one _build_pin line, or names a stack")
 	}
 	allowed := []string{"_launch_private", "_launch_writable", "_launch_folder", "_launch_gocache", "_launch_install",
-		"build_launch", "_go_module", "_tmp_root", "_drift_notice", "main"}
+		"build_launch", "_go_module", "_tmp_root", "main"}
 	var defined []string
 	for line := range strings.SplitSeq(string(master), "\n") {
 		if name, _, found := strings.Cut(line, "() {"); found {
@@ -439,7 +439,7 @@ func TestOneLauncher(t *testing.T) {
 	if !slices.Equal(defined, allowed) {
 		t.Errorf("canon/build.sh defines %q, want only %q", defined, allowed)
 	}
-	if !bytes.Contains(master, []byte("\nmain() {\n  _drift_notice 3>&2 2>/dev/null || :\n  build_launch \"$@\"\n}\n")) {
+	if !bytes.Contains(master, []byte("\nmain() {\n  build_launch \"$@\"\n}\n")) {
 		t.Error("main does not send every command to build_launch")
 	}
 	lower := strings.ToLower(string(master))

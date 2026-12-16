@@ -57,6 +57,7 @@ func (b *builder) main(version string, args []string) int {
 		return 2
 	}
 	b.worktree = pin == worktree
+	b.driftNotice()
 	stack, code := b.detect()
 	if code != 0 {
 		return code

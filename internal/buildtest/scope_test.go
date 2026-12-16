@@ -21,7 +21,6 @@ var scope = []string{
 	"TestBuildTestsKeepTheEnvironment",
 	"TestCommandUsesTestPath",
 	"TestDocCheck",
-	"TestDriftNotice",
 	"TestDropLaunchCopy",
 	"TestEnvGuardFindsEachDefect",
 	"TestGavelBuildRefusals",

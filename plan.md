@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 30
+Highest IE number used: 31
 
 ### Deferred
 
@@ -77,3 +77,13 @@ Highest IE number used: 30
   publishing-filter script, and one code project wraps the build in a browser-check script. Decide on a small
   hook, such as running a project check script when one exists, so a tool carries those rules. Settle where
   the script lives, its arguments for a full and a Markdown-only build, and how its failure is reported.
+
+- IE31: Keep each project's `history.md` to what lasts. It grows by about 20 lines a release, and much of each
+  section stops mattering: Changed repeats the release commit and `CHANGELOG.md`, and after-release checks
+  under Risks are stale once done. Change the canon history format and release rules, so every adopter gets
+  it through `gavel update`:
+  - keep Decisions and accepted Risks;
+  - cut Changed to one line, or drop it in favor of `CHANGELOG.md`;
+  - put after-release checks only in the release report;
+  - when a release reopens a decision, mark the old one as replaced, so a search no longer finds it settled.
+  Leave existing sections as they are. Judge the changed rules in a Plain session.

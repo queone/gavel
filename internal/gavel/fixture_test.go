@@ -119,10 +119,12 @@ func markdownBuild(t *testing.T, dir string) {
 		t.Fatalf("build gavel: %v: %s", err, out)
 	}
 	gitCommitAll(t, dir)
+	// The fixture's own gavel comes first on PATH, so the drift notice never
+	// runs the host's gavel.
 	cmd := exec.Command(bin, "build", "v"+string(version[1]), "--markdown")
-	cmd.Dir, cmd.Env = dir, env
+	cmd.Dir, cmd.Env = dir, append(env, "PATH="+filepath.Dir(bin)+string(filepath.ListSeparator)+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "No bare AC, AT, or IE identifiers found.") ||
+	if err != nil || strings.Contains(string(out), "finds drift") || !strings.Contains(string(out), "No bare AC, AT, or IE identifiers found.") ||
 		!strings.Contains(string(out), "plan.md lines fit and its IE items sit under ### Deferred or ### Open.") {
 		t.Fatalf("migrated project's Markdown build: %v:\n%s", err, out)
 	}

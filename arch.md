@@ -425,12 +425,16 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The drift notice
 
-- Every `build.sh`, in all four stacks, checks for drift before it runs any command: build, help,
-  Markdown, prep or release. The check reads the version in the ownership line of `AGENTS.md`, the
-  line above `## Project Rules` that starts with `` `gavel` vX.Y.Z owns ``. It compares that version,
-  major, minor and patch as numbers of any size, with the reply of `gavel version` from the `gavel`
-  file on `PATH`. A shell function named `gavel` does not count. The check accepts Windows line
-  endings and a last line without a newline.
+- `gavel build` checks for drift before it runs any command: build, help, Markdown, prep or release.
+  It runs once the pin matches, before it finds the stack, so the notice also comes before a stack
+  refusal. The launcher starts `gavel build` first, so anything the launcher prints, such as a first
+  install's output, comes before the notice, and a launcher that fails prints no notice.
+- The check reads the version in the ownership line of `AGENTS.md`, the line above
+  `## Project Rules` that starts with `` `gavel` vX.Y.Z owns ``. It compares that version, major,
+  minor and patch as numbers of any size, with the reply of `gavel version` from the first regular
+  file named `gavel` on the build's `PATH` that this user can run. The check accepts Windows line
+  endings and a last line without a newline, and it reads `AGENTS.md` and `go.mod` only when each is
+  a readable regular file.
 - Only a newer `gavel` runs `gavel drift` in the project. When drift exits 1 and names a file, the
   build prints one line to stderr that names both versions and says to ask the Director about
   `gavel update`. It prints neither the file names nor any other probe or shell message.
@@ -442,7 +446,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - `gavel`'s own source tree skips the check. The tree is known by `cmd/gavel/main.go` and the
   module line `github.com/queone/gavel` in `go.mod`, bare or in a pair of double quotes, not by its folder name. A
   `go.mod` the build cannot read does not mark the tree.
-- The notice is separate from the Go build pin. A Go build always runs the `gavel` that
+- The notice is separate from the build pin. Every build runs the `gavel` that
   `_build_pin` names, whatever `gavel` is on `PATH`. The notice tells the Director that a newer
   `gavel` would change the project's shared files. After `gavel update`, the new `build.sh` carries
   the new pin.
