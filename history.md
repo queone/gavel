@@ -4,6 +4,17 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.63.0
+
+Decisions:
+- In the Codex sandbox, the launcher also sets its own Go cache for a full build that names a tier,
+  with `-c` or `--check=`. A plain build already got that cache, which outlives a build. The tier came
+  in v0.59.0 and the launcher's rule did not follow it, so a build with a tier compiled from scratch.
+- Codex's `sandbox_workspace_write.writable_roots` can open the normal Go and `staticcheck` caches, as
+  checked with `codex-cli` 0.178.0. It is not advised, and no doc offers it. The Go cache is already
+  warm, the `staticcheck` cache costs about one second, and the setting lets a sandboxed command
+  change caches that builds outside the sandbox trust.
+
 ## v0.62.0
 
 Decisions:

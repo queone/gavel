@@ -300,6 +300,27 @@ func TestLauncher(t *testing.T) {
 		if info, err := os.Stat(filepath.Join(private, "go-cache")); err != nil || !info.IsDir() {
 			t.Fatalf("the launch removed its Go cache: %v", err)
 		}
+		// With the pin now cached, every full build gets that cache, with a
+		// tier too. Help and Markdown keep the caller's.
+		env := []string{sandboxMarker + "=seatbelt", "XDG_CACHE_HOME=" + filepath.Join(locked, "cache"), "GOCACHE=" + filepath.Join(locked, "go")}
+		for _, tc := range []struct {
+			args []string
+			own  bool
+		}{
+			{nil, true}, {[]string{"-v"}, true}, {[]string{"-c", "fast"}, true}, {[]string{"--check=fast"}, true},
+			{[]string{"-v", "-c", "fast"}, true}, {[]string{"--markdown"}, false}, {[]string{"--help"}, false},
+		} {
+			if err := os.Remove(seen); err != nil {
+				t.Fatal(err)
+			}
+			want := filepath.Join(locked, "go")
+			if tc.own {
+				want = filepath.Join(private, "go-cache")
+			}
+			if out, code := l.run(t, env, tc.args...); code != 0 || string(mustRead(t, seen)) != want+"\n" {
+				t.Fatalf("%v: exit %d, gavel started with GOCACHE %q, want %q:\n%s", tc.args, code, mustRead(t, seen), want, out)
+			}
+		}
 	})
 	// gavel pins for the release too, and its prep runs no go, so main hands
 	// every command to the launcher with no pin of its own.

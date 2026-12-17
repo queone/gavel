@@ -44,13 +44,6 @@ Highest IE number used: 39
   Tiers, fixtures, the reuse of a pass, timing and evidence are each project's own work.
   - Set a size limit on `gavel/check.sh`. Add a build step that runs the module under
     `gavel/check/`, so the build can check its tests for `t.Parallel()`.
-  - Give the `after` call the build's output and stage times as files, only if a project's
-    migration needs them.
-
-- IE21: Keep the Go cache warm when a build runs in a Codex sandbox. There, build.sh moves GOCACHE and the
-  staticcheck cache to a new temporary folder when the normal cache is not writable, so every build compiles
-  from scratch. Find the Codex sandbox setting that lets the build write the normal caches, and document it
-  for adopters. Keep the build.sh fallback.
 
 - IE22: Run child builds in parallel. A parent's build runs each child's build.sh one at a time, so a parent
   with many children waits for their sum. Decide how to run them in parallel while keeping each child's output

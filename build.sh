@@ -150,9 +150,9 @@ build_launch() {
       fi
     fi
     if [ -x "$binary" ]; then
-      # A warm full build needs the same Go cache as a cold one. Help and
-      # Markdown can start without Go.
-      case ${1:-} in '' | -v | --verbose) _launch_gocache "$private" || return 1 ;; esac
+      # A warm full build needs the same Go cache as a cold one, with a tier
+      # too. Help and Markdown can start without Go.
+      case ${1:-} in '' | -v | --verbose | -c | --check=*) _launch_gocache "$private" || return 1 ;; esac
       exec "$binary" build "$_build_pin" "$@"
     fi
     if [ -z "$install_dir" ] && _launch_writable "$cache/$key"; then

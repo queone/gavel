@@ -282,7 +282,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - When a cache miss cannot write the pin or platform folder, the launcher uses the private
   temporary folder `gavel-launch-<uid>`. It reuses a cached pin from either folder before installing,
   including when the normal folder becomes writable again. Under `CODEX_SANDBOX=seatbelt`, when Go's own
-  cache is not writable, full builds use `go-cache` in that folder on both cold and warm starts.
+  cache is not writable, full builds use `go-cache` in that folder on both cold and warm starts, also
+  with a tier: `-c TIER` or `--check=TIER`.
 - `go.mod`, `Cargo.toml` and `Package.swift` name the stack, and with none the stack is DOC. `gavel build`
   finds it before it routes help, prep, the release or the build. More than one stops every command with
   exit 1 and names them. A manifest is a regular file, links followed, so a dangling link or a folder
@@ -399,8 +400,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Each utility also gets the Go help check. Help line 3 must be the root package's `repository`
   value, without its scheme, alone or followed by `/<path>`. The build reads it with
   `cargo metadata --no-deps --offline`, so a value inherited from the workspace counts. A package with
-  a utility and no `repository` fails. `src/bin/<utility>/README.md` is checked when it exists; a
-  utility declared elsewhere has no checked README.
+  a utility and no `repository` fails. The build checks `src/bin/<utility>/README.md` by the
+  utility's name, when that file exists, wherever the utility is declared.
 - In a project with a utility, the release build compiles with every feature, as `cargo install`
   does, and the version and help probes run that binary. A README `### Usage` block must then show
   the help with every feature on. `cargo install` has the same features, profile and target folder,
