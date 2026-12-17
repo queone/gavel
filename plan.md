@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 39
+Highest IE number used: 40
 
 ### Deferred
 
@@ -41,6 +41,11 @@ Highest IE number used: 39
     `gavel/check/`, so the build can check its tests for `t.Parallel()`.
 
   Deferred until a project's check breaks this direction.
+
+- IE40: Run the help and version probes with `HOME` and `TMPDIR` set to the probe folder and a bare `PATH`,
+  so a utility that ignores `-h` fails instead of acting. One adopter's first build ran a utility that
+  treated `-h` as a normal run, and the probe made real changes on the Director's Mac. Decide what `PATH`
+  a utility needs only to print help. Deferred until the adopter round ends.
 
 ### Open
 
