@@ -526,6 +526,11 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   installs. The request to trim `history.md` prints in each run while that file, in a Go, Rust or Swift
   project, holds a line that is exactly `Added:`, `Changed:`, `Removed:` or `Deferred:`. This output
   is the one home of that request.
+- A request to run `gavel update` approves the run and, after it exits 0, each step under
+  `finish by hand`, in project-owned text only, by a rule in the agreement's `## Approvals And Git`.
+  The output grants no approval. A session that has not loaded the rule, in a new repository or in
+  the one update that brings the rule, may stop after the run and ask. A test keeps the rule's
+  quoted heading equal to the one that update prints.
 - `history.md` is the project's own file, and update never writes it. When update cannot read it as a
   regular file, it prints no history step and still exits 0. It follows no link to that file.
 - `gavel drift` prints no step. Each released build since v0.35.0 runs it for the drift notice, so its

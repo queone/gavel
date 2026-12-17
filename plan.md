@@ -34,13 +34,15 @@ Highest IE number used: 39
   `help` command, stdin and option shorthand. Deferred until a later catch: a named mistake that
   such a check would have found.
 
-### Open
-
 - IE37: Enforce the direction for project checks that v0.59.0 states as text: `gavel/check.sh` is a
   thin launcher, its logic is in Go tests under `gavel/check/`, and independent tests run in parallel.
   Tiers, fixtures, the reuse of a pass, timing and evidence are each project's own work.
   - Set a size limit on `gavel/check.sh`. Add a build step that runs the module under
     `gavel/check/`, so the build can check its tests for `t.Parallel()`.
+
+  Deferred until a project's check breaks this direction.
+
+### Open
 
 - IE29: Do the Govna move in `gavel update`. Today the Director relays a long instruction for each move:
   follow the README's hand steps, use the installed tag and keep local rules. Update already installs in a

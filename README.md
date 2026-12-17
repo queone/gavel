@@ -31,9 +31,11 @@ Go is required to install the binary for every stack. Run
 `go install github.com/queone/gavel/cmd/gavel@latest`. Put Go's binary folder on your PATH.
 Install `parle` v0.25.0 or later for reviews. Run `gavel` for help or `gavel version` for the canon version.
 
-To adopt `gavel` in a repository, or to update one that has it, give the agent this request:
-"Adopt gavel: run `gavel update` and finish what it prints." The request approves each step that
-`gavel update` prints. In any other run, the project's own agreement decides.
+To adopt `gavel` in a repository, or to update one that has it, ask the agent to "run gavel update".
+A rule in the agreement, under `## Approvals And Git`, makes that request the approval to run the
+command and, after it exits 0, to finish each step that it prints, in the project's own text only.
+A session that has not loaded the rule, as in a new repository, may ask first. The release still
+waits for you.
 
 `gavel update` reads the state of the Git root:
 
@@ -71,7 +73,9 @@ For dated releases, start with `a` each day and use the next letter for each lat
 A Swift project builds a SwiftPM package with Swift 6 on macOS. Its bin folder is `SWIFT_BIN_HOME`, or
 `~/.local/bin` when that is unset.
 
-For an existing adoption run `gavel drift`, then `gavel update` under an approved change plan.
+For an existing adoption run `gavel drift`, then ask the agent to "run gavel update". The request
+approves the run, which applies released rules and makes no new decision, so it needs no change plan.
+A new project rule still needs the project's own approval.
 Review the Git diff and run the project's build. Both commands default to the current directory
 and accept one or more paths instead. The binary uses its embedded canon offline.
 Each update target and child must be a Git root. The binary checks every target before writing.
@@ -119,7 +123,8 @@ checks after every DOC change. Keep rules that need a person, judgment or a diff
 ## Making Go tests parallel
 
 From v0.34.0 the Go build checks parallel and serial runs. `gavel update` does not change test
-code, so convert the tests in the change that updates a Go project:
+code, and a request to run it does not approve edits to test code. Ask the agent to convert the
+tests in the change that updates a Go project:
 
 1. Run `./build.sh`. The step "Check that tests run in parallel" names each test to convert.
 2. Call `t.Parallel()` in each named test. Mark a test serial instead, with
@@ -236,8 +241,8 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 
 Each project's build prints a notice when a newer `gavel` on `PATH` finds drift there. `gavel drift`
 checks the current project, or each path given, and writes nothing.
-The Director runs `gavel update` from each drifted adopter.
-Take each update through the adopter's own approval stops and release.
+In each drifted adopter, the Director asks the agent to "run gavel update".
+The release of each update still waits for the Director.
 
 The binary selects Go from a root `go.mod`, Rust from a root `Cargo.toml` or Swift from a root
 `Package.swift`, and refuses more than one. With none, the project's `build.sh` must match a released

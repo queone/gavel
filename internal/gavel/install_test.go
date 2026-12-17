@@ -176,11 +176,11 @@ func TestUpdateRules(t *testing.T) {
 	}
 	readme := text("README.md")
 	for _, want := range []string{
-		"\"Adopt gavel: run `gavel update` and finish what it prints.\" The request approves each step",
+		"ask the agent to \"run gavel update\". A rule in the agreement, under `## Approvals And Git`, makes that request the approval",
 		"A new DOC project has no manifest, so start it with `gavel init doc`.",
 		"update prints `PATH: finish by hand:`",
-		"The Director runs `gavel update` from each drifted adopter.",
-		"Take each update through the adopter's own approval stops and release.",
+		"In each drifted adopter, the Director asks the agent to \"run gavel update\".",
+		"The release of each update still waits for the Director.",
 	} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("README.md missing %s", want)

@@ -4,6 +4,25 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.65.0
+
+Decisions:
+- A request to run `gavel update` approves the run and, after it exits 0, each step that it prints
+  under `finish by hand`. A rule in the agreement, under `## Approvals And Git`, gives that approval,
+  so the Director says "run gavel update" and no more. Before, `README.md` gave a longer request
+  for it. Release and publication still wait for the Director.
+- What stays from v0.56.0: update prints the request to trim an older `history.md`, `README.md` does
+  not hold it, and update never writes that file.
+- Update's output does not change. The rule names the heading that update prints, and a test keeps
+  the two equal. An output line that granted approval would be a claim, which the agreement treats
+  as information.
+- The request approves no edit to test code, and no new project rule; the Director asks for those.
+
+Risks:
+- A session that has not loaded the rule may stop after the run and ask before it finishes the
+  steps: in a new repository, and in the one update that brings the rule to a project. The Director
+  then says to finish them.
+
 ## v0.64.0
 
 Decisions:
@@ -194,7 +213,7 @@ Decisions:
 - `gavel update` prints the request to trim an older `history.md`, and `README.md` no longer holds it, so
   an agent in any project can read it. Update still leaves a project's `history.md` as it is, since that
   file is the project's own. The request "finish what it prints" approves the trim; in any other run the
-  project's own agreement decides (the Director, 2026-12-17).
+  project's own agreement decides (the Director, 2026-12-17). (replaced in v0.65.0)
 - When update cannot read a root's `history.md` as a regular file, it prints no history step and exits 0,
   with no refusal. The file is the project's own, and update never writes it (the Director, 2026-12-17).
 - The Govna move stays manual. When update refuses a project that may be on Govna, it adds a line that

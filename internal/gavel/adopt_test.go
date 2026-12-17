@@ -94,6 +94,34 @@ func TestUpdateInstalls(t *testing.T) {
 	unchanged(t, dir, before)
 }
 
+// TestRuleNamesHeading ties the agreement's rule on a request to run gavel
+// update to the heading that update prints over its steps. Each AGENTS.md
+// master quotes that heading in one rule under Approvals And Git, the rule
+// that names the command, so a change to either one alone fails here.
+func TestRuleNamesHeading(t *testing.T) {
+	t.Parallel()
+	root := repo(t, t.TempDir())
+	putManifest(t, root, "go")
+	status, out, stderr := runOut(t, "update", root)
+	first, _, _ := strings.Cut(out, "\n")
+	heading, prefixed := strings.CutPrefix(first, root+": ")
+	heading, ended := strings.CutSuffix(heading, ":")
+	if status != 0 || stderr != "" || !prefixed || !ended || heading == "" {
+		t.Fatalf("%d %q %q", status, out, stderr)
+	}
+	for _, master := range []string{"AGENTS.md", "doc/AGENTS.md"} {
+		_, section, _ := strings.Cut(string(mustRead(t, canonPath(master))), "\n## Approvals And Git\n")
+		section, _, _ = strings.Cut(section, "\n## ")
+		named := false
+		for rule := range strings.SplitSeq(section, "\n- ") {
+			named = named || strings.Contains(rule, "`gavel update`") && strings.Contains(rule, "under `"+heading+"`")
+		}
+		if !named {
+			t.Errorf("canon/%s: no rule on gavel update names the heading %q that update prints", master, heading)
+		}
+	}
+}
+
 // A root with another agreement and no earlier folder gets the file's error
 // alone, with no line about Govna.
 func TestForeignAgreement(t *testing.T) {

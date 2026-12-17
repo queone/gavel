@@ -91,6 +91,9 @@ Edit local sections below those headings here.
 
 - Require explicit approval to delete, rename, or publish, and for any destructive change.
 - Require explicit approval to change this file, CI configuration, or release configuration.
+- Treat a request to run `gavel update` as approval to run it and, after it exits 0, to finish each
+  step that it prints under `finish by hand`, editing only project-owned text; ask the Director for any
+  project rule that a step needs. Release and publication still wait for the Director.
 - Add repository rules only under `## Project Rules`.
 - Leave commits, pushes, and GitHub writes to the Director; draft a command only when the Director asks.
 - Leave finished work uncommitted; the release command makes the one commit.
