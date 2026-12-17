@@ -18,8 +18,9 @@ Keep the whole child guide, child agreement and parent-stack build script in syn
 
 ## Work
 
-- Add each child as a writable session directory before you edit it: `--add-dir <path>` in Claude Code or
-  Codex CLI, or `/add-dir <path>` during a Claude Code session.
+- Before any command that may write or build in a child, prep and release included, add that child as a
+  writable session directory: `--add-dir <path>` in Claude Code or Codex CLI, or `/add-dir <path>` during
+  a Claude Code session.
 - Treat a child named in the AC's In Scope as primary scope.
 - Allow no bare AC, AT, or IE identifier in child files or child release messages.
 - Keep a child's own rules in the parent's `## Project Rules`, under a `###` heading named for the child.

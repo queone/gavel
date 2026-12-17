@@ -4,6 +4,14 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.61.0
+
+Decisions:
+- In `gavel/children.md`, ask for each child as a writable session directory before any command that
+  may write or build in it, prep and release included. The old line asked for it only before an edit.
+  That trigger missed a release whose child no agent had edited: a parent's release stopped when
+  `gavel update` had written the child's only change.
+
 ## v0.60.0
 
 Decisions:
