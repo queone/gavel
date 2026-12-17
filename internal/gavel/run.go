@@ -53,7 +53,6 @@ type destination struct {
 
 // Each parent and its children share one identity, even in a multi-path update.
 type projectCheck struct {
-	folder layout
 	*run
 	// install is set when update finds a new repository: it then writes what init writes.
 	install     bool
@@ -73,7 +72,6 @@ type run struct {
 	out, errOut      io.Writer
 	status           int
 	pending          []destination
-	moves            []string
 	seen             map[string]string
 	byHand           []steps
 }
@@ -83,17 +81,9 @@ func (r *run) fail(err error) {
 	r.status = 2
 }
 
-// mayBeGovna adds one line to an update refusal in a root with the former
-// guide folder. The binary holds no Govna fingerprints, so it cannot say more.
-func (r *projectCheck) mayBeGovna(dir string) {
-	if r.command == "update" && r.folder == formerFolder {
-		fmt.Fprintf(r.errOut, "%s: this project may be on Govna; follow \"Moving from Govna\" in the README.md of gavel\n", dir)
-	}
-}
-
 func (r *projectCheck) check(dir, stack, name, version string) string {
 	key := source(stack, name)
-	path := filepath.Join(dir, strings.TrimPrefix(strings.TrimPrefix(r.folder.path(name), "starters/"), "child/"))
+	path := filepath.Join(dir, strings.TrimPrefix(strings.TrimPrefix(name, "starters/"), "child/"))
 	data, err := render(masters, key, r.version)
 	if err != nil {
 		r.fail(err)
@@ -128,7 +118,7 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 	if name == contract {
 		version = installedVersion(prefix)
 	}
-	known := r.index.known(version, r.version, r.folder.path(key), prefix)
+	known := r.index.known(version, r.version, key, prefix)
 	older := version != "" && versionBefore(version, r.version)
 	// Compare the complete released prefix before discounting its version token.
 	identityOnly := name == contract && older && known &&
@@ -144,16 +134,10 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 	switch {
 	case boundaryErr != nil:
 		r.fail(fmt.Errorf("%s: %w", path, boundaryErr))
-		if name == contract {
-			r.mayBeGovna(dir)
-		}
 	case version != "" && versionBefore(r.version, version):
 		r.fail(fmt.Errorf("%s: refusing downgrade from %s", path, version))
 	case !known:
 		r.fail(fmt.Errorf("%s: no matching released gavel file", path))
-		if name == contract {
-			r.mayBeGovna(dir)
-		}
 	default:
 		targetMode := mode
 		if name == script {
@@ -200,30 +184,31 @@ func (r *run) project(dir, stack string) {
 	if !r.enter(dir, "parent") {
 		return
 	}
-	folder, err := projectLayout(dir)
-	if err != nil {
+	// The earlier guide folder comes before every other check of a root: the
+	// binary reads nothing in it, so it can say no more about the project.
+	old, found, err := formerEntry(dir)
+	switch {
+	case err != nil:
+		r.fail(err)
+		return
+	case found && r.command == "drift":
+		fmt.Fprintln(r.out, "drift", old)
+		r.status = max(r.status, 1)
+		return
+	case found:
+		r.fail(fmt.Errorf("%s: gavel reads no govna folder; for a project on Govna follow \"Moving from Govna\" in the README.md of gavel", old))
+		return
+	}
+	if err := guideFolder(dir); err != nil {
 		r.fail(err)
 		return
 	}
-	p := projectCheck{run: r, folder: folder}
+	p := projectCheck{run: r}
 	// A root with no agreement is a new repository, where update does what init does.
 	if _, err := os.Lstat(filepath.Join(dir, contract)); r.command == "update" && errors.Is(err, fs.ErrNotExist) {
 		p.install = true
 	}
 	install := r.command == "init" || p.install
-	if folder == formerFolder {
-		old := filepath.Join(dir, formerFolder)
-		switch {
-		case install:
-			r.fail(fmt.Errorf("%s: existing layout, migrate before installing", old))
-			return
-		case r.command == "drift":
-			fmt.Fprintln(r.out, "drift", old)
-			r.status = max(r.status, 1)
-		case r.command == "update":
-			r.moves = append(r.moves, dir)
-		}
-	}
 	if stack == "" {
 		var err error
 		if p.install {
@@ -233,7 +218,6 @@ func (r *run) project(dir, stack string) {
 		}
 		if err != nil {
 			r.fail(err)
-			p.mayBeGovna(dir)
 			return
 		}
 	}
@@ -269,7 +253,7 @@ func (r *run) project(dir, stack string) {
 	// A documentation repository has no children, so its list is not read.
 	var dirs []string
 	if stack != doc {
-		dirs, err = p.children(dir)
+		dirs, err = children(dir)
 		if err != nil {
 			r.fail(err)
 			return
@@ -342,11 +326,6 @@ func (r *run) execute(args []string) {
 		return
 	}
 	if r.command == "update" {
-		for _, root := range r.moves {
-			if err := r.checkMove(root); err != nil {
-				r.fail(err)
-			}
-		}
 		for _, c := range r.pending {
 			// A file that an install creates has no tracked copy to check.
 			if c.create {
@@ -357,12 +336,6 @@ func (r *run) execute(args []string) {
 			}
 		}
 		if r.status != 0 {
-			return
-		}
-	}
-	for _, root := range r.moves {
-		if err := r.move(root); err != nil {
-			r.fail(err)
 			return
 		}
 	}

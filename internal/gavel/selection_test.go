@@ -176,7 +176,7 @@ func TestBadTargets(t *testing.T) {
 	invoke(t, 0, "drift", dir)
 	for _, bad := range []string{"invalid\n", "gavel-children-v1\nentry"} {
 		put(t, dir, registry, bad)
-		if _, err := (&projectCheck{folder: currentFolder}).children(dir); err == nil {
+		if _, err := children(dir); err == nil {
 			t.Fatal(bad)
 		}
 	}

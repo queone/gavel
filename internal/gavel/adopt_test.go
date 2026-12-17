@@ -2,7 +2,6 @@ package gavel
 
 import (
 	"bytes"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +9,7 @@ import (
 )
 
 // The tests of update as the one command: its install in a new repository,
-// its line for a project that may be on Govna, and the steps it prints.
+// and the steps it prints.
 
 func runOut(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
@@ -34,25 +33,6 @@ func relative(t *testing.T, root string) map[string]string {
 // printedRequest is the history step as update prints it under root.
 func printedRequest(root string, number string) string {
 	return root + ": finish by hand:\n" + number + ". " + strings.ReplaceAll(strings.TrimSpace(trimRequest), "\n", "\n   ") + "\n"
-}
-
-// earlier builds an unmarked gavel project in the earlier govna/ layout, with
-// a local rule, from the v0.13.0 masters.
-func earlier(t *testing.T, dir string) string {
-	t.Helper()
-	repo(t, dir)
-	put(t, dir, "go.mod", "module example.org/project\n")
-	old, prior := tagFiles(t, "v0.13.0"), layout(formerFolder)
-	for _, name := range append([]string{script}, shared...) {
-		b, err := fs.ReadFile(old, prior.path(source("go", name)))
-		must(t, err)
-		if name == contract {
-			b = append(b, "- A local rule.\n"...)
-		}
-		put(t, dir, prior.path(name), string(b))
-	}
-	must(t, os.Chmod(filepath.Join(dir, script), 0755))
-	return dir
 }
 
 //gavel:serial it changes the working folder
@@ -114,67 +94,20 @@ func TestUpdateInstalls(t *testing.T) {
 	unchanged(t, dir, before)
 }
 
-func TestMayBeGovna(t *testing.T) {
+// A root with another agreement and no earlier folder gets the file's error
+// alone, with no line about Govna.
+func TestForeignAgreement(t *testing.T) {
 	t.Parallel()
-	refused := func(dir, want string, hinted bool) string {
-		t.Helper()
-		before := snapshot(t, dir)
-		status, out, stderr := runOut(t, "update", dir)
-		hint := dir + ": this project may be on Govna; follow \"Moving from Govna\" in the README.md of gavel\n"
-		count := 0
-		if hinted {
-			count = 1
-		}
-		if status != 2 || out != "" || !strings.Contains(stderr, want+"\n") || strings.Count(stderr, hint) != count || strings.Count(stderr, "may be on") != count {
-			t.Fatalf("%s: %d %q %q", dir, status, out, stderr)
-		}
-		unchanged(t, dir, before)
-		return stderr
-	}
-	// An agreement with no released text, in a root with a govna/ folder.
-	dir := earlier(t, t.TempDir())
-	put(t, dir, contract, "Another framework's rules.\n\n## Project Rules\n")
-	refused(dir, filepath.Join(dir, contract)+": no matching released gavel file", true)
-	put(t, dir, contract, "Another framework's rules.\n")
-	refused(dir, filepath.Join(dir, contract)+": missing ## Project Rules", true)
-	// No stack: no manifest and a build script that no release holds.
-	dir = earlier(t, t.TempDir())
-	must(t, os.Remove(filepath.Join(dir, "go.mod")))
-	put(t, dir, script, "#!/bin/sh\n")
-	refused(dir, "cannot identify Go, Rust, Swift or DOC", true)
-	// With that folder and no agreement, init's layout refusal comes first,
-	// with or without a manifest, and it gets no Govna line.
-	for _, manifest := range []bool{true, false} {
-		dir = earlier(t, t.TempDir())
-		must(t, os.Remove(filepath.Join(dir, contract)))
-		if !manifest {
-			must(t, os.Remove(filepath.Join(dir, "go.mod")))
-		}
-		refused(dir, filepath.Join(dir, formerFolder)+": existing layout, migrate before installing", false)
-	}
-	// The same agreement without that folder gets today's error alone.
-	dir = repo(t, t.TempDir())
+	dir := repo(t, t.TempDir())
 	put(t, dir, "go.mod", "")
 	put(t, dir, contract, "Another framework's rules.\n\n## Project Rules\n")
-	refused(dir, "no matching released gavel file", false)
-	// A released agreement with another bad shared file gets today's error
-	// alone, and the earlier gavel project itself still updates.
-	dir = earlier(t, t.TempDir())
-	template := layout(formerFolder).path(shared[3])
-	saved := get(t, dir, template)
-	put(t, dir, template, saved+"?")
-	if want := filepath.Join(dir, template) + ": no matching released gavel file"; refused(dir, want, false) != want+"\n" {
-		t.Fatal("another error joined the bad file's")
-	}
-	put(t, dir, template, saved)
-	baseline(t, dir)
+	before := snapshot(t, dir)
 	status, out, stderr := runOut(t, "update", dir)
-	if status != 0 || out != "" || stderr != "" || !strings.HasSuffix(get(t, dir, contract), "## Project Rules\n- A local rule.\n") {
+	if status != 2 || out != "" || strings.Contains(stderr, "Govna") ||
+		!strings.Contains(stderr, filepath.Join(dir, contract)+": no matching released gavel file\n") {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, formerFolder)); !os.IsNotExist(err) {
-		t.Fatal("the earlier folder stayed")
-	}
+	unchanged(t, dir, before)
 }
 
 //gavel:serial it changes the working folder

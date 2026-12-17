@@ -479,6 +479,8 @@ func TestReleaseIndex(t *testing.T) {
 		must(t, err)
 		var released catalog
 		must(t, json.Unmarshal(old, &released))
+		// The index holds no release that the binary cannot read.
+		maps.DeleteFunc(released, func(tag string, _ hashes) bool { return versionBefore(tag, firstRead) })
 		last, err := exec.Command("git", "-C", "../..", "show", "HEAD:cmd/gavel/main.go").Output()
 		must(t, err)
 		agents, err := exec.Command("git", "-C", "../..", "show", "HEAD:AGENTS.md").Output()
@@ -496,7 +498,16 @@ func TestReleaseIndex(t *testing.T) {
 		t.Fatal("release checks require gavel tags")
 	}
 	c := releases()
+	for tag := range c {
+		if versionBefore(tag, firstRead) {
+			t.Fatalf("the index holds %s, a release before %s", tag, firstRead)
+		}
+	}
 	for tag := range strings.FieldsSeq(string(tags)) {
+		// A release before firstRead kept its guides in another folder.
+		if versionBefore(tag, firstRead) {
+			continue
+		}
 		files := tagFiles(t, tag)
 		h, err := fingerprints(files, tag)
 		if err != nil {
@@ -512,10 +523,9 @@ func TestReleaseIndex(t *testing.T) {
 				}
 				dir := repo(t, t.TempDir())
 				for _, name := range append([]string{script}, owned(stack)...) {
-					folder := releaseLayout(files)
-					data, err := render(files, folder.path(source(stack, name)), tag)
+					data, err := render(files, source(stack, name), tag)
 					must(t, err)
-					put(t, dir, folder.path(name), data)
+					put(t, dir, name, data)
 				}
 				putManifest(t, dir, stack)
 				baseline(t, dir)

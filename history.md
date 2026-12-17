@@ -4,6 +4,32 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.57.0
+
+Decisions:
+- `gavel` reads only the `gavel/` guide folder, and only releases from v0.16.0, the first with that
+  folder. The index holds no earlier release. Govna compatibility stays ended, and the move from Govna
+  stays manual (the Director, 2026-12-17).
+- In a root with an entry named `govna`, `gavel update` and `gavel init` refuse with one line that names
+  the hand steps. The check comes before every check of the root's files, even when the root also
+  holds `gavel/`. The
+  line names no route for a release before v0.16.0: that layout lived one day, and each agent in a Govna
+  project reads the line during its move. The binary still holds no Govna fingerprints (the Director,
+  2026-12-17).
+- `gavel drift` prints one `drift` line for such a root and checks nothing else there (the Director,
+  2026-12-17).
+- Each release from v0.16.0 names itself in `AGENTS.md`. Update checks each shared file against that
+  one release, and refuses an `AGENTS.md` that names none.
+- With no manifest, only a `build.sh` of a release from v0.16.0 names the stack. The v0.12.0 rule keeps
+  its words.
+- The Director's Mac was checked for a project on the earlier layout, four folder levels deep, against
+  the fingerprints of every release. The check found no project (the Director, 2026-12-17).
+
+Risks:
+- The check covered one Mac, four levels deep. A project elsewhere on a release before v0.16.0 must
+  first update with `gavel` v0.56.0, the last release that moves the folder. The Director accepted this
+  risk (2026-12-17).
+
 ## v0.56.0
 
 Decisions:
@@ -26,7 +52,7 @@ Decisions:
   with no refusal. The file is the project's own, and update never writes it (the Director, 2026-12-17).
 - The Govna move stays manual. When update refuses a project that may be on Govna, it adds a line that
   names the hand steps. The binary holds no Govna fingerprints, so it cannot say more (the Director,
-  2026-12-17).
+  2026-12-17). (replaced in v0.57.0)
 
 Risks:
 - `gavel update` installs in a wrong Git root that holds a manifest, no `AGENTS.md` and none of the files
@@ -475,7 +501,7 @@ Risks:
 
 Decisions:
 - This release ends Govna compatibility. [Moving from Govna](README.md#moving-from-govna)
-  remains a manual process. The binary recognizes earlier gavel releases only.
+  remains a manual process. The binary recognizes earlier gavel releases only. (replaced in v0.57.0)
 - Keep the former child notice under gavel. It points to [standalone adoption](README.md#former-children).
 
 ## v0.15.0
@@ -492,7 +518,7 @@ Decisions:
 - Govna's v0.88.0 reason still holds. Each repository runs its own Bash copy of `build.sh` so
   projects on different canon versions can use different build logic.
 - An unmarked repository can hold files from several releases after file-by-file updates.
-  Check each shared file against its own gavel release history.
+  Check each shared file against its own gavel release history. (replaced in v0.57.0)
 
 ## v0.12.0
 

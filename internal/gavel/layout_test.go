@@ -1,235 +1,193 @@
 package gavel
 
 import (
-	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 )
 
-// Use actual released bytes for both the parent and child.
-func legacyProject(t *testing.T, files fs.FS, root, stack string) (string, string) {
-	t.Helper()
-	parent := repo(t, filepath.Join(root, "parent"))
-	lib := repo(t, filepath.Join(root, "child"))
-	old := layout(formerFolder)
-	for _, name := range append([]string{guide, script}, shared...) {
-		data, err := render(files, old.path(source(stack, name)), "v0.15.0")
-		must(t, err)
-		if name == contract || name == shared[1] || name == shared[2] {
-			data += "\nlocal\n## Project Rules\n## Project Practices\nend"
-		}
-		put(t, parent, old.path(name), data)
-	}
-	must(t, os.Chmod(filepath.Join(parent, script), 0755))
-	put(t, parent, old.path(registry), "govna-children-v1\n../child\n")
-	put(t, parent, "govna/ac2-old.md", "tracked plan")
-	put(t, parent, "plan.md", "→ govna/ac2-old.md\n")
-	put(t, parent, "README.md", "local starter")
-	putManifest(t, parent, stack)
-	data, err := fs.ReadFile(files, child)
-	must(t, err)
-	put(t, lib, contract, string(data))
-	put(t, lib, script, get(t, parent, script))
-	must(t, os.Chmod(filepath.Join(lib, script), 0755))
-	baseline(t, parent, lib)
-	put(t, parent, "govna/ac3-active.md", "active AC")
-	put(t, parent, "govna/notes/.hidden", "\x00local")
-	must(t, os.Chmod(filepath.Join(parent, "govna/notes/.hidden"), 0600))
-	return parent, lib
+// formerLine is the one line that init and update write for a root with an
+// entry named after the earlier guide folder.
+func formerLine(root string) string {
+	return filepath.Join(root, formerFolder) + ": gavel reads no govna folder; for a project on Govna follow \"Moving from Govna\" in the README.md of gavel\n"
 }
 
+// putFormer gives root an entry named after the earlier guide folder.
+func putFormer(t *testing.T, root, kind string) {
+	t.Helper()
+	path := filepath.Join(root, formerFolder)
+	switch kind {
+	case "folder":
+		put(t, path, "ac2-old.md", "keep")
+	case "file":
+		put(t, root, formerFolder, "keep")
+	case "link":
+		must(t, os.Symlink(t.TempDir(), path))
+	case "dangling link":
+		must(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), path))
+	}
+}
+
+var formerKinds = []string{"folder", "file", "link", "dangling link"}
+
 //gavel:serial it changes the working folder
-func TestMoveLayout(t *testing.T) {
-	files := tagFiles(t, "v0.15.0")
-	for _, stack := range []string{"go", "rust"} {
-		root := t.TempDir()
-		parent, _ := legacyProject(t, files, root, stack)
-		other := fresh(t, filepath.Join(root, "current"), stack)
-		clean := snapshot(t, other)
-		before := snapshot(t, root)
-		if out := invoke(t, 1, "drift", other, parent); !strings.Contains(out, filepath.Join(parent, formerFolder)) {
-			t.Fatal(out)
+func TestFormerEntryRefused(t *testing.T) {
+	roots := map[string]func(string) string{
+		"gavel project": func(dir string) string { return fresh(t, dir, "go") },
+		"manifest alone": func(dir string) string {
+			put(t, repo(t, dir), "go.mod", "")
+			return dir
+		},
+		"empty": func(dir string) string { return repo(t, dir) },
+		"another agreement": func(dir string) string {
+			put(t, repo(t, dir), "go.mod", "")
+			put(t, dir, contract, "Another framework's rules.\n\n## Project Rules\n")
+			return dir
+		},
+	}
+	for name, build := range roots {
+		for _, kind := range formerKinds {
+			dir := build(t.TempDir())
+			putFormer(t, dir, kind)
+			before := snapshot(t, dir)
+			for _, args := range [][]string{{"update", dir}, {"init", "go"}, {"init", doc}} {
+				t.Chdir(dir)
+				status, out, stderr := runOut(t, args...)
+				if status != 2 || out != "" || stderr != formerLine(dir) {
+					t.Fatalf("%s, %s, %v: %d %q %q", name, kind, args, status, out, stderr)
+				}
+				unchanged(t, dir, before)
+			}
+		}
+	}
+	// One such root stops a run, wherever it stands, before any write.
+	root := t.TempDir()
+	behind := fresh(t, filepath.Join(root, "behind"), "rust")
+	must(t, os.Chmod(filepath.Join(behind, script), 0644))
+	held := fresh(t, filepath.Join(root, "held"), "go")
+	baseline(t, behind, held)
+	putFormer(t, held, "folder")
+	before := snapshot(t, root)
+	for _, args := range [][]string{{"update", behind, held}, {"update", held, behind}} {
+		if status, out, stderr := runOut(t, args...); status != 2 || out != "" || stderr != formerLine(held) {
+			t.Fatalf("%v: %d %q %q", args, status, out, stderr)
 		}
 		unchanged(t, root, before)
-		invoke(t, 0, "update", other, parent)
-		if _, err := os.Lstat(filepath.Join(parent, formerFolder)); !os.IsNotExist(err) {
-			t.Fatal("old folder remains")
-		}
-		after := snapshot(t, root)
-		for _, name := range []string{"gavel/ac2-old.md", "gavel/ac3-active.md", "gavel/notes/.hidden", "README.md", "plan.md"} {
-			p := filepath.Join(parent, name)
-			old := filepath.Join(parent, layout(formerFolder).path(name))
-			if after[p] == "" || before[old] != after[p] {
-				t.Fatal("lost content or mode", name)
-			}
-		}
-		for _, name := range []string{contract, shared[1], shared[2]} {
-			if !strings.HasSuffix(get(t, parent, name), "\nlocal\n## Project Rules\n## Project Practices\nend") {
-				t.Fatal("lost local text", name)
-			}
-		}
-		unchanged(t, other, clean)
-		invoke(t, 0, "drift", parent, other)
-		invoke(t, 0, "update", parent, other)
-		unchanged(t, root, after)
 	}
-}
-
-func TestMovePreflight(t *testing.T) {
-	t.Parallel()
-	files := tagFiles(t, "v0.15.0")
-	for _, kind := range []string{"directory", "file", "link", "source-link", "missing", "header", "child", "guide", "registry", "script", "deleted-destination"} {
-		t.Run(kind, func(t *testing.T) {
-			root := t.TempDir()
-			first, lib := legacyProject(t, files, t.TempDir(), "rust")
-			firstBefore := snapshot(t, filepath.Dir(first))
-			parent, dep := legacyProject(t, files, root, "rust")
-			newPath := filepath.Join(parent, currentFolder)
-			oldPath := filepath.Join(parent, formerFolder)
-			outside := filepath.Join(root, "outside")
-			put(t, outside, "keep", "safe")
-			list := "govna/children.txt"
-			path := newPath
-			switch kind {
-			case "directory":
-				put(t, newPath, "keep", "safe")
-			case "file":
-				put(t, parent, currentFolder, "occupied")
-			case "link":
-				must(t, os.Symlink(outside, path))
-			case "source-link":
-				path = oldPath
-				must(t, os.Rename(path, filepath.Join(outside, "saved")))
-				must(t, os.Symlink(outside, path))
-			case "missing":
-				path = filepath.Join(oldPath, "ac-template.md")
-				must(t, os.Remove(path))
-			case "header":
-				path = filepath.Join(parent, list)
-				put(t, parent, list, "bad\n../child\n")
-			case "child":
-				path = dep
-				must(t, os.Rename(dep, dep+"-away"))
-				dep += "-away"
-			case "guide":
-				name := "govna/build-release.md"
-				path = filepath.Join(parent, name)
-				put(t, parent, name, get(t, parent, name)+"edit")
-				fixtureGit(t, parent, "add", name)
-			case "registry":
-				path = filepath.Join(parent, list)
-				put(t, parent, list, "govna-children-v1\n")
-			case "script":
-				path = filepath.Join(dep, script)
-				must(t, os.Chmod(path, 0644))
-				fixtureGit(t, dep, "add", script)
-			case "deleted-destination":
-				put(t, parent, currentFolder, "file")
-				fixtureGit(t, parent, "add", currentFolder)
-				must(t, os.Remove(path))
-			}
-			before := snapshot(t, root)
-			indexes := map[string]string{}
-			for _, dir := range []string{first, lib, parent, dep} {
-				indexes[dir] = get(t, dir, ".git/index")
-			}
-			if out := invoke(t, 2, "update", first, parent); !strings.Contains(out, path) {
-				t.Fatal(kind, out)
-			}
-			unchanged(t, root, before)
-			unchanged(t, filepath.Dir(first), firstBefore)
-			for dir, data := range indexes {
-				if get(t, dir, ".git/index") != data {
-					t.Fatal("changed index", dir)
-				}
-			}
-		})
+	must(t, os.RemoveAll(filepath.Join(held, formerFolder)))
+	// The same run without the entry writes, so the refusal held back a write.
+	if status, _, stderr := runOut(t, "update", behind, held); status != 0 || stderr != "" {
+		t.Fatalf("the run without the entry: %d %q", status, stderr)
 	}
-}
-
-// releaseGuide makes the embedded canon carry name as files holds it, with the
-// current version's fingerprints to match, until the test ends.
-func releaseGuide(t *testing.T, files fs.FS, name string) {
-	t.Helper()
-	data, err := fs.ReadFile(files, layout(formerFolder).path(name))
-	must(t, err)
-	canon := fstest.MapFS{}
-	must(t, fs.WalkDir(masters, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := fs.ReadFile(masters, p)
-		canon[p] = &fstest.MapFile{Data: b}
-		return err
-	}))
-	canon[name] = &fstest.MapFile{Data: data}
-	c := releases()
-	v := current(t)
-	c[v], err = fingerprints(canon, v)
-	must(t, err)
-	encoded, err := json.Marshal(c)
-	must(t, err)
-	savedMasters, savedIndex := masters, index
-	masters, index = canon, encoded
-	t.Cleanup(func() { masters, index = savedMasters, savedIndex })
-}
-
-//gavel:serial releaseGuide swaps the package's masters and index
-func TestPathOnlyMovePreservesEdits(t *testing.T) {
-	release := tagFiles(t, "v0.15.0")
-	// The guide's owned text changed after v0.15.0, and a move is path-only only
-	// when that text matches the current release, so the canon keeps the old text.
-	releaseGuide(t, release, "gavel/development-guidelines.md")
-	parent, _ := legacyProject(t, release, t.TempDir(), "go")
-	old := "govna/development-guidelines.md"
-	data := get(t, parent, old) + "\nlocal edit"
-	put(t, parent, old, data)
-	invoke(t, 0, "update", parent)
-	if get(t, parent, "gavel/development-guidelines.md") != data {
-		t.Fatal("lost local edit")
+	if info, err := os.Stat(filepath.Join(behind, script)); err != nil || info.Mode()&0111 == 0 {
+		t.Fatal("the run without the entry did not restore the script's mode")
 	}
-	invoke(t, 0, "drift", parent)
-}
-
-func TestChildInsideMove(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	parent, childDir := legacyProject(t, tagFiles(t, "v0.15.0"), root, "go")
-	nested := filepath.Join(parent, formerFolder, "lib")
-	must(t, os.Rename(childDir, nested))
-	put(t, parent, "govna/children.txt", "govna-children-v1\ngovna/lib\n")
-	fixtureGit(t, parent, "commit", "-qm", "change child", "--", "govna/children.txt")
-	before := snapshot(t, root)
-	if out := invoke(t, 2, "update", parent); !strings.Contains(out, nested) {
-		t.Fatal(out)
-	}
-	unchanged(t, root, before)
-}
-
-func TestMoveAliases(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	parent, _ := legacyProject(t, tagFiles(t, "v0.15.0"), root, "go")
-	alias := filepath.Join(t.TempDir(), "alias")
-	must(t, os.Symlink(root, alias))
-	before := snapshot(t, root)
-	invoke(t, 2, "update", parent, filepath.Join(alias, "parent"))
-	unchanged(t, root, before)
 }
 
 //gavel:serial it changes the working folder
-func TestInitDoesNotSplitLayout(t *testing.T) {
-	v := current(t)
-	root := repo(t, t.TempDir())
-	put(t, root, "govna/ac2-old.md", "keep")
+func TestFormerEntryDrift(t *testing.T) {
+	version := "Checking against gavel " + Label(current(t)) + "\n"
+	for _, kind := range formerKinds {
+		root := t.TempDir()
+		held := fresh(t, filepath.Join(root, "held"), "go")
+		putFormer(t, held, kind)
+		// Other drift in that root prints no line: drift reads nothing else there.
+		put(t, held, shared[3], get(t, held, shared[3])+"!")
+		must(t, os.Chmod(filepath.Join(held, script), 0644))
+		other := fresh(t, filepath.Join(root, "other"), "rust")
+		put(t, other, shared[3], get(t, other, shared[3])+"!")
+		before := snapshot(t, root)
+		line := "drift " + filepath.Join(held, formerFolder) + "\n"
+		otherLine := "drift " + filepath.Join(other, shared[3]) + "\n"
+		for _, run := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"drift", held}, version + line},
+			{[]string{"drift", held, other}, version + line + otherLine},
+			{[]string{"drift", other, held}, version + otherLine + line},
+		} {
+			status, out, stderr := runOut(t, run.args...)
+			if status != 1 || stderr != "" || out != run.want {
+				t.Fatalf("%s, %v: %d %q %q", kind, run.args, status, out, stderr)
+			}
+		}
+		unchanged(t, root, before)
+	}
+}
+
+//gavel:serial it changes the working folder
+func TestGuideFolderGuard(t *testing.T) {
+	const want = ": expected a directory, not a link or file\n"
+	for _, kind := range []string{"link", "file"} {
+		for _, installed := range []bool{true, false} {
+			root := t.TempDir()
+			dir := filepath.Join(root, "project")
+			outside := filepath.Join(root, "outside")
+			if installed {
+				fresh(t, dir, "go")
+				must(t, os.Rename(filepath.Join(dir, currentFolder), outside))
+			} else {
+				put(t, repo(t, dir), "go.mod", "")
+				put(t, outside, "keep", "safe")
+			}
+			if kind == "link" {
+				must(t, os.Symlink(outside, filepath.Join(dir, currentFolder)))
+			} else {
+				put(t, dir, currentFolder, "occupied")
+			}
+			before := snapshot(t, root)
+			for _, args := range [][]string{{"init", "go"}, {"update", dir}, {"drift", dir}} {
+				t.Chdir(dir)
+				status, _, stderr := runOut(t, args...)
+				if status != 2 || stderr != filepath.Join(dir, currentFolder)+want {
+					t.Fatalf("%s, installed %v, %v: %d %q", kind, installed, args, status, stderr)
+				}
+				unchanged(t, root, before)
+			}
+		}
+	}
+}
+
+// A child list keeps its one header, and update leaves the file as it is.
+//
+//gavel:serial it changes the working folder
+func TestChildListHeader(t *testing.T) {
+	root := t.TempDir()
+	parent := fresh(t, filepath.Join(root, "parent"), "go")
+	put(t, parent, registry, "govna-children-v1\n../child\n")
+	baseline(t, parent)
 	before := snapshot(t, root)
-	t.Chdir(root)
-	if Run(v, []string{"init", "go"}, os.Stdout, os.Stderr) != 2 {
-		t.Fatal("init accepted old directory")
+	status, out, stderr := runOut(t, "update", parent)
+	if status != 2 || out != "" || stderr != filepath.Join(parent, registry)+": invalid header or missing newline\n" {
+		t.Fatalf("%d %q %q", status, out, stderr)
 	}
 	unchanged(t, root, before)
+}
+
+// The v0.13.0 copies name no release in AGENTS.md. In the gavel/ folder they
+// are unknown text, since the index holds no release before firstRead.
+func TestUnmarkedRefused(t *testing.T) {
+	t.Parallel()
+	dir := repo(t, t.TempDir())
+	put(t, dir, "go.mod", "module example.org/project\n")
+	old := tagFiles(t, "v0.13.0")
+	for _, name := range append([]string{script}, shared...) {
+		b, err := fs.ReadFile(old, strings.Replace(source("go", name), currentFolder+"/", formerFolder+"/", 1))
+		must(t, err)
+		put(t, dir, name, string(b))
+	}
+	must(t, os.Chmod(filepath.Join(dir, script), 0755))
+	if installedVersion(get(t, dir, contract)) != "" {
+		t.Fatal("the fixture names a release")
+	}
+	baseline(t, dir)
+	before := snapshot(t, dir)
+	status, out, stderr := runOut(t, "update", dir)
+	if status != 2 || out != "" || !strings.Contains(stderr, filepath.Join(dir, contract)+": no matching released gavel file\n") {
+		t.Fatalf("%d %q %q", status, out, stderr)
+	}
+	unchanged(t, dir, before)
 }

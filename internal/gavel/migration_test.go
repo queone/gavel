@@ -93,7 +93,10 @@ func TestGovnaMove(t *testing.T) {
 			write("plan.md", migrationPlanHeader+oldMigrationIdeas)
 			gitCommitAll(t, dir)
 			before := gitState(t, dir)
-			checkProject(t, dir, "update", 2)
+			var out, stderr bytes.Buffer
+			if got := Run(shippingVersion(t), []string{"update", dir}, &out, &stderr); got != 2 || out.Len() != 0 || stderr.String() != formerLine(dir) {
+				t.Fatalf("update before the hand steps: %d %q %q", got, out.String(), stderr.String())
+			}
 			if gitState(t, dir) != before {
 				t.Fatal("changed Govna project")
 			}

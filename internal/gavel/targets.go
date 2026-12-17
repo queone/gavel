@@ -84,9 +84,9 @@ func newStack(dir string) (string, error) {
 		dir, strings.Join(create[:len(create)-1], ", "), create[len(create)-1])
 }
 
-func (p *projectCheck) children(dir string) ([]string, error) {
-	path := filepath.Join(dir, p.folder.path(registry))
-	data, mode, err := readFile(path)
+func children(dir string) ([]string, error) {
+	path := filepath.Join(dir, registry)
+	data, _, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -94,7 +94,7 @@ func (p *projectCheck) children(dir string) ([]string, error) {
 		return nil, err
 	}
 	lines := strings.Split(data, "\n")
-	if lines[0] != string(p.folder)+"-children-v1" || !strings.HasSuffix(data, "\n") {
+	if lines[0] != currentFolder+"-children-v1" || !strings.HasSuffix(data, "\n") {
 		return nil, fmt.Errorf("%s: invalid header or missing newline", path)
 	}
 	var result []string
@@ -105,10 +105,6 @@ func (p *projectCheck) children(dir string) ([]string, error) {
 		}
 		result = append(result, filepath.Join(dir, entry))
 		previous = entry
-	}
-	if p.folder == formerFolder && p.command == "update" {
-		data = currentFolder + data[len(formerFolder):]
-		p.pending = append(p.pending, destination{change{path, data, mode, false}, dir})
 	}
 	return result, nil
 }

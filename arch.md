@@ -246,15 +246,14 @@ The local rules stay in `gavel`.
 The binary embeds the canon for its own version. Each project runs its own Bash copy of
 `build.sh`, and a Go project runs the `gavel build` its copy pins, so different releases can use
 different build logic. The release index holds SHA-256
-hashes by master path and tag. A versioned parent and its children must match that tag. For
-earlier gavel releases, the tag's guide paths determine which names to hash. Update checks the
-project's existing layout against those hashes. It checks Git at each original path before
-moving the whole old folder to `gavel/`. Compatibility with Govna ended with that folder rename.
+hashes by master path and tag, from v0.16.0, the first release with the guides in `gavel/`. A parent
+and its children must match the tag that the parent's `AGENTS.md` names. The binary reads no earlier
+release and no `govna` folder; [One command for a project](#one-command-for-a-project) says what each
+command does there. Compatibility with Govna ended with the rename of that folder.
 Drift checks offline and writes nothing. Update is the one command for a project;
 [One command for a project](#one-command-for-a-project) holds its states.
 
 `README.md` holds the steps: [Adopting](README.md#adopting), [Former children](README.md#former-children),
-[Updating an earlier gavel project](README.md#updating-an-earlier-gavel-project),
 [Moving from Govna](README.md#moving-from-govna), [Checking for drift](README.md#checking-for-drift)
 and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
@@ -452,11 +451,18 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - A root with no `AGENTS.md` is a new repository. Update writes there what `gavel init` writes for the
   stack that the root manifest names, with each refusal of init. A file that it creates skips the Git
   checks. With no manifest it exits 2 and names the commands that create one and `gavel init doc`, since
-  only that command starts a DOC project. Init's refusal of the earlier guide folder comes first, with
-  or without a manifest.
-- Any other root gets the update. In a root with the earlier guide folder, when update cannot name the
-  stack or refuses the shared text of `AGENTS.md`, it adds one line: the project may be on Govna, and
-  `README.md` holds the hand steps. The binary holds no Govna fingerprints, so it cannot say more.
+  only that command starts a DOC project.
+- A root with an entry named `govna`, of any type, holds the earlier guide folder: Govna's, or that of a
+  `gavel` release before v0.16.0. The check follows no link. It comes after the checks of the root's
+  path (a folder, a Git root, one role in the run) and before every check of its files. `gavel update` and `gavel init` exit 2 there with one line that names the hand steps in
+  `README.md`, and the run writes nothing in any root. `gavel drift` prints `drift ROOT/govna`, counts
+  exit 1, and checks nothing else in that root. The binary holds no Govna fingerprints, so it cannot
+  say more. A project on a release before v0.16.0 first updates with `gavel` v0.56.0, the last release
+  that moves the folder to `gavel/`.
+- A `gavel` entry that is a link or a file is refused with exit 2 by each command, so no write follows
+  a link out of the root.
+- Any other root gets the update. Its `AGENTS.md` must name its release: update refuses one that names
+  none, as it refuses any unknown text.
 - After a run that exits 0, update prints `PATH: finish by hand:` and a numbered list for each root with
   a step left, and nothing for any other root. The step to add local rules prints only in the run that
   installs. The request to trim `history.md` prints in each run while that file, in a Go, Rust or Swift

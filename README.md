@@ -44,7 +44,8 @@ To adopt `gavel` in a repository, or to update one that has it, give the agent t
   destination exists. A new DOC project has no manifest, so start it with `gavel init doc`.
   `gavel init go`, `gavel init rust` and `gavel init swift` do the same install by name.
 - A root with a `gavel` agreement gets its shared files updated, as the paragraphs below say.
-- A project on Govna is refused. Use the [hand steps](#moving-from-govna).
+- A root with an entry named `govna` is refused first, whatever else it holds. For a project on
+  Govna, use the [hand steps](#moving-from-govna).
 
 After a successful run, update prints `PATH: finish by hand:` and a numbered list for each root with a
 step left. After an install, the step says to add local rules under `## Project Rules` and local guide
@@ -75,8 +76,7 @@ and accept one or more paths instead. The binary uses its embedded canon offline
 Each update target and child must be a Git root. The binary checks every target before writing.
 It preserves local sections from the first exact heading
 through the end, skips starters and replaces whole files without local sections, including `build.sh`.
-A marked copy must match the stated release. In an older unmarked copy each shared file may
-come from a different gavel release. Unknown bytes, missing files, downgrades and links in place
+A copy must match the release that its `AGENTS.md` names. Unknown bytes, missing files, downgrades and links in place
 of shared files block the update. Resolve differences in Git before trying again.
 An older identity alone is clean when all shared files match both releases apart from that
 version. Only a shared text change, including a child's, advances the parent's identity.
@@ -90,60 +90,6 @@ Even a script-only text update can need a
 new identity, so uncommitted local rules in `AGENTS.md` block that update. The error names the
 file. Finish that work first. Edits outside the planned writes can stay. Use Git for recovery
 if a write fails partway.
-
-## Updating an earlier gavel project
-
-This route is for projects already using a gavel release with a `govna/` folder.
-For a Govna project use the [hand steps](#moving-from-govna) instead.
-
-1. Check `git status --short --untracked-files=all` and `gavel drift`. Old paths count as drift.
-   The new `gavel/` destination must be free. If both names exist, stop and ask the owner to
-   choose a safe relocation. Do not merge folders or delete local work.
-2. After plan approval run `gavel update` from the project root. It validates old shared files
-   and checks Git before moving anything. It checks files whose bytes or mode will change.
-   Files that only move keep their local edits. A child list must be tracked and clean because its
-   header changes to `gavel-children-v1`. The paths below the header stay the same.
-3. Continue the active AC at the same filename under `gavel/`. The whole directory moves,
-   including untracked plans and hidden files. Review the diff and check untracked files too.
-   Keep local sections intact. Resolve any refusal with the owner before retrying.
-4. Remove old AC pointers from `plan.md` by hand once, including any pointer to the active AC.
-   Keep each idea in its original section with its number and wording. Remove the arrow or Markdown
-   link and any link definition it alone uses. Keep descriptive link text as plain words.
-   If the pointer is the whole entry, read the moved AC or its Git history and write the idea in
-   its place. If the meaning is unclear, ask the owner before removing the pointer.
-
-   Before the hand edit:
-
-   ```markdown
-   ### Deferred
-
-   - IE<A>: Export the [list of skipped files][export].
-
-   [export]: govna/ac3-export.md
-
-   ### Open
-
-   - IE<B>: → govna/ac7-report.md
-   ```
-
-   After the hand edit, using the summary in `gavel/ac7-report.md`:
-
-   ```markdown
-   ### Deferred
-
-   - IE<A>: Export the list of skipped files.
-
-   ### Open
-
-   - IE<B>: Show skipped files in the import report.
-   ```
-
-   Before building, check other local docs and settings for old paths.
-   Check ignore rules for the new directory and scratch names. Replace `GOVNA_FORCE_TTY`
-   with `GAVEL_FORCE_TTY`, and remove `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR`,
-   wherever configured.
-5. Run `gavel drift` and `./build.sh`. Review the change and release it in this project.
-   Prep selects the approved AC from `gavel/`.
 
 ## Making Go tests parallel
 
@@ -208,9 +154,42 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
    - `gavel/roles.md`
 
 5. Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.
-6. Remove old AC pointers from `plan.md` by hand as shown in step 4 of
-   [Updating an earlier gavel project](#updating-an-earlier-gavel-project).
-   Follow that step for other local paths, environment variables and ignore rules too.
+6. Remove old AC pointers from `plan.md` by hand once, including any pointer to the active AC.
+   Keep each idea in its original section with its number and wording. Remove the arrow or Markdown
+   link and any link definition it alone uses. Keep descriptive link text as plain words.
+   If the pointer is the whole entry, read the moved AC or its Git history and write the idea in
+   its place. If the meaning is unclear, ask the owner before removing the pointer.
+
+   Before the hand edit:
+
+   ```markdown
+   ### Deferred
+
+   - IE<A>: Export the [list of skipped files][export].
+
+   [export]: govna/ac3-export.md
+
+   ### Open
+
+   - IE<B>: → govna/ac7-report.md
+   ```
+
+   After the hand edit, using the summary in `gavel/ac7-report.md`:
+
+   ```markdown
+   ### Deferred
+
+   - IE<A>: Export the list of skipped files.
+
+   ### Open
+
+   - IE<B>: Show skipped files in the import report.
+   ```
+
+   Before building, check other local docs and settings for old paths.
+   Check ignore rules for the new directory and scratch names. Replace `GOVNA_FORCE_TTY`
+   with `GAVEL_FORCE_TTY`, and remove `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR`,
+   wherever configured.
    Fix references to removed files in the root `arch.md` and `README.md`. The build rejects bare
    change plan (AC) numbers in these docs. Replace old AC references with the release numbers
    that shipped the work.
@@ -253,7 +232,8 @@ Before prep, run
 `GAVEL_INDEX=vX.Y.Z go test ./internal/gavel -run '^TestReleaseIndex$' -count=1`
 with the shipping tag. It writes that release's fingerprints to `internal/gavel/releases/index.json`.
 The hashes cover the owned bytes of each file and the full copies used for init.
-Each entry in the last commit is a released one. The command keeps those as they are. It accepts
+Each entry in the last commit is a released one. The command keeps those as they are, and drops
+any before v0.16.0, since the binary reads no earlier release. It accepts
 only the next patch, minor or major version after the higher of the newest entry and the
 `programVersion` in the last commit. It replaces an uncommitted entry, so run it again
 after a later change to a master or to the tag. A test run without `GAVEL_INDEX` writes nothing.
