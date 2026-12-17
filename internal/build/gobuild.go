@@ -25,9 +25,6 @@ const staticcheckPin = "honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 
 // goBuild builds the repository: child repositories first, then the Go steps.
 func (b *builder) goBuild(verbose bool) error {
-	stop := b.trapSignals()
-	defer stop()
-	defer b.cleanup()
 	// Each child pins its own toolchain, and its launcher may need a newer Go
 	// than this go.mod names, so the pin waits until the children are built.
 	if err := b.buildChildren(); err != nil {
@@ -202,7 +199,7 @@ func (b *builder) goBuild(verbose bool) error {
 		}
 	}
 	if len(targets) == 0 {
-		return b.cleanup()
+		return nil
 	}
 	// A release commit must still be the same clean commit after the compile;
 	// otherwise the utilities go to the private folder.
@@ -217,10 +214,7 @@ func (b *builder) goBuild(verbose bool) error {
 			return err
 		}
 	}
-	if err := b.installAll(targets, owned, installDir, binDir, ext, sandboxed); err != nil {
-		return err
-	}
-	return b.cleanup()
+	return b.installAll(targets, owned, installDir, binDir, ext, sandboxed)
 }
 
 // checkDestinations fails when a utility's destination in installDir exists

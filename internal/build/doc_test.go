@@ -104,16 +104,17 @@ func TestDocBuild(t *testing.T) {
 	}
 }
 
-// docUsage is the help text of the Bash build_usage that the DOC build
-// replaced, with color off.
+// docUsage is the DOC build's help text with color off.
 const docUsage = `Usage:
   build
   build prep [--dry-run|-n] VERSION "release message"
   build VERSION "release message" --tree=TREE [--yes|-y]
   -h, -?, --help                      show this help
 
-With no arguments, check Markdown for bare AC, AT, and IE identifiers, check
-plan.md, and write nothing. VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.
+With no arguments, check Markdown for bare AC, AT, and IE identifiers and
+check plan.md. These built-in checks write nothing. The optional gavel/check.sh
+runs last with full and can write files.
+VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.
 `
 
 // TestDocHelp prints the DOC usage, which names prep and release.

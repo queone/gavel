@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 36
+Highest IE number used: 37
 
 ### Deferred
 
@@ -62,6 +62,29 @@ Highest IE number used: 36
 
 ### Open
 
+- IE37: Use Go for project checks where practical. Run independent checks in parallel.
+  Prefer ordinary Go tests with `t.Parallel()` when they fit. Keep `gavel/check.sh` as a thin
+  launcher when separate checks are necessary. Keep checks serial when they share state
+  or depend on one another. Settle how `gavel` can enforce this direction across all four
+  stacks without changing stack detection or requiring unnecessary dependencies.
+  Follow the same model as `gavel`'s own build: keep the shell script as a thin launcher,
+  put the logic in Go, and run independent checks in parallel where practical.
+  The Director chose this direction and put it next after the project check script ships.
+  Test the design against a project that wraps its build and browser checks in one command.
+  - Distinguish a full build from the full browser tier. Allow the build alone, quick checks of
+    affected pages and journeys, a page sweep for visual changes, or full coverage across browser
+    engines plus journeys. A missing required engine fails the run.
+  - Settle how to refresh the fixture fingerprint before the build and run browser checks afterward
+    without building twice. Prepare or reuse fixtures by fingerprint and setup inputs. Give each
+    parallel run its own fixture copy, server port and evidence folder.
+  - Cache passing validation results separately from fixtures. Record a pass only if its inputs
+    stayed unchanged during the run. Reuse it only when the current inputs match, the run covered
+    every required check and its log and evidence still exist. Allow a forced run. Decide how to
+    check for a reusable pass before starting the build.
+  - Report time by stage, fixture preparation, cache hits and slowdowns against prior passing runs.
+    Preserve browser results, logs, screenshots and a link to the evidence index on a pass or failure.
+  In the release report for this idea, remind the Director to start that project's migration AC.
+
 - IE21: Keep the Go cache warm when a build runs in a Codex sandbox. There, build.sh moves GOCACHE and the
   staticcheck cache to a new temporary folder when the normal cache is not writable, so every build compiles
   from scratch. Find the Codex sandbox setting that lets the build write the normal caches, and document it
@@ -79,9 +102,3 @@ Highest IE number used: 36
   judgment, such as placing local rules under `## Project Rules` and reshaping `plan.md`. This reopens the
   v0.16.0 decision that the move is manual; the binary holds no Govna fingerprints. Weigh the work against
   the number of repositories still on Govna.
-
-- IE30: Let `./build.sh` run a project's own checks. `gavel build` runs only its fixed steps, so a project
-  with checks of its own carries rules that tell the agent when to run them: one DOC project runs a
-  publishing-filter script, and one code project wraps the build in a browser-check script. Decide on a small
-  hook, such as running a project check script when one exists, so a tool carries those rules. Settle where
-  the script lives, its arguments for a full and a Markdown-only build, and how its failure is reported.

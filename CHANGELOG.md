@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.58.0 | Run gavel/check.sh last in builds (AC58) and plan parallel Go checks |
 | 0.57.0 | gavel reads only gavel/ and refuses a root with a govna entry (AC57) |
 | 0.56.0 | gavel update adopts or updates a project (AC56); revise plan ideas |
 | 0.55.0 | Keep history.md to decisions and accepted risks (AC55); add a guide plan idea |

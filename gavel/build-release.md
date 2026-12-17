@@ -7,6 +7,10 @@
 - Require formatting, static checks, automated tests, and behavior-aligned docs to pass.
 - Run `./build.sh --markdown` (`-m`) when only Markdown files changed since the last commit. It runs only the
   Markdown checks, refuses any other changed file, and never counts as release evidence.
+- Put the project's own automated checks for every full build, every Markdown-only build, or both
+  in an executable `gavel/check.sh`. The build runs it last with `full` or, under `--markdown`, `markdown`.
+  Select each check by argument. Run only Markdown checks for `markdown`. Exit 0 if none apply.
+  Exit nonzero if any selected check fails. This fails the build.
 
 ## Pre-Release Checklist
 

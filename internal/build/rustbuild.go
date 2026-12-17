@@ -29,9 +29,6 @@ type rustBin struct{ name, path, version string }
 // rustBuild builds a Rust repository: child repositories first, then the
 // Cargo steps.
 func (b *builder) rustBuild(verbose bool) error {
-	stop := b.trapSignals()
-	defer stop()
-	defer b.cleanup()
 	if err := b.buildChildren(); err != nil {
 		return err
 	}
@@ -49,16 +46,7 @@ func (b *builder) rustBuild(verbose bool) error {
 	if err != nil {
 		return err
 	}
-	if err := b.rustPhases(verbose, root, target, sandboxed); err != nil {
-		return err
-	}
-	if err := b.cleanup(); err != nil {
-		return err
-	}
-	if next := b.nextPatchTag(); next != "" {
-		fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
-	}
-	return nil
+	return b.rustPhases(verbose, root, target, sandboxed)
 }
 
 // within reports whether path is root or lies below it.

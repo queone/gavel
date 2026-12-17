@@ -179,9 +179,11 @@ func newGoBuildFix(t *testing.T) *goBuildFix {
 // earlier run, and returns stdout, stderr and the exit status.
 func (f *goBuildFix) build(t *testing.T, extra []string, args ...string) (string, string, int) {
 	t.Helper()
-	for _, path := range []string{f.trace, f.trace + ".env", f.trace + ".toolchain"} {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
+	if f.trace != "" {
+		for _, path := range []string{f.trace, f.trace + ".env", f.trace + ".toolchain"} {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
 		}
 	}
 	var stdout, stderr bytes.Buffer
@@ -570,6 +572,23 @@ func newMarkdownFix(t *testing.T, source bool) *goBuildFix {
 		return key == "PATH" || key == "TMPDIR" || slices.Contains(gitLocation, key)
 	})
 	return &goBuildFix{dir: dir, env: append(env, "PATH="+toolOnly(t, "git"), "TMPDIR="+t.TempDir())}
+}
+
+//gavel:serial changes the working directory to isolate trace cleanup
+func TestGoBuildWithoutTrace(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	files := map[string]string{".env": "keep environment", ".toolchain": "keep toolchain"}
+	writeFiles(t, dir, files)
+	f := newMarkdownFix(t, false)
+	if out, errOut, code := f.build(t, nil); code != 0 {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	}
+	for name, want := range files {
+		if readText(filepath.Join(dir, name)) != want {
+			t.Errorf("a fixture without a trace changed %s", name)
+		}
+	}
 }
 
 // A repository with go.mod and no unignored Go file skips the Go steps once

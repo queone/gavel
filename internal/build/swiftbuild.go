@@ -23,11 +23,8 @@ type swiftProduct struct {
 }
 
 // swiftBuild builds a Swift package: child repositories first, then the
-// SwiftPM steps, then the install and the next prep command.
-func (b *builder) swiftBuild(verbose bool) error {
-	stop := b.trapSignals()
-	defer stop()
-	defer b.cleanup()
+// SwiftPM steps, then the install.
+func (b *builder) swiftBuild(verbose, check bool) error {
 	if err := b.buildChildren(); err != nil {
 		return err
 	}
@@ -54,18 +51,13 @@ func (b *builder) swiftBuild(verbose bool) error {
 	if err := b.swiftPhases(verbose, root, scratch, sandboxed); err != nil {
 		return err
 	}
-	if err := b.cleanup(); err != nil {
-		return err
+	// Swift may leave the cache absent for packages without Clang modules.
+	if sandboxed && check {
+		if err := os.MkdirAll(b.getenv("CLANG_MODULE_CACHE_PATH"), 0o755); err != nil {
+			return fmt.Errorf("build: create temporary Clang module cache: %w", err)
+		}
 	}
-	b.swiftNext()
 	return nil
-}
-
-// swiftNext names the next step after a build.
-func (b *builder) swiftNext() {
-	if next := b.nextPatchTag(); next != "" {
-		fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
-	}
 }
 
 var (

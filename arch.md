@@ -326,6 +326,29 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   `staticcheck` still installs into the bin folder. A repository gets this rule when its pin moves to
   v0.37.0; a child on an older pin keeps the old install.
 
+### Project checks
+
+- Each build looks for `gavel/check.sh` in its own root before its first step or child build.
+  An absent script changes nothing. The build follows links and trusts the script even if Git ignores
+  it. A failed inspection, broken link, non-regular file or file the current user cannot execute stops
+  the build with exit 1. The diagnostic names the path and reason. Only a regular file with no
+  execute bit gets the suggestion `chmod +x gavel/check.sh`.
+- After the built-in steps succeed, the build prints a heading and the command, then runs the script
+  once in the project root with the build's environment and output streams. A full build passes
+  `full`, even in a Go project with no Go files and in a DOC project. On Go, Rust and Swift,
+  `--markdown` or `-m` passes `markdown` after the Markdown checks and skips child builds.
+- Each child runs its own script in its own build. Failure stops the parent before its script.
+  A project check runs after any install and before any `Next:` line. The hook does not change
+  `PATH`, so a command there may be an older version. A failed check leaves permanent installs in place.
+- The script can use the build's temporary folders. These include Rust's `CARGO_TARGET_DIR`,
+  sandboxed Go's `GOCACHE` and `STATICCHECK_CACHE` when redirected, and sandboxed Swift's
+  `CLANG_MODULE_CACHE_PATH`, even when Swift needs no Clang modules. The build removes its temporary
+  tree after success or failure, before any `Next:` line. It leaves the caller's own caches in place.
+- A script failure stops the build with exit 1. Standard error names the command with its argument
+  and the exit status, signal or system error. Help, prep, dry prep and release skip the script
+  and its permission check in every stack, including when a Go release compiles and installs utilities.
+  Separate builds before prep and on a released tag still run it.
+
 ### The Go prep and release
 
 - Go prep and release are steps in the shared path. After the Markdown checks, prep checks the module
@@ -347,7 +370,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 - The Rust build keeps the steps of the Bash build it replaced: children, the
   Markdown checks, the `[[bin]]` and `PROGRAM_VERSION` checks, `cargo fmt --check`, Clippy, tests, the
-  release build, the version probe, install, and the `Next:` line. A failed
+  release build, the version probe, install, any project checks and the `Next:` line. A failed
   step exits 1, as in the Go build; the message names Cargo's exit status, or for rustfmt and Clippy
   how to install the component.
 - Each utility also gets the Go help check. Help line 3 must be the root package's `repository`
@@ -404,8 +427,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The DOC build
 
-- The DOC build keeps the Bash build it replaced: the bare identifier check and the `plan.md` check,
-  with no children and no `Next:` line. The checks write nothing.
+- The DOC build checks bare identifiers and `plan.md`, then runs any project check. It has no children
+  and no `Next:` line. The built-in checks write nothing. The script can write with the caller's permissions.
 - It takes no flags. One help flag alone prints the DOC usage; any other argument exits 2 with
   `build: unsupported argument`. Both come after the manifest check.
 - `prep` first runs prep in `gavel`, after the manifest check and before the help check, so it needs no

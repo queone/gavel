@@ -316,6 +316,47 @@ func checkMigratedPlan(t *testing.T, dir string) {
 	}
 }
 
+func TestProjectCheckDocs(t *testing.T) {
+	t.Parallel()
+	// The code stacks borrow the same rule, even when the rest of the guide differs.
+	var rule string
+	for _, path := range []string{"gavel/build-release.md", "stacks/rust/gavel/build-release.md", "stacks/swift/gavel/build-release.md"} {
+		guide := string(mustRead(t, canonPath(path)))
+		build, _, _ := strings.Cut(guide, "\n## Pre-Release Checklist")
+		_, text, found := strings.Cut(build, "\n- Put the project's own automated checks")
+		text, _, _ = strings.Cut(text, "\n- ")
+		if !found || strings.Count(guide, "`gavel/check.sh`") != 1 || !strings.Contains(text, "runs it last with `full`") ||
+			!strings.Contains(text, "under `--markdown`, `markdown`") || !strings.Contains(text, "Exit nonzero if any selected check fails") {
+			t.Errorf("%s lacks the project check rule", path)
+		}
+		if rule != "" && text != rule {
+			t.Errorf("%s differs from the shared project check rule", path)
+		}
+		rule = text
+	}
+	doc := string(mustRead(t, canonPath("doc/AGENTS.md")))
+	_, changes, _ := strings.Cut(doc, "\n## Changes\n")
+	changes, _, _ = strings.Cut(changes, "\n## ")
+	if strings.Contains(doc, "Run the checks that `## Project Rules` names after each change") ||
+		!strings.Contains(changes, "After completing each change, run `./build.sh` if there is any entry at `gavel/check.sh`") ||
+		!strings.Contains(changes, "Run each check that `## Project Rules` requires for this change unless the build ran it") ||
+		!strings.Contains(changes, "an executable `gavel/check.sh`") || !strings.Contains(changes, "runs it last with `full`") ||
+		!strings.Contains(changes, "exit nonzero if any check fails") {
+		t.Fatal("DOC must run the build for a project script and keep any other required checks")
+	}
+	readme := strings.Join(strings.Fields(string(mustRead(t, "../../README.md"))), " ")
+	for _, want := range []string{
+		"An optional project script can write files",
+		"Drop a local rule only when the script runs the same check at the same time",
+		"Keep rules that need a person, judgment or a different time",
+		"move only its checks into the script",
+	} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README lacks %q", want)
+		}
+	}
+}
+
 func TestDocDocs(t *testing.T) {
 	t.Parallel()
 	readme := string(mustRead(t, "../../README.md"))

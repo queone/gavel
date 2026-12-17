@@ -1,0 +1,57 @@
+
+==> Validate programVersion declarations
+    cmd/alpha: programVersion = "1.0.0"
+    cmd/widget: programVersion = "1.2.3"
+    cmd/zeta: programVersion = "2.0.0"
+==> Check markdown for bare AC, AT, and IE identifiers
+    No bare AC, AT, or IE identifiers found.
+
+==> Check plan.md line width and layout
+    No plan.md; nothing to check.
+
+==> Pin the Go toolchain from go.mod
+    GOTOOLCHAIN=go1.27.0
+
+==> Update go.mod to reflect actual dependencies
+    go mod tidy
+
+==> Format Go code according to standard rules
+    No formatting changes needed.
+
+==> Automatically fix code for API/language changes
+    No fixes applied.
+
+==> Check code for potential issues
+    No issues found by go vet.
+
+==> Run tests for all packages in the repository
+    go test -json -coverprofile=<base>/tmp/gavel-go-build.N/build-cover.N ./...
+    total coverage: 87.5%
+
+==> Check that tests run in parallel
+    0 parallel tests, 0 serial tests
+
+==> Ensure staticcheck is available
+    installing: honnef.co/go/tools/cmd/staticcheck@v0.8.2
+    go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+
+==> Analyze Go code for potential issues
+    No issues found by staticcheck.
+
+==> Building all utilities
+
+==> Building alpha
+    go build -o <base>/tmp/gavel-go-build.N/alpha -ldflags -s -w ./cmd/alpha
+
+==> Building widget
+    go build -o <base>/tmp/gavel-go-build.N/widget -ldflags -s -w ./cmd/widget
+
+==> Building zeta
+    go build -o <base>/tmp/gavel-go-build.N/zeta -ldflags -s -w ./cmd/zeta
+
+==> Validate compiled utility versions
+
+==> Install validated utilities
+    installed: <base>/gopath/bin/alpha
+    installed: <base>/gopath/bin/widget
+    installed: <base>/gopath/bin/zeta

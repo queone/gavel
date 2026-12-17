@@ -4,6 +4,27 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.58.0
+
+Decisions:
+- Use one optional `gavel/check.sh` in each project so the build can run checks that local rules
+  once left to the agent. Each child runs its own checks first. A child failure stops the parent.
+- Pass `full` or `markdown` so the script can select the checks for that build. DOC uses `full`.
+  Require a DOC build after each change only when the script has an entry, so other DOC projects
+  keep their workflow. Keep local rules for checks that need judgment or a different time.
+- Check the current user's execute access before any build step or child build to catch a broken
+  setup early. Suggest `chmod +x` only for a regular file without an execute bit.
+- Run the script once after the other steps succeed. Keep the build's temporary folders available
+  to the script, then remove them on success or failure before printing any next step.
+- Skip project checks in prep and release to avoid repeating validation on the prepared tree.
+  A failed script stops the build and reports the command and cause.
+
+Risks:
+- The build trusts the checkout and follows links. An existing or ignored script can run with the
+  caller's permissions, even in DOC, because the project supplies its own executable.
+- A failed check leaves permanent installs in place because the script runs after installation.
+  The build keeps its `PATH`, so a check can find an older utility there.
+
 ## v0.57.0
 
 Decisions:

@@ -74,22 +74,57 @@ func (b *builder) main(version string, args []string) int {
 		if code := b.docArgs(rest); code >= 0 {
 			return code
 		}
-		return b.status(b.markdownChecks())
+		return b.status(b.build(false, false))
 	}
 	verbose, markdown, code := b.flags(rest)
 	if code >= 0 {
 		return code
 	}
-	if markdown {
-		return b.status(b.markdownRun())
+	return b.status(b.build(verbose, markdown))
+}
+
+// build checks the project script before any child and runs it once after
+// the stack's last successful step. Help, prep and release never come here.
+func (b *builder) build(verbose, markdown bool) error {
+	check, err := b.projectCheck()
+	if err != nil {
+		return err
 	}
-	switch stack {
-	case "rust":
-		return b.status(b.rustBuild(verbose))
-	case "swift":
-		return b.status(b.swiftBuild(verbose))
+	if check || !markdown && b.stack != "doc" {
+		stop := b.trapSignals()
+		defer stop()
 	}
-	return b.status(b.goBuild(verbose))
+	mode := "full"
+	switch {
+	case markdown:
+		mode = "markdown"
+		err = b.markdownRun()
+	case b.stack == "doc":
+		err = b.markdownChecks()
+	case b.stack == "rust":
+		err = b.rustBuild(verbose)
+	case b.stack == "swift":
+		err = b.swiftBuild(verbose, check)
+	default:
+		err = b.goBuild(verbose)
+	}
+	if err == nil && check {
+		err = b.runProjectCheck(mode)
+	}
+	// The script inherits paths into the build's temporary tree. Cleanup
+	// reports its own failures, so keep the original error if both fail.
+	if cleanupErr := b.cleanup(); err == nil {
+		err = cleanupErr
+	}
+	if err != nil {
+		return err
+	}
+	if !markdown && (b.stack == "rust" || b.stack == "swift") {
+		if next := b.nextPatchTag(); next != "" {
+			fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
+		}
+	}
+	return nil
 }
 
 // launchCopy prefixes the private folder that gavel's own launcher builds
@@ -174,8 +209,8 @@ func (b *builder) usage() {
 	}
 }
 
-// docArgs reads a DOC build's arguments, which take no flags: the build is
-// the two Markdown checks. It returns an exit status of 0 or more when the
+// docArgs reads a DOC build's arguments, which take no flags.
+// It returns an exit status of 0 or more when the
 // build must stop: after help, or on any other argument.
 func (b *builder) docArgs(args []string) int {
 	if len(args) == 1 && slices.Contains([]string{"-h", "-?", "--help"}, args[0]) {
@@ -188,8 +223,10 @@ func (b *builder) docArgs(args []string) int {
 		} {
 			fmt.Fprintf(b.stdout, "  %s\n", line)
 		}
-		fmt.Fprint(b.stdout, "\nWith no arguments, check Markdown for bare AC, AT, and IE identifiers, check\n"+
-			"plan.md, and write nothing. VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.\n")
+		fmt.Fprint(b.stdout, "\nWith no arguments, check Markdown for bare AC, AT, and IE identifiers and\n"+
+			"check plan.md. These built-in checks write nothing. The optional gavel/check.sh\n"+
+			"runs last with full and can write files.\n"+
+			"VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.\n")
 		return 0
 	}
 	if len(args) > 0 {

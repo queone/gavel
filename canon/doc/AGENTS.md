@@ -57,7 +57,11 @@ Edit local sections below those headings here.
 - Write each test of a fix so that it fails without the fix.
 - Update affected docs in the same pass.
 - Use repository-relative paths in committed files, never a path under a home folder.
-- Run the checks that `## Project Rules` names after each change; treat an edit as unverified until they pass.
+- After completing each change, run `./build.sh` if there is any entry at `gavel/check.sh`, even a
+  broken link. Run each check that `## Project Rules` requires for this change unless the build ran it.
+  Treat the change as unverified until any required build and all required checks pass.
+- Put checks that must run automatically after every change in an executable `gavel/check.sh`.
+  The build runs it last with `full`. Have the script exit nonzero if any check fails. This fails the build.
 
 ## Review
 

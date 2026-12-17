@@ -63,8 +63,9 @@ repository and prints its path.
 Each executed top-level test must pause, skip, or carry a `//gavel:serial <reason>` line.
 See [Making Go tests parallel](#making-go-tests-parallel).
 
-In a DOC project, the build checks Markdown identifiers and the layout of `plan.md` without writing
-files. Choose one release format for the project, either `vX.Y.Z` or a date such as `v26.12.14a`.
+In a DOC project, the built-in checks for Markdown identifiers and the layout of `plan.md` write
+nothing. An optional project script can write files.
+Choose one release format for the project, either `vX.Y.Z` or a date such as `v26.12.14a`.
 For dated releases, start with `a` each day and use the next letter for each later release that day.
 
 A Swift project builds a SwiftPM package with Swift 6 on macOS. Its bin folder is `SWIFT_BIN_HOME`, or
@@ -90,6 +91,22 @@ Even a script-only text update can need a
 new identity, so uncommitted local rules in `AGENTS.md` block that update. The error names the
 file. Finish that work first. Edits outside the planned writes can stay. Use Git for recovery
 if a write fails partway.
+
+## Running project checks
+
+From v0.58.0, `./build.sh` runs an executable `gavel/check.sh` last. Use a script you trust.
+The build follows links and runs the script even if Git ignores it.
+
+1. Put your checks in `gavel/check.sh` and run `chmod +x gavel/check.sh`. If a wrapper calls
+   `./build.sh`, move only its checks into the script to avoid starting another build.
+2. Select checks by the first argument. A full build and the DOC build pass `full`.
+   `./build.sh --markdown` passes `markdown`. Exit 0 if no checks apply. Exit nonzero if any
+   check fails so the build fails too.
+3. After updating, run `./build.sh` and check that the script runs once at the end.
+   For a Markdown-only change in a code project, try `./build.sh --markdown` too.
+
+Drop a local rule only when the script runs the same check at the same time. This includes
+checks after every DOC change. Keep rules that need a person, judgment or a different time.
 
 ## Making Go tests parallel
 
