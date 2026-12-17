@@ -569,23 +569,168 @@ func TestPrepRefusesUnsavedChangelog(t *testing.T) {
 	}
 }
 
-// TestPrepRefusesUnsavedFileBelowRoot reads each planned path from the
-// project's folder, not from the Git root. In a project below the root, a
-// root file of the same name does not stand in for an AC file that Git
-// ignores and no commit holds.
-func TestPrepRefusesUnsavedFileBelowRoot(t *testing.T) {
-	t.Parallel()
-	f := newPrepFix(t, false)
+// below moves the fixture's project into the folder name, one level below its
+// Git root, commits the move, and returns the fixture of that project.
+func (f *relFix) below(t *testing.T, name string) *relFix {
+	t.Helper()
 	sub := *f
-	sub.dir = filepath.Join(f.dir, "sub")
-	writeFiles(t, f.dir, map[string]string{".git/info/exclude": "/sub/gavel/ac1-one.md\n", "gavel/ac1-one.md": "plan\n"})
-	writeFiles(t, sub.dir, map[string]string{"CHANGELOG.md": relChangelog, "plan.md": planHead, "gavel/ac1-one.md": "plan\n"})
-	f.commitAll(t)
-	before := f.state(t)
-	out, errOut, code := sub.prep(t, nil, "v1.0.0", "ship (AC1)")
-	if code != 1 || errOut != unsaved("gavel/ac1-one.md") || strings.Contains(out, "restore") || f.state(t) != before {
-		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	sub.dir = filepath.Join(f.dir, name)
+	entries, err := os.ReadDir(f.dir)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := os.Mkdir(sub.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() == ".git" {
+			continue
+		}
+		if err := os.Rename(filepath.Join(f.dir, entry.Name()), filepath.Join(sub.dir, entry.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.commitAll(t)
+	return &sub
+}
+
+// belowRoot is the refusal of operation, prep or release, in a project whose
+// quoted path from its Git root is quoted.
+func belowRoot(operation, quoted string) string {
+	subject := operation
+	if operation == "release" {
+		subject = "the release"
+	}
+	return operation + ": the project folder is " + quoted + " below its Git root; " + subject +
+		" works only at the Git root, and no command changes that: give the project its own repository\n"
+}
+
+// TestBelowGitRoot stops each stack's prep, its dry run and its release in a
+// project one folder below its Git root, before any write: the files, the
+// index, the refs and Git's objects stay, and no stack tool starts. The
+// release stops before it reads go.mod and before its temporary folder.
+func TestBelowGitRoot(t *testing.T) {
+	t.Parallel()
+	for _, stack := range stacks {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			f := stackFix(t, stack)
+			sub := f.below(t, "sub")
+			writeFiles(t, sub.dir, map[string]string{"notes.md": "pending\n"})
+			if stack == "go" {
+				writeFiles(t, sub.dir, map[string]string{"go.mod": "broken\n"})
+			}
+			// Naming the tree writes its objects, so it comes first.
+			tree := f.tree(t)
+			before, objects := f.state(t), f.gitObjects(t)
+			// The index file's bytes show a refresh that keeps its entries, and
+			// the temporary folder's time shows a folder made and removed there.
+			marks := func() string {
+				t.Helper()
+				index, err := os.ReadFile(filepath.Join(f.dir, ".git", "index"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(f.tmp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(index) + info.ModTime().String()
+			}
+			marked := marks()
+			unchanged := func(step string) {
+				t.Helper()
+				if marks() != marked || f.state(t) != before || !slices.Equal(f.gitObjects(t), objects) {
+					t.Fatalf("%s wrote", step)
+				}
+				if calls := sub.calls(t); calls != "" {
+					t.Fatalf("%s started a stack tool:\n%s", step, calls)
+				}
+			}
+			for _, args := range [][]string{{"v1.0.0", "ship"}, {"-n", "v1.0.0", "ship"}} {
+				out, errOut, code := sub.prep(t, nil, args...)
+				if code != 1 || out != "" || errOut != belowRoot("prep", `"sub/"`) {
+					t.Fatalf("prep %v: exit %d:\n%s%s", args, code, out, errOut)
+				}
+				unchanged("prep")
+			}
+			seen := filepath.Join(t.TempDir(), "seen")
+			extra := []string{"FAKE_BEFORE=" + f.hook(t, `printf '%s\n' "$*" >>"$SEEN"`+"\n"), "SEEN=" + seen}
+			out, errOut, code := sub.release(t, "", nil, extra, "v1.0.0", "ship", "--tree="+tree, "--yes")
+			if code != 1 || out != "" || errOut != belowRoot("release", `"sub/"`) {
+				t.Fatalf("release: exit %d:\n%s%s", code, out, errOut)
+			}
+			unchanged("release")
+			if data, _ := os.ReadFile(seen); string(data) != "rev-parse --is-inside-work-tree\nrev-parse --show-prefix\n" {
+				t.Fatalf("release ran git:\n%s", data)
+			}
+			if entries, err := os.ReadDir(f.tmp); err != nil || len(entries) != 0 {
+				t.Fatalf("release left or made a temporary folder: %v %v", entries, err)
+			}
+		})
+	}
+	t.Run("newline", func(t *testing.T) {
+		t.Parallel()
+		f := newPrepFix(t, true)
+		sub := f.below(t, "a\nb")
+		out, errOut, code := sub.prep(t, nil, "v1.0.0", "ship")
+		if code != 1 || out != "" || errOut != belowRoot("prep", `"a\nb/"`) {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	// Git must answer the second question: a failure is not a root.
+	t.Run("no answer", func(t *testing.T) {
+		t.Parallel()
+		f := newPrepFix(t, true)
+		extra := []string{"FAKE_BEFORE=" + f.hook(t, "case \"$*\" in \"rev-parse --show-prefix\") exit 1 ;; esac\n")}
+		if out, errOut, code := f.prep(t, extra, "v1.0.0", "ship"); code != 1 || out != "" || errOut != "prep: run from the root of a Git work tree\n" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+}
+
+// TestGitRootKept keeps prep working at a Git root that a symbolic link
+// reaches and in a linked work tree, and keeps the work tree message in a
+// bare repository.
+func TestGitRootKept(t *testing.T) {
+	t.Parallel()
+	t.Run("link", func(t *testing.T) {
+		t.Parallel()
+		f := newPrepFix(t, false)
+		linked := *f
+		linked.dir = filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(f.dir, linked.dir); err != nil {
+			t.Fatal(err)
+		}
+		if out, errOut, code := linked.prep(t, nil, "-n", "v1.0.0", "update"); code != 0 || errOut != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("linked work tree", func(t *testing.T) {
+		t.Parallel()
+		f := newPrepFix(t, true)
+		tree := *f
+		tree.dir = filepath.Join(t.TempDir(), "tree")
+		git(t, f.dir, "checkout", "-qb", "other")
+		git(t, f.dir, "worktree", "add", "-q", tree.dir, "main")
+		writeFiles(t, tree.dir, map[string]string{"notes.md": "pending\n"})
+		if out, errOut, code := tree.prep(t, nil, "-n", "v1.0.0", "update"); code != 0 || errOut != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("bare", func(t *testing.T) {
+		t.Parallel()
+		f := newPrepFix(t, true)
+		bare := *f
+		bare.dir = f.remote
+		if out, errOut, code := bare.prep(t, nil, "v1.0.0", "ship"); code != 1 || out != "" || errOut != "prep: run from the root of a Git work tree\n" {
+			t.Fatalf("prep: exit %d:\n%s%s", code, out, errOut)
+		}
+		out, errOut, code := bare.release(t, "", nil, nil, "v1.0.0", "ship", "--tree=x", "--yes")
+		if code != 1 || out != "" || errOut != "release: run from the root of a Git work tree\n" {
+			t.Fatalf("release: exit %d:\n%s%s", code, out, errOut)
+		}
+	})
 }
 
 // TestPrepKeepsTrackedIgnoredAC still deletes an AC file that the saved tree

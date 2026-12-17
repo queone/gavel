@@ -107,6 +107,11 @@ func (b *builder) releaseMain(args []string) int {
 	}
 	// The Bash release runs Git with the caller's GIT_OPTIONAL_LOCKS.
 	b.useCallerLocks()
+	// The Git root check comes before the toolchain read and the temporary
+	// folder, so a refused release starts no go command and writes nothing.
+	if b.atGitRoot("release") != nil {
+		return 1
+	}
 	// The Go main pinned the toolchain before the release's first go command.
 	if r.golang {
 		if err := b.pinToolchain(); err != nil {
@@ -435,7 +440,8 @@ func (r *release) tagArgs() []string {
 	return []string{"tag", "-a", r.tag, "-m", r.message, "--cleanup=verbatim"}
 }
 
-// validate repeats the version, message and Git checks of the release.
+// validate repeats the version and message checks of the release, and
+// refuses a tag that exists. releaseMain made the Git root check.
 func (r *release) validate() error {
 	b := r.b
 	switch {
@@ -446,9 +452,6 @@ func (r *release) validate() error {
 	}
 	if !b.validMessage("release", r.message) {
 		return errFailed
-	}
-	if !b.insideWorkTree() {
-		return b.fail("release: run from the root of a Git work tree")
 	}
 	return r.tagAbsent()
 }

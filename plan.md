@@ -29,9 +29,6 @@ Highest IE number used: 39
 - IE32: Check whether `swift test` runs tests in parallel by default. If not, decide whether the Swift build
   should require it, as the Go build does in `internal/build/parallel.go`.
 
-- IE34: Refuse prep before any write when the project folder is below the Git root. Today prep writes, then
-  fails, and its restore command names each path as if the project were the root.
-
 - IE39: Add build checks that probe `TOOL CMD --help` for each command, and that match the options in
   `Usage` with the `Options` rows. First settle a command inventory, single-command utilities, a
   `help` command, stdin and option shorthand. Deferred until a later catch: a named mistake that
@@ -44,11 +41,6 @@ Highest IE number used: 39
   Tiers, fixtures, the reuse of a pass, timing and evidence are each project's own work.
   - Set a size limit on `gavel/check.sh`. Add a build step that runs the module under
     `gavel/check/`, so the build can check its tests for `t.Parallel()`.
-
-- IE22: Run child builds in parallel. A parent's build runs each child's build.sh one at a time, so a parent
-  with many children waits for their sum. Decide how to run them in parallel while keeping each child's output
-  readable and each failure named, and whether prep and release keep their order. Settle this before the first
-  repository with children adopts gavel.
 
 - IE29: Do the Govna move in `gavel update`. Today the Director relays a long instruction for each move:
   follow the README's hand steps, use the installed tag and keep local rules. Update already installs in a

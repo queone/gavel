@@ -181,7 +181,9 @@ release keeps the caller's value. A failed write to standard output or to a plan
 exit 1. Once prep has written a file, a failure or a signal prints the command that restores the planned
 files; the release prints its own recovery lines for a commit, tag or push. A failed removal of the
 temporary folder is reported and leaves the exit status. The work tree check needs Git to succeed and
-print `true`. Each stack keeps
+print `true`. Prep and the release then stop in a project folder below its Git root, before either
+writes or makes its temporary folder, and before the Go release reads `go.mod` for its toolchain: Git
+names each path from the root, and they name it from the project folder. Each stack keeps
 its help. DOC keeps its dated versions and annotated tag. The code stacks keep the child override check,
 each with its own scan. A file that scan cannot read, or a folder that hides one from it, fails the
 check; the scan skips only a file that is absent or not a regular file. Rust keeps its Cargo steps and

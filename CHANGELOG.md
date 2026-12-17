@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.64.0 | Prep and release refuse a project below its Git root (AC63); trim plan idea |
 | 0.63.0 | Warm Go cache in a sandboxed tier build (AC62); fix arch line, trim plan idea |
 | 0.62.0 | Rust probes check the binary that the build installs (AC61) |
 | 0.61.0 | Add each child as a session directory before any command that writes in it |

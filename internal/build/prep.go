@@ -140,6 +140,29 @@ func (b *builder) insideWorkTree() bool {
 	return code == 0 && out == "true"
 }
 
+// atGitRoot stops operation, prep or release, unless the build's folder is
+// the root of a Git work tree. Prep and the release name each path from the
+// project folder, and Git names it from the root; below the root those differ.
+func (b *builder) atGitRoot(operation string) error {
+	if !b.insideWorkTree() {
+		return b.fail("%s: run from the root of a Git work tree", operation)
+	}
+	// Git prints the folder's path from the root, and nothing at the root.
+	prefix, code := b.gitOut(true, nil, "rev-parse", "--show-prefix")
+	switch {
+	case code != 0:
+		return b.fail("%s: run from the root of a Git work tree", operation)
+	case prefix == "":
+		return nil
+	}
+	subject := operation
+	if operation == "release" {
+		subject = "the release"
+	}
+	return b.fail("%s: the project folder is %s below its Git root; %s works only at the Git root, and no command changes that: give the project its own repository",
+		operation, goQuote(prefix), subject)
+}
+
 // prepRun runs every check before any write, then the dry run or the write
 // step. Each stack adds its own checks and writes at the same points.
 func (b *builder) prepRun(dry, verbose bool, version, message string) error {
@@ -159,8 +182,8 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	if !b.validMessage("prep", message) {
 		return errFailed
 	}
-	if !b.insideWorkTree() {
-		return b.fail("prep: run from the root of a Git work tree")
+	if err := b.atGitRoot("prep"); err != nil {
+		return err
 	}
 	if _, code := b.gitOut(true, nil, "rev-parse", "-q", "--verify", "refs/tags/"+version); code == 0 {
 		return b.fail("prep: tag %s already exists", version)

@@ -4,6 +4,24 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.64.0
+
+Decisions:
+- Prep and the release refuse a project folder below its Git root, before either writes. Git names
+  each path from the root, and prep and the release name it from the project folder, so prep wrote
+  its files and then failed with a restore command that named the wrong paths. They are not made to
+  work there: the release's tag would name a commit of the whole repository.
+- "Before any write" covers what prep and the release write: project files, Git's index, objects and
+  refs, and their temporary folders. The launcher's install of the pinned `gavel` comes before any
+  command and stays outside it, so the launcher gets no Git root check.
+- The release makes its work tree check and the new check first, before the Go release reads
+  `go.mod` for its toolchain and before the temporary folder. Their errors now win over a `go.mod`
+  error.
+
+Risks:
+- Not defended: the user's own Git trace settings, such as `trace2.eventTarget`. With one, Git
+  writes its trace on every call, the two checks included, as it did before.
+
 ## v0.63.0
 
 Decisions:
