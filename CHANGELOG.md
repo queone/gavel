@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.62.0 | Rust probes check the binary that the build installs (AC61) |
 | 0.61.0 | Add each child as a session directory before any command that writes in it |
 | 0.60.0 | Add four utility result, error and test rules to guides (AC60); trim plan ideas |
 | 0.59.0 | Call gavel/check.sh before and after a build with a tier (AC59); trim plan ideas |

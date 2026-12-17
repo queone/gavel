@@ -16,8 +16,10 @@ import (
 // 3, and during tests can change CHANGE_FILE, remove REMOVE_FILE, or set
 // src/main.rs to declare EDIT_VERSION. metadata lists the workspace member in
 // the real folder MEMBER, then the root package with REPOSITORY, or none. build copies SAMPLE_BIN as the
-// compiled sample binary; install copies it to --root/bin, after it compiles
-// INSTALL_BIN in its place when set, as cargo install does with every feature.
+// compiled sample binary, or FEATURED_BIN when set and the call has
+// --all-features; install copies it to --root/bin, after it compiles
+// INSTALL_BIN in its place when set, as cargo install does when an input
+// changed, and then removes the compiled binary when DROP_COMPILED is set.
 const fakeCargo = `#!/usr/bin/env bash
 set -eu
 echo "$1" >> "$TRACE"
@@ -36,7 +38,11 @@ if [[ $1 == metadata ]]; then
 fi
 if [[ $1 == build && -f src/main.rs ]]; then
   mkdir -p "$CARGO_TARGET_DIR/release"
-  cp "$SAMPLE_BIN" "$CARGO_TARGET_DIR/release/sample"
+  compiled=$SAMPLE_BIN
+  for arg in "$@"; do
+    if [[ $arg == --all-features && -n ${FEATURED_BIN:-} ]]; then compiled=$FEATURED_BIN; fi
+  done
+  cp "$compiled" "$CARGO_TARGET_DIR/release/sample"
   chmod +x "$CARGO_TARGET_DIR/release/sample"
 fi
 if [[ $1 == install ]]; then
@@ -50,6 +56,7 @@ if [[ $1 == install ]]; then
   mkdir -p "$root/bin"
   if [[ -n ${INSTALL_BIN:-} && -n $featured ]]; then cp "$INSTALL_BIN" "$CARGO_TARGET_DIR/release/$bin"; fi
   cp "$CARGO_TARGET_DIR/release/$bin" "$root/bin/$bin"
+  if [[ -n ${DROP_COMPILED:-} ]]; then rm -f "$CARGO_TARGET_DIR/release/$bin"; fi
 fi
 `
 
@@ -232,7 +239,13 @@ func TestRustBuildSteps(t *testing.T) {
 				t.Fatalf("install into Cargo's bin folder: %v", installed)
 			}
 			calls := f.calls(t)
-			_, target, _ := strings.Cut(calls, argv("build", "--release", "--target-dir")+"[")
+			// Only a project with a utility compiles its release build with
+			// every feature, as cargo install does.
+			release := argv("build", "--release", "--target-dir")
+			if strings.HasSuffix(want, "install\n") {
+				release = argv("build", "--release", "--all-features", "--target-dir")
+			}
+			_, target, _ := strings.Cut(calls, release+"[")
 			target, _, _ = strings.Cut(target, "]\n")
 			if target == "" {
 				t.Fatalf("no build call:\n%s", calls)
@@ -525,6 +538,75 @@ func TestRustVersionProbe(t *testing.T) {
 	}
 }
 
+// featuredBin stands in for a utility compiled with every feature: it prints
+// FEATURED_VERSION and FEATURED_HELP in place of the sample's.
+const featuredBin = `#!/bin/sh
+if [ "$1" = --version ]; then
+  echo "${FEATURED_VERSION:-sample v1.2.3}"
+  exit 0
+fi
+printf '%s' "${FEATURED_HELP:-$HELP}"
+`
+
+// putBin writes an executable script outside the fixture and returns its path.
+func putBin(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "bin")
+	writeFiles(t, filepath.Dir(path), map[string]string{"bin": text})
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The probes run the binary compiled with every feature, which is the one
+// cargo install copies: a fault that only a feature adds stops the build
+// before install.
+func TestRustFeaturedProbe(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ env, want string }{
+		"version": {"FEATURED_VERSION=wrong", "expected exactly"},
+		"help": {"FEATURED_HELP=" + strings.Replace(sampleHelp, "Sample utility", "Featured utility", 1),
+			"src/bin/sample/README.md '### Usage' text block differs from the help"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustFix(t, "bin")
+			writeFiles(t, f.dir, map[string]string{"src/bin/sample/README.md": "### Usage\n\n```text\n" + sampleHelp + "```\n"})
+			out, errOut, code := f.build(t, []string{"FEATURED_BIN=" + putBin(t, featuredBin), tc.env})
+			if code != 1 || !strings.Contains(errOut, tc.want) || strings.Contains(f.traced(t), "install") {
+				t.Fatalf("exit %d, trace %q:\n%s%s", code, f.traced(t), out, errOut)
+			}
+		})
+	}
+}
+
+// A binary that cargo install compiles again was never probed, even when it
+// would pass: the build stops, and names where that binary now is.
+func TestRustChangedAfterChecks(t *testing.T) {
+	t.Parallel()
+	f := newRustFix(t, "bin")
+	changed := putBin(t, sampleBin+"# changed\n")
+	out, errOut, code := f.build(t, []string{"INSTALL_BIN=" + changed})
+	const head, tail = "build: install utility: sample: the binary changed after the checks, and is installed at ", "; rerun ./build.sh\n"
+	_, message, found := strings.Cut(errOut, head)
+	installed, ok := strings.CutSuffix(message, tail)
+	if code != 1 || !found || !ok || !strings.HasSuffix(installed, "/bin/sample") || !strings.HasSuffix(f.traced(t), "install\n") ||
+		strings.Count(errOut, "\n") != 1 {
+		t.Fatalf("exit %d, trace %q:\n%s%s", code, f.traced(t), out, errOut)
+	}
+	if readText(installed) != readText(changed) {
+		t.Fatalf("%s is not the changed binary", installed)
+	}
+	// A binary that cannot be read was not compared, so the message differs.
+	g := newRustFix(t, "bin")
+	if _, errOut, code := g.build(t, []string{"DROP_COMPILED=1"}); code != 1 || strings.Contains(errOut, "changed after the checks") ||
+		!strings.Contains(errOut, "build: install utility: sample: cannot read ") ||
+		!strings.HasSuffix(errOut, "/release/sample to compare it with the checked binary; rerun ./build.sh\n") {
+		t.Fatalf("an unreadable binary: exit %d:\n%s", code, errOut)
+	}
+}
+
 // Child repositories build first; a missing child stops the build.
 func TestRustChildren(t *testing.T) {
 	t.Parallel()
@@ -643,20 +725,45 @@ func TestRustOfflineSmoke(t *testing.T) {
 			t.Parallel()
 			f := newRustFix(t, kind)
 			if kind == "bin" {
-				writeFiles(t, f.dir, map[string]string{"src/main.rs": `const PROGRAM_VERSION: &str = "1.2.3";
+				// The feature adds a help row, and the README shows it, so only
+				// the binary compiled with every feature passes the help probe.
+				const row = "  -x, --extra     use the extra feature\n"
+				help := strings.Replace(sampleHelp, "Options\n", "Options\n"+row, 1)
+				writeFiles(t, f.dir, map[string]string{
+					"Cargo.toml":               rustManifest + "\n[features]\nextra = []\n" + rustBinTable,
+					"src/bin/sample/README.md": "### Usage\n\n```text\n" + help + "```\n",
+					"src/main.rs": `const PROGRAM_VERSION: &str = "1.2.3";
 
 fn main() {
+    let extra = if cfg!(feature = "extra") {
+        "` + strings.TrimSuffix(row, "\n") + `\n"
+    } else {
+        ""
+    };
     match std::env::args().nth(1).as_deref() {
         Some("--version") => println!("sample v{PROGRAM_VERSION}"),
-        _ => print!("sample v{PROGRAM_VERSION}\nSample utility\nexample.com/sample\n\nUsage\n  sample [options]\n\nOptions\n  -h, -?, --help  show this help\n"),
+        _ => print!("sample v{PROGRAM_VERSION}\nSample utility\nexample.com/sample\n\nUsage\n  sample [options]\n\nOptions\n{extra}  -h, -?, --help  show this help\n"),
     }
 }
 `})
-				git(t, f.dir, "commit", "-qam", "real binary")
+				git(t, f.dir, "add", "-A")
+				git(t, f.dir, "commit", "-qm", "real binary")
 			}
 			path := os.Getenv("PATH")
 			f.env = append(f.env, "PATH="+path, "CARGO_NET_OFFLINE=true", "HOME="+os.Getenv("HOME"))
-			f.pass(t, nil)
+			if kind == "bin" {
+				// One stream keeps Cargo's progress, on stderr, after the heading.
+				var both bytes.Buffer
+				b := newBuilder(f.dir, &both, &both)
+				b.env, b.color = f.env, false
+				code := b.main("v1.0.0", []string{"v1.0.0", "-v"})
+				_, install, found := strings.Cut(both.String(), "==> Building and installing")
+				if code != 0 || !found || !strings.Contains(install, "Finished") || strings.Contains(install, "Compiling") {
+					t.Fatalf("exit %d; cargo install must copy the release build's binary:\n%s", code, both.String())
+				}
+			} else {
+				f.pass(t, nil)
+			}
 			if exists(filepath.Join(f.private(t), "bin", "sample")) != (kind == "bin") {
 				t.Fatal("unexpected installation")
 			}

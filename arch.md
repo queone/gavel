@@ -347,9 +347,9 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Each child makes its own two calls in its own build, with the tier `default`, after the parent's
   `before` call. A child's failure stops the parent before its steps.
 - The `after` call of a full build that built utilities gets `GAVEL_CHECK_BIN`: a folder in the
-  build's temporary tree with an executable copy of each utility as this run installs it. In Go and
-  Swift that is the binary that the build validated. In Rust it is the one that `cargo install`
-  compiled with every feature, while the version and help probes ran the release build's. That
+  build's temporary tree with an executable copy of each utility as this run installs it. That is
+  the binary that the build validated. In Rust it is the release build's, compiled with every
+  feature, which `cargo install` copies. That
   folder is first on `PATH` in that call. When its path holds a colon, which `PATH` cannot carry,
   the build refuses the `after` call with exit 1 and names `TMPDIR`. Every other call has no such variable and the
   caller's `PATH`, where a command may be an older version. The build drops an inherited
@@ -401,6 +401,14 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   `cargo metadata --no-deps --offline`, so a value inherited from the workspace counts. A package with
   a utility and no `repository` fails. `src/bin/<utility>/README.md` is checked when it exists; a
   utility declared elsewhere has no checked README.
+- In a project with a utility, the release build compiles with every feature, as `cargo install`
+  does, and the version and help probes run that binary. A README `### Usage` block must then show
+  the help with every feature on. `cargo install` has the same features, profile and target folder,
+  so it compiles nothing and copies that binary while its inputs stay the same. The build records a digest of each binary it
+  probes. When the binary in its target folder differs after the install, the build exits 1, names
+  where the changed binary is installed, and asks for a rerun; it runs no second probe. A project
+  with no utility keeps `cargo build --release`, and only there does a step compile the default
+  feature set.
 - Install keeps `cargo install --root`. The build checks for a release commit, as the Go build does,
   after `cargo fmt --check` and again just before install. A release commit installs at Cargo's root,
   `CARGO_HOME` or `~/.cargo`. Any other build installs at the Go build's private folder, so the

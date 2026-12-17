@@ -3,6 +3,7 @@ package build
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,8 +24,26 @@ var verboseHelp = map[string]string{
 	"swift": "show verbose SwiftPM output",
 }
 
-// rustBin is one declared Cargo binary.
-type rustBin struct{ name, path, version string }
+// rustBin is one declared Cargo binary. digest is the SHA-256 of the
+// compiled file that the probes ran.
+type rustBin struct {
+	name, path, version string
+	digest              [sha256.Size]byte
+}
+
+// fileDigest returns the SHA-256 of the file at path.
+func fileDigest(path string) (digest [sha256.Size]byte, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return digest, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return digest, err
+	}
+	return [sha256.Size]byte(hash.Sum(nil)), nil
+}
 
 // rustBuild builds a Rust repository: child repositories first, then the
 // Cargo steps.
@@ -131,7 +150,13 @@ func (b *builder) rustPhases(verbose bool, root, target string, sandboxed bool) 
 		return err
 	}
 	b.step("==> Build release artifacts")
-	if err := b.cargo("cargo build --release", "", verboseArg("build", "--release", "--target-dir", target)...); err != nil {
+	// A utility is installed with every feature, so the release build compiles
+	// it that way: the probes then run the binary that cargo install copies.
+	buildArgs := []string{"build", "--release"}
+	if len(bins) > 0 {
+		buildArgs = append(buildArgs, "--all-features")
+	}
+	if err := b.cargo("cargo build --release", "", verboseArg(append(buildArgs, "--target-dir", target)...)...); err != nil {
 		return err
 	}
 	if len(bins) == 0 {
@@ -149,8 +174,13 @@ func (b *builder) rustPhases(verbose bool, root, target string, sandboxed bool) 
 		}
 		bin := bins[i]
 		compiled := filepath.Join(target, "release", bin.name)
+		missing := fmt.Errorf("build: validate utility output: %s: compiled binary %s is missing or not executable; restore the Cargo target and retry", bin.name, compiled)
 		if info, err := os.Stat(compiled); err != nil || !info.Mode().IsRegular() || !searchable(compiled) {
-			return fmt.Errorf("build: validate utility output: %s: compiled binary %s is missing or not executable; restore the Cargo target and retry", bin.name, compiled)
+			return missing
+		}
+		// Recorded before the probes, so a file that changes later differs.
+		if bins[i].digest, err = fileDigest(compiled); err != nil {
+			return missing
 		}
 		if err := b.validateVersion(compiled, bin.name, bin.version); err != nil {
 			return err
@@ -217,9 +247,20 @@ func (b *builder) rustInstall(bins []rustBin, verbose bool, root, target, releas
 				return fmt.Errorf("build: install utility: %s: cargo install failed with exit status %d; resolve the reported Cargo error and retry", bin.name, exitStatus(err))
 			}
 		}
-		// cargo install compiles with every feature into the build's own
-		// target, so the project's check gets the binary that it installed.
-		if err := b.keepForCheck(filepath.Join(target, "release", bin.name), bin.name); err != nil {
+		// cargo install copies the binary in the build's own target. With the
+		// release build's features and inputs it compiles nothing, so that
+		// binary is the probed one; a different file was never checked.
+		compiled := filepath.Join(target, "release", bin.name)
+		digest, err := fileDigest(compiled)
+		if err != nil {
+			return fmt.Errorf("build: install utility: %s: cannot read %s to compare it with the checked binary; rerun ./build.sh", bin.name, compiled)
+		}
+		if digest != bin.digest {
+			return fmt.Errorf("build: install utility: %s: the binary changed after the checks, and is installed at %s; rerun ./build.sh",
+				bin.name, filepath.Join(dest, "bin", bin.name))
+		}
+		// The project's check gets the same file, from this run's own folder.
+		if err := b.keepForCheck(compiled, bin.name); err != nil {
 			return err
 		}
 		if sandboxed {

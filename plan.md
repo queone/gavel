@@ -47,10 +47,6 @@ Highest IE number used: 39
   - Give the `after` call the build's output and stage times as files, only if a project's
     migration needs them.
 
-- IE38: Probe the Rust binary that the build installs. The version and help probes run the release
-  build's binary, but `cargo install` installs one built with every feature, so the probes never
-  check the installed binary.
-
 - IE21: Keep the Go cache warm when a build runs in a Codex sandbox. There, build.sh moves GOCACHE and the
   staticcheck cache to a new temporary folder when the normal cache is not writable, so every build compiles
   from scratch. Find the Codex sandbox setting that lets the build write the normal caches, and document it

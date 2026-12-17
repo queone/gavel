@@ -598,8 +598,8 @@ func TestProjectCheckBeforeEdit(t *testing.T) {
 	}
 }
 
-// A Rust check gets the binary that cargo install compiled with every
-// feature, which is the installed one, not the one of the release build.
+// A Rust check gets the binary that the release build compiled with every
+// feature, which is the probed and the installed one.
 func TestProjectCheckRustInstalled(t *testing.T) {
 	t.Parallel()
 	f := newRustFix(t, "bin")
@@ -610,8 +610,8 @@ func TestProjectCheckRustInstalled(t *testing.T) {
 	if err := os.Chmod(featured, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	putCheck(t, f.dir, "#!/bin/sh\n[ \"$1\" = after ] || exit 0\ncmp -s \"$GAVEL_CHECK_BIN/sample\" \"$INSTALL_BIN\"\n", 0o755)
-	env := append(slices.Clone(f.env), "INSTALL_BIN="+featured)
+	putCheck(t, f.dir, "#!/bin/sh\n[ \"$1\" = after ] || exit 0\ncmp -s \"$GAVEL_CHECK_BIN/sample\" \"$FEATURED_BIN\"\n", 0o755)
+	env := append(slices.Clone(f.env), "FEATURED_BIN="+featured)
 	out, errOut, code := checkBuild(f.dir, env)
 	if code != 0 || readText(checkInstalled(t, "rust", f.dir, env)[0]) != readText(featured) {
 		t.Fatalf("exit %d:\n%s%s", code, out, errOut)

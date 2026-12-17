@@ -4,6 +4,31 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.62.0
+
+Decisions:
+- In a Rust project with a utility, compile the release build with every feature, as `cargo install`
+  does, and run the version and help probes on that binary. Before, the probes ran a binary with the
+  default features, and the installed one was never probed. `cargo install` keeps its flags; with
+  the same features, profile and target folder it compiles nothing and copies that binary.
+- When a feature changes a utility's help, the README `### Usage` block must show the help with
+  every feature on, since the installed binary prints it. No message changed.
+- Record a digest of each probed binary, and compare the build's own copy after the install. On a
+  difference, exit 1 at once with the installed path and "rerun ./build.sh", and run no second probe.
+  The changed binary is already installed either way, so a second probe saves nothing.
+- Keep the copy for the project's check from the build's own target folder, not from the shared
+  install path, which another build can replace. The check, the probes and the install see one binary.
+- A project with no utility keeps `cargo build --release`. It installs nothing, so a change there
+  would lose the default build for no gain.
+
+Risks:
+- In a project with a utility, no step compiles the default feature set any more. No step tested,
+  linted or installed that build. A project that needs the compile can run it in its `gavel/check.sh`.
+- A binary that changed after the checks stays installed. The build exits 1 and names its path.
+- The build does not defend against a change to Cargo's own settings during a build, such as a new
+  `build.target`, which moves the binary that `cargo install` copies. A `build.target` set from the
+  start fails the first probe.
+
 ## v0.61.0
 
 Decisions:
