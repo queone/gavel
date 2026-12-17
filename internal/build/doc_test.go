@@ -106,14 +106,17 @@ func TestDocBuild(t *testing.T) {
 
 // docUsage is the DOC build's help text with color off.
 const docUsage = `Usage:
-  build
+  build [-c TIER|--check=TIER]
   build prep [--dry-run|-n] VERSION "release message"
   build VERSION "release message" --tree=TREE [--yes|-y]
+  -c, --check=TIER                    pass TIER, not default, to gavel/check.sh
   -h, -?, --help                      show this help
 
-With no arguments, check Markdown for bare AC, AT, and IE identifiers and
-check plan.md. These built-in checks write nothing. The optional gavel/check.sh
-runs last with full and can write files.
+With no release arguments, check Markdown for bare AC, AT, and IE identifiers
+and check plan.md. These built-in checks write nothing.
+An executable gavel/check.sh runs as gavel/check.sh before TIER ahead of the
+first step, and as gavel/check.sh after TIER after the last.
+It can write files.
 VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.
 `
 
@@ -185,7 +188,7 @@ func TestDocArguments(t *testing.T) {
 		`"1.2.3"`: {"1.2.3", "update", "--tree=wrong"}, `"say \"hi\"\tnow"`: {"say \"hi\"\tnow"},
 	} {
 		out, errOut, code := f.build(args...)
-		want := "build: unsupported argument " + quoted + "; run ./build.sh alone, or with prep, a release version, or --help\n"
+		want := "build: unsupported argument " + quoted + "; run ./build.sh alone, or with -c TIER, prep, a release version, or --help\n"
 		if code != 2 || errOut != want || out != "" {
 			t.Fatalf("%q: exit %d:\n%s%s", args, code, out, errOut)
 		}

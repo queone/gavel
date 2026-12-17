@@ -197,6 +197,9 @@ func (b *builder) goBuild(verbose bool) error {
 		if err := b.validateHelp(compiled, target, versions[i], module, "cmd/"+target+"/README.md", false); err != nil {
 			return err
 		}
+		if err := b.keepForCheck(compiled, target+ext); err != nil {
+			return err
+		}
 	}
 	if len(targets) == 0 {
 		return nil
@@ -487,12 +490,12 @@ func (b *builder) pinToolchain() error {
 }
 
 // noPackage reports whether the repository has no Go code yet: no tracked or
-// unignored .go file.
+// unignored .go file. The project's own checks under gavel/check/ do not count.
 func (b *builder) noPackage() bool {
 	if !b.inWorkTree() {
 		return false
 	}
-	cmd := b.command("git", "ls-files", "-co", "--exclude-standard", "--", "*.go")
+	cmd := b.command("git", "ls-files", "-co", "--exclude-standard", "--", "*.go", ":(exclude)gavel/check")
 	var out strings.Builder
 	cmd.Stdout = &out
 	if err := b.run(cmd); err != nil {

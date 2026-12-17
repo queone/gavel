@@ -308,7 +308,7 @@ func TestDocReleaseArguments(t *testing.T) {
 		}
 	}
 	const rule = "release tag must match strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa\n"
-	const build = "; run ./build.sh alone, or with prep, a release version, or --help\n"
+	const build = "; run ./build.sh alone, or with -c TIER, prep, a release version, or --help\n"
 	// A tag shaped like a version reaches the release, which refuses it; any
 	// other first argument reaches the DOC build, as the Bash main routes it.
 	for _, tc := range []struct{ tag, want string }{

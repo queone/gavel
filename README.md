@@ -94,16 +94,24 @@ if a write fails partway.
 
 ## Running project checks
 
-From v0.58.0, `./build.sh` runs an executable `gavel/check.sh` last. Use a script you trust.
-The build follows links and runs the script even if Git ignores it.
+From v0.59.0, `./build.sh` runs an executable `gavel/check.sh` twice: before its first step and
+after its last. Use a script you trust. The build follows links and runs the script even if Git
+ignores it.
 
 1. Put your checks in `gavel/check.sh` and run `chmod +x gavel/check.sh`. If a wrapper calls
    `./build.sh`, move only its checks into the script to avoid starting another build.
-2. Select checks by the first argument. A full build and the DOC build pass `full`.
-   `./build.sh --markdown` passes `markdown`. Exit 0 if no checks apply. Exit nonzero if any
-   check fails so the build fails too.
-3. After updating, run `./build.sh` and check that the script runs once at the end.
-   For a Markdown-only change in a code project, try `./build.sh --markdown` too.
+2. Read both arguments. The first is `before` or `after`. The second is the tier: `default`, or
+   the word you pass with `./build.sh -c TIER`. `./build.sh --markdown` makes only the `after`
+   call, with `markdown`. Choose the checks of each tier in the script. Exit nonzero for a tier
+   you do not know, and when a check fails, so the build fails too.
+3. Test utilities in the `after` call of a full build. When the build made utilities,
+   `$GAVEL_CHECK_BIN` is a folder with them there, and `PATH` starts with it. Every other call
+   has no such folder and your own `PATH`, where an older utility may be.
+4. Keep logs and other evidence in a folder of your own. The build keeps none, and its
+   temporary folders are gone when it ends.
+5. After updating, run `./build.sh` and check that the script runs at the start and at the end.
+   The build then prints the time of each stage. A script written for v0.58.0 gets `before`
+   where it got `full`, so rewrite it.
 
 Drop a local rule only when the script runs the same check at the same time. This includes
 checks after every DOC change. Keep rules that need a person, judgment or a different time.

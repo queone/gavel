@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 37
+Highest IE number used: 38
 
 ### Deferred
 
@@ -62,28 +62,18 @@ Highest IE number used: 37
 
 ### Open
 
-- IE37: Use Go for project checks where practical. Run independent checks in parallel.
-  Prefer ordinary Go tests with `t.Parallel()` when they fit. Keep `gavel/check.sh` as a thin
-  launcher when separate checks are necessary. Keep checks serial when they share state
-  or depend on one another. Settle how `gavel` can enforce this direction across all four
-  stacks without changing stack detection or requiring unnecessary dependencies.
-  Follow the same model as `gavel`'s own build: keep the shell script as a thin launcher,
-  put the logic in Go, and run independent checks in parallel where practical.
-  The Director chose this direction and put it next after the project check script ships.
-  Test the design against a project that wraps its build and browser checks in one command.
-  - Distinguish a full build from the full browser tier. Allow the build alone, quick checks of
-    affected pages and journeys, a page sweep for visual changes, or full coverage across browser
-    engines plus journeys. A missing required engine fails the run.
-  - Settle how to refresh the fixture fingerprint before the build and run browser checks afterward
-    without building twice. Prepare or reuse fixtures by fingerprint and setup inputs. Give each
-    parallel run its own fixture copy, server port and evidence folder.
-  - Cache passing validation results separately from fixtures. Record a pass only if its inputs
-    stayed unchanged during the run. Reuse it only when the current inputs match, the run covered
-    every required check and its log and evidence still exist. Allow a forced run. Decide how to
-    check for a reusable pass before starting the build.
-  - Report time by stage, fixture preparation, cache hits and slowdowns against prior passing runs.
-    Preserve browser results, logs, screenshots and a link to the evidence index on a pass or failure.
-  In the release report for this idea, remind the Director to start that project's migration AC.
+- IE37: Enforce the direction for project checks that v0.59.0 states as text: `gavel/check.sh` is a
+  thin launcher, its logic is in Go tests under `gavel/check/`, and independent tests run in parallel.
+  Tiers, fixtures, the reuse of a pass, timing and evidence are each project's own work.
+  - Set a size limit on `gavel/check.sh`. Add a build step that runs the module under
+    `gavel/check/`, so the build can check its tests for `t.Parallel()`.
+  - Give the `after` call the build's output and stage times as files, only if a project's
+    migration needs them.
+  In the v0.59.0 release report, remind the Director to start the design project's migration AC.
+
+- IE38: Probe the Rust binary that the build installs. The version and help probes run the release
+  build's binary, but `cargo install` installs one built with every feature, so the probes never
+  check the installed binary.
 
 - IE21: Keep the Go cache warm when a build runs in a Codex sandbox. There, build.sh moves GOCACHE and the
   staticcheck cache to a new temporary folder when the normal cache is not writable, so every build compiles

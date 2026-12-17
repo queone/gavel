@@ -60,8 +60,13 @@ Edit local sections below those headings here.
 - After completing each change, run `./build.sh` if there is any entry at `gavel/check.sh`, even a
   broken link. Run each check that `## Project Rules` requires for this change unless the build ran it.
   Treat the change as unverified until any required build and all required checks pass.
-- Put checks that must run automatically after every change in an executable `gavel/check.sh`.
-  The build runs it last with `full`. Have the script exit nonzero if any check fails. This fails the build.
+- Put checks that must run automatically after every change in an executable `gavel/check.sh`. The
+  build runs `gavel/check.sh before TIER` ahead of its first step and `gavel/check.sh after TIER`
+  after its last. TIER is `default`, or the word after `-c` or `--check=`. The script chooses what
+  each TIER runs. Exit nonzero for a TIER the script does not know, and when a check chosen for the
+  call fails or cannot run.
+- Keep the script a thin launcher. Put its logic in Go tests in a module under `gavel/check/`, run
+  them from that folder, and call `t.Parallel()` in each test that shares no state with another.
 
 ## Review
 

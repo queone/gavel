@@ -217,6 +217,11 @@ func (b *builder) rustInstall(bins []rustBin, verbose bool, root, target, releas
 				return fmt.Errorf("build: install utility: %s: cargo install failed with exit status %d; resolve the reported Cargo error and retry", bin.name, exitStatus(err))
 			}
 		}
+		// cargo install compiles with every feature into the build's own
+		// target, so the project's check gets the binary that it installed.
+		if err := b.keepForCheck(filepath.Join(target, "release", bin.name), bin.name); err != nil {
+			return err
+		}
 		if sandboxed {
 			fmt.Fprintf(b.stdout, "    not updated: %s\n", b.cya4(output))
 		} else {

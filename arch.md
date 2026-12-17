@@ -333,17 +333,40 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   it. A failed inspection, broken link, non-regular file or file the current user cannot execute stops
   the build with exit 1. The diagnostic names the path and reason. Only a regular file with no
   execute bit gets the suggestion `chmod +x gavel/check.sh`.
-- After the built-in steps succeed, the build prints a heading and the command, then runs the script
-  once in the project root with the build's environment and output streams. A full build passes
-  `full`, even in a Go project with no Go files and in a DOC project. On Go, Rust and Swift,
-  `--markdown` or `-m` passes `markdown` after the Markdown checks and skips child builds.
-- Each child runs its own script in its own build. Failure stops the parent before its script.
-  A project check runs after any install and before any `Next:` line. The hook does not change
-  `PATH`, so a command there may be an older version. A failed check leaves permanent installs in place.
-- The script can use the build's temporary folders. These include Rust's `CARGO_TARGET_DIR`,
-  sandboxed Go's `GOCACHE` and `STATICCHECK_CACHE` when redirected, and sandboxed Swift's
-  `CLANG_MODULE_CACHE_PATH`, even when Swift needs no Clang modules. The build removes its temporary
-  tree after success or failure, before any `Next:` line. It leaves the caller's own caches in place.
+- A full build runs the script twice in the project root, each time after a heading and the command,
+  with the build's output streams: `gavel/check.sh before TIER` before any child's build and any
+  step, and `gavel/check.sh after TIER` after the built-in steps succeed. TIER is `default`, even in
+  a Go project with no Go files and in a DOC project, or the word after `-c` or `--check=`: a
+  lower-case letter, then up to 31 lower-case letters, digits or hyphens. On Go, Rust and Swift,
+  `--markdown` or `-m` makes only the `after` call, with `markdown`, after the Markdown checks, and
+  skips child builds.
+- The build exits 2, before any call, for a tier of another form, for `markdown` as a named tier,
+  for a tier with `--markdown`, for a second tier, and for a tier in a project with no entry at
+  `gavel/check.sh`. A call that exits nonzero stops the build with exit 1. No exit status of the
+  `before` call skips a step: `gavel` records no pass, and a project may skip only its own checks.
+- Each child makes its own two calls in its own build, with the tier `default`, after the parent's
+  `before` call. A child's failure stops the parent before its steps.
+- The `after` call of a full build that built utilities gets `GAVEL_CHECK_BIN`: a folder in the
+  build's temporary tree with an executable copy of each utility as this run installs it. In Go and
+  Swift that is the binary that the build validated. In Rust it is the one that `cargo install`
+  compiled with every feature, while the version and help probes ran the release build's. That
+  folder is first on `PATH` in that call. When its path holds a colon, which `PATH` cannot carry,
+  the build refuses the `after` call with exit 1 and names `TMPDIR`. Every other call has no such variable and the
+  caller's `PATH`, where a command may be an older version. The build drops an inherited
+  `GAVEL_CHECK_BIN`, so no step and no child sees one. The `after` call runs after any install and
+  before any `Next:` line, so a failed check leaves permanent installs in place.
+- The `after` call can use the build's temporary folders. These include Rust's `CARGO_TARGET_DIR`,
+  sandboxed Go's `STATICCHECK_CACHE` when redirected, and sandboxed Swift's
+  `CLANG_MODULE_CACHE_PATH`, even when Swift needs no Clang modules. In the Codex sandbox, a call
+  whose Go cache cannot be written gets `GOCACHE` in a temporary folder of the build's own, the same
+  in both calls. The build removes its temporary tree after success or failure, before any `Next:`
+  line. It leaves the caller's own caches in place, and keeps no folder for a check's logs.
+- A build with a script ends with `==> Time by stage`, before any `Next:` line: one line each, in
+  seconds, for `check before`, `children` when it built any, `build`, `check after` and `total`.
+  The children's time is in no other stage's line. A failed stage is marked `failed`, a stage that
+  did not run has no line, and a failed child leaves no `build` line. A signal prints no time lines.
+- In a Go project, a `.go` file under `gavel/check/` does not count as Go code, so a project whose
+  only Go files are its checks' still skips the Go steps.
 - A script failure stops the build with exit 1. Standard error names the command with its argument
   and the exit status, signal or system error. Help, prep, dry prep and release skip the script
   and its permission check in every stack, including when a Go release compiles and installs utilities.
@@ -427,10 +450,11 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The DOC build
 
-- The DOC build checks bare identifiers and `plan.md`, then runs any project check. It has no children
+- The DOC build makes any project check's `before` call, checks bare identifiers and `plan.md`, then
+  makes the `after` call. It has no children
   and no `Next:` line. The built-in checks write nothing. The script can write with the caller's permissions.
-- It takes no flags. One help flag alone prints the DOC usage; any other argument exits 2 with
-  `build: unsupported argument`. Both come after the manifest check.
+- Its one flag is the tier, `-c TIER` or `--check=TIER`. One help flag alone prints the DOC usage; any other argument exits 2 with
+  `build: unsupported argument`, and a refused tier with its own message. All come after the manifest check.
 - `prep` first runs prep in `gavel`, after the manifest check and before the help check, so it needs no
   Go. It keeps the Bash prep's checks, order, messages and restore command. Both trees come from the one checked commit, or an empty index before the first
   commit. A signal acts as in the release; after the first write it also prints the restore command.

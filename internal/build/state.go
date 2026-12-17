@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // builder holds one build's folder, output, environment and the paths and
@@ -45,10 +46,23 @@ type builder struct {
 	// installed lists the Swift products installed so far, which a failure
 	// or a signal during install reports.
 	installed []string
+
+	// check reports a runnable gavel/check.sh. checkBin is this run's copies
+	// of the built utilities, inside owned, and checkCache a Go cache for the
+	// script's calls in the Codex sandbox.
+	check      bool
+	checkBin   string
+	checkCache string
+	now        func() time.Time // time.Now; a test can set the clock
+	started    time.Time        // when main began, for the whole run's time
+	// The children's build time, how many started, and whether one failed.
+	childTime   time.Duration
+	childBuilds int
+	childFailed bool
 }
 
 func newBuilder(dir string, stdout, stderr io.Writer) *builder {
-	b := &builder{dir: dir, stdout: stdout, stderr: stderr, env: os.Environ(), rename: os.Rename, stdin: os.Stdin}
+	b := &builder{dir: dir, stdout: stdout, stderr: stderr, env: os.Environ(), rename: os.Rename, stdin: os.Stdin, now: time.Now}
 	for _, entry := range b.env {
 		if strings.HasPrefix(entry, "GIT_OPTIONAL_LOCKS=") {
 			b.callerLocks = entry
@@ -79,6 +93,14 @@ func (b *builder) setenv(key, value string) {
 		}
 	}
 	b.env = append(env, key+"="+value)
+}
+
+// dropenv removes key from the environment of every command the build starts.
+func (b *builder) dropenv(key string) {
+	b.env = slices.DeleteFunc(slices.Clone(b.env), func(entry string) bool {
+		k, _, _ := strings.Cut(entry, "=")
+		return k == key
+	})
 }
 
 // with returns the build's environment with the given KEY=value entries.
@@ -301,6 +323,8 @@ func (b *builder) cleanupLocked() error {
 	remove(b.probe, true)
 	b.probe = ""
 	remove(b.owned, true)
-	b.owned = ""
+	b.owned, b.checkBin = "", ""
+	remove(b.checkCache, true)
+	b.checkCache = ""
 	return failed
 }

@@ -16,7 +16,8 @@ import (
 // 3, and during tests can change CHANGE_FILE, remove REMOVE_FILE, or set
 // src/main.rs to declare EDIT_VERSION. metadata lists the workspace member in
 // the real folder MEMBER, then the root package with REPOSITORY, or none. build copies SAMPLE_BIN as the
-// compiled sample binary; install copies it to --root/bin.
+// compiled sample binary; install copies it to --root/bin, after it compiles
+// INSTALL_BIN in its place when set, as cargo install does with every feature.
 const fakeCargo = `#!/usr/bin/env bash
 set -eu
 echo "$1" >> "$TRACE"
@@ -39,13 +40,15 @@ if [[ $1 == build && -f src/main.rs ]]; then
   chmod +x "$CARGO_TARGET_DIR/release/sample"
 fi
 if [[ $1 == install ]]; then
-  root='' bin='' prev=''
+  root='' bin='' prev='' featured=''
   for arg in "$@"; do
     if [[ $prev == --root ]]; then root=$arg; fi
     if [[ $prev == --bin ]]; then bin=$arg; fi
+    if [[ $arg == --all-features ]]; then featured=1; fi
     prev=$arg
   done
   mkdir -p "$root/bin"
+  if [[ -n ${INSTALL_BIN:-} && -n $featured ]]; then cp "$INSTALL_BIN" "$CARGO_TARGET_DIR/release/$bin"; fi
   cp "$CARGO_TARGET_DIR/release/$bin" "$root/bin/$bin"
 fi
 `

@@ -24,7 +24,7 @@ type swiftProduct struct {
 
 // swiftBuild builds a Swift package: child repositories first, then the
 // SwiftPM steps, then the install.
-func (b *builder) swiftBuild(verbose, check bool) error {
+func (b *builder) swiftBuild(verbose bool) error {
 	if err := b.buildChildren(); err != nil {
 		return err
 	}
@@ -52,7 +52,7 @@ func (b *builder) swiftBuild(verbose, check bool) error {
 		return err
 	}
 	// Swift may leave the cache absent for packages without Clang modules.
-	if sandboxed && check {
+	if sandboxed && b.check {
 		if err := os.MkdirAll(b.getenv("CLANG_MODULE_CACHE_PATH"), 0o755); err != nil {
 			return fmt.Errorf("build: create temporary Clang module cache: %w", err)
 		}
@@ -195,6 +195,9 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed bool
 			readme = filepath.Join(p.target, "README.md")
 		}
 		if err := b.validateHelp(artifact, p.name, p.version, "", readme, false); err != nil {
+			return err
+		}
+		if err := b.keepForCheck(artifact, p.name); err != nil {
 			return err
 		}
 	}

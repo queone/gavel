@@ -105,7 +105,12 @@ func (b *builder) buildChildren() error {
 		cmd := b.command(filepath.Join(child, "build.sh"))
 		cmd.Dir = child
 		cmd.Stdout, cmd.Stderr = b.stdout, b.stderr
-		if err := b.run(cmd); err != nil {
+		begin := b.now()
+		err = b.run(cmd)
+		b.childTime += b.now().Sub(begin)
+		b.childBuilds++
+		if err != nil {
+			b.childFailed = true
 			return childFail("child %s: build failed; fix the child repository and rerun ./build.sh", entry)
 		}
 		fmt.Fprintln(b.stdout)

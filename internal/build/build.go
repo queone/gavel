@@ -36,6 +36,7 @@ func Main(version string, args []string, stdout, stderr io.Writer) int {
 }
 
 func (b *builder) main(version string, args []string) int {
+	b.started = b.now()
 	if !supported {
 		fmt.Fprintln(b.stderr, "gavel build: runs only on Unix systems, where build.sh runs")
 		return 2
@@ -70,51 +71,74 @@ func (b *builder) main(version string, args []string) int {
 	if len(rest) > 0 && releaseShape.MatchString(rest[0]) {
 		return b.releaseMain(rest)
 	}
+	var verbose, markdown bool
+	var tier string
 	if stack == "doc" {
-		if code := b.docArgs(rest); code >= 0 {
-			return code
-		}
-		return b.status(b.build(false, false))
+		tier, code = b.docArgs(rest)
+	} else {
+		verbose, markdown, tier, code = b.flags(rest)
 	}
-	verbose, markdown, code := b.flags(rest)
+	if code < 0 {
+		code = b.tierNeedsScript(tier)
+	}
 	if code >= 0 {
 		return code
 	}
-	return b.status(b.build(verbose, markdown))
+	return b.status(b.build(verbose, markdown, tier))
 }
 
-// build checks the project script before any child and runs it once after
-// the stack's last successful step. Help, prep and release never come here.
-func (b *builder) build(verbose, markdown bool) error {
+// build checks the project script before any child. A full build runs it
+// before the stack's first step, and every build after the last successful
+// one, with the tier: the named one, default, or markdown under --markdown.
+// Help, prep and release never come here.
+func (b *builder) build(verbose, markdown bool, tier string) error {
+	// Only the after call names this run's utilities.
+	b.dropenv(checkBinVar)
 	check, err := b.projectCheck()
 	if err != nil {
 		return err
 	}
+	b.check = check
 	if check || !markdown && b.stack != "doc" {
 		stop := b.trapSignals()
 		defer stop()
 	}
-	mode := "full"
 	switch {
 	case markdown:
-		mode = "markdown"
-		err = b.markdownRun()
-	case b.stack == "doc":
-		err = b.markdownChecks()
-	case b.stack == "rust":
-		err = b.rustBuild(verbose)
-	case b.stack == "swift":
-		err = b.swiftBuild(verbose, check)
-	default:
-		err = b.goBuild(verbose)
+		tier = markdownTier
+	case tier == "":
+		tier = defaultTier
+	}
+	var stages []stage
+	if check && !markdown {
+		err = b.timed(&stages, "check before", func() error { return b.runProjectCheck("before", tier) })
+	}
+	if err == nil {
+		begin := b.now()
+		switch {
+		case markdown:
+			err = b.markdownRun()
+		case b.stack == "doc":
+			err = b.markdownChecks()
+		case b.stack == "rust":
+			err = b.rustBuild(verbose)
+		case b.stack == "swift":
+			err = b.swiftBuild(verbose)
+		default:
+			err = b.goBuild(verbose)
+		}
+		stages = append(stages, b.stackStages(b.now().Sub(begin), err)...)
 	}
 	if err == nil && check {
-		err = b.runProjectCheck(mode)
+		err = b.timed(&stages, "check after", func() error { return b.runProjectCheck("after", tier) })
 	}
 	// The script inherits paths into the build's temporary tree. Cleanup
 	// reports its own failures, so keep the original error if both fail.
 	if cleanupErr := b.cleanup(); err == nil {
 		err = cleanupErr
+	}
+	if check {
+		b.printTimes(stages, b.now().Sub(b.started))
 	}
 	if err != nil {
 		return err
@@ -168,37 +192,57 @@ func (b *builder) status(err error) int {
 
 // flags reads the build flags. It returns an exit status of 0 or more when the
 // build must stop: after help, or on a refused argument.
-func (b *builder) flags(args []string) (verbose, markdown bool, code int) {
+func (b *builder) flags(args []string) (verbose, markdown bool, tier string, code int) {
 	if len(args) == 1 && slices.Contains([]string{"-h", "-?", "--help"}, args[0]) {
 		b.usage()
-		return false, false, 0
+		return false, false, "", 0
 	}
-	for _, arg := range args {
-		switch arg {
+	for i := 0; i < len(args); i++ {
+		used, code := b.tierFlag(args, i, &tier)
+		if code >= 0 {
+			return false, false, "", code
+		}
+		if used > 0 {
+			i += used - 1
+			continue
+		}
+		switch arg := args[i]; arg {
 		case "-v", "--verbose":
 			verbose = true
 		case "-m", "--markdown":
 			markdown = true
 		case "-h", "-?", "--help":
 			fmt.Fprintln(b.stderr, "help flags must be used by themselves")
-			return false, false, 2
+			return false, false, "", 2
 		default:
 			if strings.HasPrefix(arg, "-") {
-				fmt.Fprintf(b.stderr, "unsupported option %s; use -v, --verbose or -m, --markdown\n", goQuote(arg))
+				fmt.Fprintf(b.stderr, "unsupported option %s; use -v, --verbose, -m, --markdown or -c TIER, --check=TIER\n", goQuote(arg))
 			} else {
 				fmt.Fprintf(b.stderr, "unsupported argument %s; run ./build.sh with no target names\n", goQuote(arg))
 			}
-			return false, false, 2
+			return false, false, "", 2
 		}
 	}
-	return verbose, markdown, -1
+	if markdown && tier != "" {
+		fmt.Fprintln(b.stderr, "build: --markdown passes the tier markdown; name no tier with it")
+		return false, false, "", 2
+	}
+	return verbose, markdown, tier, -1
 }
 
+// checkHelp says in each stack's help when the project's script runs.
+const (
+	tierHelp  = "pass TIER, not default, to gavel/check.sh"
+	checkHelp = "An executable gavel/check.sh runs as gavel/check.sh before TIER ahead of the\n" +
+		"first step, and as gavel/check.sh after TIER after the last.\n"
+)
+
 func (b *builder) usage() {
-	fmt.Fprintf(b.stdout, "%s %s\n", b.bold(b.whi5("Usage:")), "build [-v|--verbose] [-m|--markdown]")
+	fmt.Fprintf(b.stdout, "%s %s\n", b.bold(b.whi5("Usage:")), "build [-v|--verbose] [-m|--markdown] [-c TIER|--check=TIER]")
 	for _, line := range [][2]string{
 		{"-v, --verbose", verboseHelp[b.stack]},
 		{"-m, --markdown", "run only the Markdown checks for a Markdown-only change"},
+		{"-c, --check=TIER", tierHelp},
 		{"-h, -?, --help", "show this help"},
 	} {
 		pad := "  "
@@ -207,33 +251,43 @@ func (b *builder) usage() {
 		}
 		fmt.Fprintf(b.stdout, "  %s%s%s\n", line[0], pad, line[1])
 	}
+	fmt.Fprint(b.stdout, "\n"+checkHelp+"--markdown runs only the second, with the tier markdown.\n")
 }
 
-// docArgs reads a DOC build's arguments, which take no flags.
+// docArgs reads a DOC build's arguments, which take only a tier.
 // It returns an exit status of 0 or more when the
 // build must stop: after help, or on any other argument.
-func (b *builder) docArgs(args []string) int {
+func (b *builder) docArgs(args []string) (tier string, code int) {
 	if len(args) == 1 && slices.Contains([]string{"-h", "-?", "--help"}, args[0]) {
 		fmt.Fprintln(b.stdout, b.bold(b.whi5("Usage:")))
+		option := func(flag, text string) string { return flag + strings.Repeat(" ", 38-2-len(flag)) + text }
 		for _, line := range []string{
-			"build",
+			"build [-c TIER|--check=TIER]",
 			`build prep [--dry-run|-n] VERSION "release message"`,
 			`build VERSION "release message" --tree=TREE [--yes|-y]`,
-			"-h, -?, --help" + strings.Repeat(" ", 38-2-len("-h, -?, --help")) + "show this help",
+			option("-c, --check=TIER", tierHelp),
+			option("-h, -?, --help", "show this help"),
 		} {
 			fmt.Fprintf(b.stdout, "  %s\n", line)
 		}
-		fmt.Fprint(b.stdout, "\nWith no arguments, check Markdown for bare AC, AT, and IE identifiers and\n"+
-			"check plan.md. These built-in checks write nothing. The optional gavel/check.sh\n"+
-			"runs last with full and can write files.\n"+
+		fmt.Fprint(b.stdout, "\nWith no release arguments, check Markdown for bare AC, AT, and IE identifiers\n"+
+			"and check plan.md. These built-in checks write nothing.\n"+
+			checkHelp+"It can write files.\n"+
 			"VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.\n")
-		return 0
+		return "", 0
 	}
-	if len(args) > 0 {
-		fmt.Fprintf(b.stderr, "build: unsupported argument %s; run ./build.sh alone, or with prep, a release version, or --help\n", goQuote(args[0]))
-		return 2
+	for i := 0; i < len(args); i++ {
+		used, code := b.tierFlag(args, i, &tier)
+		if code >= 0 {
+			return "", code
+		}
+		if used == 0 {
+			fmt.Fprintf(b.stderr, "build: unsupported argument %s; run ./build.sh alone, or with -c TIER, prep, a release version, or --help\n", goQuote(args[i]))
+			return "", 2
+		}
+		i += used - 1
 	}
-	return -1
+	return tier, -1
 }
 
 // detect finds the stack from the manifest at the root, as drift and update

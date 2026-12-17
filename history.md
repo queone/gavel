@@ -4,18 +4,57 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.59.0
+
+Decisions:
+- Keep one optional `gavel/check.sh` in each project, and call it twice in a full build: with
+  `before` ahead of the first step and any child, and with `after` once the other steps succeed. A
+  project can then prepare its build and test the result. A `--markdown` build makes only the
+  `after` call, since it has no build step to prepare. A child failure still stops the parent.
+- Pass a tier as the second argument: `default`, `markdown` under `--markdown`, or one word that the
+  caller names with `-c` or `--check=`. `gavel` gives the word no meaning, and the script chooses the
+  checks. A child always gets `default`. Refuse a named tier, with exit 2, in a project with no
+  script. Require a DOC build after each change only when the script has an entry. Keep local rules
+  for checks that need judgment or a different time.
+- Leave the reuse of a passing run to the project, for its own checks only. No status of `before`
+  skips a build step, so a wrong reuse skips one project's own checks and never a step of the build.
+- Give the `after` call this run's own copies of the built utilities, in `GAVEL_CHECK_BIN` and first
+  on `PATH`, because another build of the same checkout can replace the installed files while a check
+  runs. Drop an inherited value, so no other call, step or child sees one. In Rust the copy is the
+  binary that `cargo install` built with every feature, since that is the installed one.
+- Refuse the `after` call, with one message, when the path of that folder holds a colon. `PATH`
+  would split the entry, and a lookup by name could then find an older utility with no warning.
+- Keep no folder for a check's logs or evidence. The project owns them, as it owns the reuse of a pass.
+- Keep the build's temporary folders available to the `after` call, then remove them on success or
+  failure before printing any next step. In the Codex sandbox, give both calls one Go cache of the
+  build's own when Go's cannot be written. A check that the sandbox stops must fail.
+- Print the time of each stage only in a build with a script, so every other build prints what it did.
+- Let a named tier satisfy a build rule only where the project's `## Project Rules` names it. No
+  build rule of the agreements changes.
+- State the direction for a project's checks in the build guides and the DOC agreement: a thin
+  launcher, logic in Go tests under `gavel/check/`, independent tests in parallel. It answers check
+  logic that grew into a long shell wrapper around a build. Set no size limit yet. A `.go` file under
+  `gavel/check/` does not count as the project's Go code.
+
+Risks:
+- A failed `after` call leaves permanent installs in place because the script runs after installation.
+- The `before` call and a `--markdown` build keep the caller's `PATH`, so a check there can find an
+  older utility.
+- A script written for v0.58.0 gets `before` where it got `full`, and misreads it until its project
+  rewrites the script. The build gives no step for old scripts.
+
 ## v0.58.0
 
 Decisions:
 - Use one optional `gavel/check.sh` in each project so the build can run checks that local rules
-  once left to the agent. Each child runs its own checks first. A child failure stops the parent.
+  once left to the agent. Each child runs its own checks first. A child failure stops the parent. (replaced in v0.59.0)
 - Pass `full` or `markdown` so the script can select the checks for that build. DOC uses `full`.
   Require a DOC build after each change only when the script has an entry, so other DOC projects
-  keep their workflow. Keep local rules for checks that need judgment or a different time.
+  keep their workflow. Keep local rules for checks that need judgment or a different time. (replaced in v0.59.0)
 - Check the current user's execute access before any build step or child build to catch a broken
   setup early. Suggest `chmod +x` only for a regular file without an execute bit.
 - Run the script once after the other steps succeed. Keep the build's temporary folders available
-  to the script, then remove them on success or failure before printing any next step.
+  to the script, then remove them on success or failure before printing any next step. (replaced in v0.59.0)
 - Skip project checks in prep and release to avoid repeating validation on the prepared tree.
   A failed script stops the build and reports the command and cause.
 
@@ -23,7 +62,7 @@ Risks:
 - The build trusts the checkout and follows links. An existing or ignored script can run with the
   caller's permissions, even in DOC, because the project supplies its own executable.
 - A failed check leaves permanent installs in place because the script runs after installation.
-  The build keeps its `PATH`, so a check can find an older utility there.
+  The build keeps its `PATH`, so a check can find an older utility there. (replaced in v0.59.0)
 
 ## v0.57.0
 

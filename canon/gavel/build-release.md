@@ -7,10 +7,17 @@
 - Require formatting, static checks, automated tests, and behavior-aligned docs to pass.
 - Run `./build.sh --markdown` (`-m`) when only Markdown files changed since the last commit. It runs only the
   Markdown checks, refuses any other changed file, and never counts as release evidence.
-- Put the project's own automated checks for every full build, every Markdown-only build, or both
-  in an executable `gavel/check.sh`. The build runs it last with `full` or, under `--markdown`, `markdown`.
-  Select each check by argument. Run only Markdown checks for `markdown`. Exit 0 if none apply.
-  Exit nonzero if any selected check fails. This fails the build.
+- Put the project's own automated checks in an executable `gavel/check.sh`. A full build runs
+  `gavel/check.sh before TIER` ahead of its first step and `gavel/check.sh after TIER` after its last;
+  `./build.sh --markdown` runs only the second. TIER is `default`, `markdown` under `--markdown`, or
+  the word after `-c` or `--check=`. The script chooses what each TIER runs.
+- Only the `after` call of a full build that built a utility has `$GAVEL_CHECK_BIN`, a folder
+  with this build's utilities, and in that call `PATH` starts with that folder. Run each check of a
+  utility in that call only: in every other, `PATH` is the caller's. Exit nonzero for a TIER the
+  script does not know, and when a check chosen for the call fails or cannot run.
+- Keep the script a thin launcher. Put its logic in Go tests in a module under `gavel/check/`, run
+  them from that folder, and call `t.Parallel()` in each test that shares no state with another.
+  Keep each check in the stack's own tests when those tests can cover it.
 
 ## Pre-Release Checklist
 

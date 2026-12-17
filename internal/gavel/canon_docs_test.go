@@ -324,10 +324,26 @@ func TestProjectCheckDocs(t *testing.T) {
 		guide := string(mustRead(t, canonPath(path)))
 		build, _, _ := strings.Cut(guide, "\n## Pre-Release Checklist")
 		_, text, found := strings.Cut(build, "\n- Put the project's own automated checks")
-		text, _, _ = strings.Cut(text, "\n- ")
-		if !found || strings.Count(guide, "`gavel/check.sh`") != 1 || !strings.Contains(text, "runs it last with `full`") ||
-			!strings.Contains(text, "under `--markdown`, `markdown`") || !strings.Contains(text, "Exit nonzero if any selected check fails") {
-			t.Errorf("%s lacks the project check rule", path)
+		text, _, whole := strings.Cut(text, "\n  Keep each check in the stack's own tests when those tests can cover it.\n")
+		if !found || !whole || strings.Count(guide, "`gavel/check.sh`") != 1 || strings.Count(text, "\n- ") != 2 ||
+			strings.Contains(guide, "with `full`") {
+			t.Errorf("%s lacks the project check rules", path)
+		}
+		for _, want := range []string{
+			"runs\n  `gavel/check.sh before TIER` ahead of its first step and `gavel/check.sh after TIER` after its last",
+			"`./build.sh --markdown` runs only the second",
+			"TIER is `default`, `markdown` under `--markdown`, or\n  the word after `-c` or `--check=`",
+			"The script chooses what each TIER runs.",
+			"\n- Only the `after` call of a full build that built a utility has `$GAVEL_CHECK_BIN`",
+			"in that call `PATH` starts with that folder",
+			"Run each check of a\n  utility in that call only: in every other, `PATH` is the caller's.",
+			"Exit nonzero for a TIER the\n  script does not know, and when a check chosen for the call fails or cannot run.",
+			"\n- Keep the script a thin launcher. Put its logic in Go tests in a module under `gavel/check/`",
+			"call `t.Parallel()` in each test that shares no state with another.",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
 		}
 		if rule != "" && text != rule {
 			t.Errorf("%s differs from the shared project check rule", path)
@@ -340,9 +356,22 @@ func TestProjectCheckDocs(t *testing.T) {
 	if strings.Contains(doc, "Run the checks that `## Project Rules` names after each change") ||
 		!strings.Contains(changes, "After completing each change, run `./build.sh` if there is any entry at `gavel/check.sh`") ||
 		!strings.Contains(changes, "Run each check that `## Project Rules` requires for this change unless the build ran it") ||
-		!strings.Contains(changes, "an executable `gavel/check.sh`") || !strings.Contains(changes, "runs it last with `full`") ||
-		!strings.Contains(changes, "exit nonzero if any check fails") {
+		!strings.Contains(changes, "an executable `gavel/check.sh`") || strings.Contains(doc, "with `full`") {
 		t.Fatal("DOC must run the build for a project script and keep any other required checks")
+	}
+	for _, want := range []string{
+		"build runs `gavel/check.sh before TIER` ahead of its first step and `gavel/check.sh after TIER`\n  after its last.",
+		"TIER is `default`, or the word after `-c` or `--check=`. The script chooses what\n  each TIER runs.",
+		"Exit nonzero for a TIER the script does not know, and when a check chosen for the\n  call fails or cannot run.",
+		"\n- Keep the script a thin launcher. Put its logic in Go tests in a module under `gavel/check/`, run\n" +
+			"  them from that folder, and call `t.Parallel()` in each test that shares no state with another.\n",
+	} {
+		if !strings.Contains(changes, want) {
+			t.Errorf("DOC agreement lacks %q", want)
+		}
+	}
+	if strings.Contains(changes, "GAVEL_CHECK_BIN") || strings.Contains(changes, "--markdown") {
+		t.Error("DOC agreement names a utility folder or a Markdown-only build, and DOC has neither")
 	}
 	readme := strings.Join(strings.Fields(string(mustRead(t, "../../README.md"))), " ")
 	for _, want := range []string{
