@@ -104,10 +104,6 @@ func checkTagPrep(t *testing.T, f *relFix, extra []string, version, refusal, blo
 			if !strings.Contains(all, "CHANGELOG.md") {
 				t.Fatalf("%v: no preview:\n%s", args, all)
 			}
-			// The Go dry run ends with the prep command to run.
-			if f.stack == "go" && !strings.HasSuffix(out, "\nprep command:\n  ./build.sh prep "+version+" 'update'\n") {
-				t.Fatalf("%v: no prep command:\n%s", args, all)
-			}
 		case !strings.Contains(all, "--tree="+f.tree(t)):
 			t.Fatalf("%v: wrong prepared tree:\n%s", args, all)
 		}
@@ -367,8 +363,8 @@ func TestPrepChangelogLookalike(t *testing.T) {
 	checkTagPrep(t, f, nil, "v0.1.0", "", "")
 }
 
-// A detached HEAD stops DOC, Rust and Swift prep and every release; Go prep
-// takes it, and refuses only a clean tagged HEAD.
+// A detached HEAD stops every stack's prep and every release, whatever its
+// tag and files.
 func TestPrepDetached(t *testing.T) {
 	t.Parallel()
 	for _, stack := range []string{"doc", "rust", "swift", "go"} {
@@ -393,14 +389,7 @@ func TestPrepDetached(t *testing.T) {
 				if kind == "dirty" {
 					writeFiles(t, f.dir, map[string]string{"notes.txt": "dirty\n"})
 				}
-				want := "prep: HEAD is detached; check out the release branch and rerun the prep command"
-				if stack == "go" {
-					want = ""
-					if kind == "tagged" {
-						want = cleanTag("v1.0.1")
-					}
-				}
-				checkTagPrep(t, f, nil, "v1.2.3", want, "")
+				checkTagPrep(t, f, nil, "v1.2.3", "prep: HEAD is detached; check out the release branch and rerun the prep command", "")
 				// The Go release only reads go.mod with go before it checks
 				// HEAD; the Swift and Rust releases run no tool before the refusal.
 				read := map[string]string{"go": "local|mod edit -json go.mod\n"}[stack]

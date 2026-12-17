@@ -2,6 +2,64 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.51.0
+
+Changed:
+- Prep and release each run as one path in code for every stack. Go joins that path as steps, as Rust's
+  writes do, and takes the form the other stacks share: the order of the checks, one dry-run layout, red
+  failures, the `gavel-prep.*` and `gavel-release.*` temporary folders, and the restore command on a signal.
+- A failed write to standard output or to a planned file stops prep with exit 1. Once a file is written,
+  the restore command follows.
+- Prep runs Git with `GIT_OPTIONAL_LOCKS=0` in every stack, and refuses a detached `HEAD` in every stack.
+- The work tree check needs Git to succeed and print `true`, with one text for every stack.
+- Go's dry run no longer prints a "prep command:" line, and it shows paths from the root. Go's refusal of
+  a bad version no longer quotes the value.
+- A first argument of `v`, three dot-separated numbers and optional letters is the release in every stack.
+  The release checks the tag before it asks for `--tree`, and again after approval. With an upstream, every
+  stack pushes `git push origin HEAD`. The prep command that a refusal suggests quotes its message for the
+  shell.
+- The child override check fails on a file its scan cannot read, or a folder that hides one from it. It
+  skips only a file that is absent or not a regular file.
+- The `--version` probe starts the utility itself, in its own process group, with no shell. `gavel` now
+  starts no shell.
+- The strict and the dated version pattern are each declared once.
+- Canon: the AC template says to state each rule once and not to list the cases it covers. The contract
+  says a reviewer's finding enters the AC only when it changes the scope, a decision, what a test proves,
+  or a risk the Director must accept. The rule on the wording of a plan's test is gone.
+- Project Rules here: judge each new or changed canon rule in a fresh `parle ask` exchange, and use the
+  answer only if the reviewer confirms it loaded no project contract (a direct change by the Director).
+- `_build_pin` is v0.51.0, since `internal/build` changed.
+
+Removed:
+- The `plan.md` idea to cut the Bash build scripts: this was its last step. Adopters convert their tests
+  in their own `gavel update` work.
+
+Deferred:
+- A refusal, before any write, of an AC file that prep's restore command cannot bring back.
+- Whether the Swift build should require parallel tests, as the Go build does.
+
+Decisions:
+- Where the three shared stacks differed, the Director approved ten choices as written in the plan; the
+  bullets above state each result (2026-12-16).
+- The tag check still takes any failed lookup as "no tag". Git gives one status for an absent tag and for
+  one it cannot read, so a fix needs a new check (the Director, 2026-12-16).
+- A signal during Go prep's read-only checks ends prep at once, as in the other stacks. Go waited for the
+  running Git command before (the Director, 2026-12-16).
+- Rust prep and release stop on any folder in the work tree that they cannot list, an empty one too (the
+  Director, 2026-12-16).
+
+Risks:
+- Prep still deletes an AC file that Git ignores, or one under a `gavel/` that links to another folder,
+  and its restore command cannot bring that file back.
+- With the shell gone, a `gavel` that is killed outright leaves a hung `--version` running past 5 seconds.
+- A tag that Git cannot read passes the tag check; the release then commits, `git tag` fails, and the
+  recovery lines print.
+- One full build failed once in `internal/build`, with its output cut before the test's name. Every later
+  run passed, so one test may fail now and then.
+- After release, check that tag v0.51.0 is on the remote and that `gavel version` prints v0.51.0.
+- After release, at the next adopter round: in one Go project, after `gavel update`, a dry run of prep
+  prints the shared layout and exits 0.
+
 ## v0.50.0
 
 Changed:

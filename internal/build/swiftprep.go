@@ -1,11 +1,14 @@
 package build
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 // longest compiles expr to match as awk does: leftmost, then longest.
@@ -105,9 +108,8 @@ type override struct{ kind, path string }
 
 // overrideCandidates is _child_override_candidates: each .package(path:) in
 // Package.swift outside a comment line, then each edited package in
-// .build/workspace-state.json. A file it cannot read prints its error, as
-// awk did. As the Bash function's status was its last pipeline's, only an
-// unreadable state file fails the check.
+// .build/workspace-state.json. A file it cannot read prints its error and
+// fails the check.
 func (b *builder) overrideCandidates() ([]override, error) {
 	var found []override
 	add := func(kind, value string) {
@@ -118,7 +120,11 @@ func (b *builder) overrideCandidates() ([]override, error) {
 		}
 		found = append(found, override{kind, value})
 	}
-	if data, ok, _ := b.readRegular("Package.swift"); ok {
+	data, ok, err := b.overrideFile(filepath.Join(b.dir, "Package.swift"))
+	if err != nil {
+		return nil, err
+	}
+	if ok {
 		var text strings.Builder
 		for _, line := range lines(data) {
 			if !commentLine.MatchString(line) {
@@ -136,7 +142,7 @@ func (b *builder) overrideCandidates() ([]override, error) {
 			rest = rest[loc[1]:]
 		}
 	}
-	data, ok, err := b.readRegular(".build/workspace-state.json")
+	data, ok, err = b.overrideFile(filepath.Join(b.dir, ".build/workspace-state.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -162,18 +168,27 @@ func (b *builder) overrideCandidates() ([]override, error) {
 	return found, nil
 }
 
-// readRegular reads rel when it is a regular file. A regular file it cannot
-// read prints the error and fails.
-func (b *builder) readRegular(rel string) ([]byte, bool, error) {
-	if !b.regularFile(rel) {
+// overrideFile reads path for an override scan when it is a regular file,
+// links followed. It skips a file that is absent, also when it goes before
+// the read, or of another kind. Any other failure to find or read it prints
+// the error and fails the check, in every stack.
+func (b *builder) overrideFile(path string) ([]byte, bool, error) {
+	info, err := os.Stat(path)
+	var data []byte
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return nil, false, nil
+		}
+		data, err = os.ReadFile(path)
+	}
+	switch {
+	case err == nil:
+		return data, true, nil
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
 		return nil, false, nil
 	}
-	data, err := os.ReadFile(filepath.Join(b.dir, rel))
-	if err != nil {
-		fmt.Fprintln(b.stderr, err)
-		return nil, false, errFailed
-	}
-	return data, true, nil
+	fmt.Fprintln(b.stderr, err)
+	return nil, false, errFailed
 }
 
 // swiftPrepChecks is the Swift part of _prep_apply before the writes: the

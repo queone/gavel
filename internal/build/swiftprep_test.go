@@ -97,7 +97,8 @@ func TestSwiftPrepRun(t *testing.T) {
 			if code != 0 || out != want || errOut != "" {
 				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 			}
-			if calls != "--version|1\npackage dump-package|1\npackage dump-package|1\n" {
+			// Prep sets GIT_OPTIONAL_LOCKS=0 for the commands it starts.
+			if calls != "--version|0\npackage dump-package|0\npackage dump-package|0\n" {
 				t.Fatalf("swift calls:\n%s", calls)
 			}
 			if _, err := os.Stat(filepath.Join(f.dir, "built")); err == nil {
@@ -148,7 +149,7 @@ func TestSwiftPrepRun(t *testing.T) {
 		f.commitAll(t)
 		writeFiles(t, f.dir, map[string]string{"notes.md": "pending\n"})
 		out, errOut, code := f.prep(t, []string{"GIT_OPTIONAL_LOCKS=1"}, "v1.0.0", "ship")
-		if calls := f.calls(t); code != 0 || calls != "--version|1\npackage dump-package|1\npackage resolve --force-resolved-versions|1\n" {
+		if calls := f.calls(t); code != 0 || calls != "--version|0\npackage dump-package|0\npackage resolve --force-resolved-versions|0\n" {
 			t.Fatalf("exit %d, calls:\n%s\n%s%s", code, calls, out, errOut)
 		}
 	})
@@ -254,11 +255,11 @@ func TestSwiftPrepArguments(t *testing.T) {
 		{"release usage", false, []string{"v1.0.0"}, "", relUsage, 2},
 		{"release option", false, []string{"v1.0.0", "ship", "--tree=a", "--bogus"}, "", relUsage, 2},
 		{"release tree", false, []string{"v1.0.0", "ship"}, "", tree, 2},
-		{"leading zero, no tree", false, []string{"v01.0.0", "ship"}, "", tree, 2},
+		{"leading zero, no tree", false, []string{"v01.0.0", "ship"}, "", "unsupported argument \"v01.0.0\"" + relRule, 2},
 		{"leading zero", false, []string{"v01.0.0", "ship", "--tree=a"}, "", "unsupported argument \"v01.0.0\"" + relRule, 2},
 		{"release message", false, []string{"v1.0.0", "a|b", "--tree=a"}, "", "release: message must fit one Markdown table cell and cannot contain |\n", 2},
 		{"dated tag", false, []string{"v2026.1", "ship"}, "", "unsupported argument \"v2026.1\"; run ./build.sh with no target names\n", 2},
-		{"DOC dated tag", false, []string{"v26.12.16a", "ship"}, "", "unsupported argument \"v26.12.16a\"; run ./build.sh with no target names\n", 2},
+		{"DOC dated tag", false, []string{"v26.12.16a", "ship"}, "", "unsupported argument \"v26.12.16a\"" + relRule, 2},
 	} {
 		args := tc.args
 		if tc.prep {
@@ -441,29 +442,6 @@ func TestSwiftPrepChildren(t *testing.T) {
 			t.Fatalf("no child: exit %d: %q", code, errOut)
 		}
 	})
-	// An unreadable Package.swift prints its error, and the check goes on to
-	// the state file.
-	t.Run("unreadable manifest", func(t *testing.T) {
-		t.Parallel()
-		if os.Geteuid() == 0 {
-			t.Skip("root can read a locked file")
-		}
-		f, kid := swiftChildFix(t)
-		manifest := filepath.Join(f.dir, "Package.swift")
-		writeFiles(t, f.dir, map[string]string{"Package.swift": pathManifest("../kid")})
-		if err := os.Chmod(manifest, 0); err != nil {
-			t.Fatal(err)
-		}
-		read := "open " + manifest + ": permission denied\n"
-		if _, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship"); code != 0 || errOut != read {
-			t.Fatalf("exit %d: %q", code, errOut)
-		}
-		writeFiles(t, f.dir, map[string]string{".build/workspace-state.json": edited(kid)})
-		want := read + "prep: edited package kit (undo: swift package unedit kit) " + kid + " builds against declared child ../kid; " + fix
-		if _, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship"); code != 1 || errOut != want {
-			t.Fatalf("exit %d: %q", code, errOut)
-		}
-	})
 	// Each run clears one fault, so each shows which check comes first.
 	t.Run("order", func(t *testing.T) {
 		t.Parallel()
@@ -512,7 +490,7 @@ func TestSwiftPrepChildren(t *testing.T) {
 
 // TestSwiftPrepWrite checks a failure after the writes: a resolver that
 // changes another tracked file fails the path check, with the restore
-// command and no release command. A failed report keeps prep's status.
+// command and no release command.
 func TestSwiftPrepWrite(t *testing.T) {
 	t.Parallel()
 	t.Run("path check", func(t *testing.T) {
@@ -533,64 +511,6 @@ func TestSwiftPrepWrite(t *testing.T) {
 			t.Fatal("the restore command did not bring back the planned files")
 		}
 	})
-	// A failed deletion line prints its error; the last one fails DOC or
-	// Swift prep, with the restore command, as its status was the deletion
-	// step's.
-	for _, tc := range []struct {
-		stack, name, fail string
-		code              int
-	}{{"swift", "first", "ac1-one.md", 0}, {"swift", "last", "ac2-two.md", 1},
-		{"doc", "first", "ac1-one.md", 0}, {"doc", "last", "ac2-two.md", 1}} {
-		// The subtest name is in the fixture path, so it names no AC file.
-		t.Run("deleted/"+tc.stack+"/"+tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newPrepFix(t, true)
-			if tc.stack == "swift" {
-				f = newSwiftPrepFix(t)
-			}
-			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "one\n", "gavel/ac2-two.md": "two\n"})
-			before := f.files(t)
-			var stdout, stderr bytes.Buffer
-			b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{tc.fail, &stdout}, &stderr)
-			code := b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "ship (AC1, AC2)"})
-			errOut := stderr.String()
-			if code != tc.code || !strings.HasPrefix(errOut, "report closed\n") || strings.Contains(stdout.String(), "Run below") == (tc.code == 1) ||
-				strings.Contains(errOut, "it overwrites them") != (tc.code == 1) {
-				t.Fatalf("exit %d:\n%s%s", code, &stdout, errOut)
-			}
-			if tc.code == 1 {
-				f.restore(t, errOut)
-				if f.files(t) != before {
-					t.Fatal("the restore command did not bring back the planned files")
-				}
-			}
-		})
-	}
-	// errexit ends the Swift Bash prep at a failed write of the help, the
-	// dry run or the report, with no restore command and no later output.
-	for _, tc := range []struct {
-		fail, later string
-		args        []string
-	}{
-		{"Stages a release", "", []string{"--help"}},
-		{"version bumps:", "changelog rows:", []string{"-n", "v1.0.0", "ship (AC1)"}},
-		{"changelog rows:", "delete completed AC", []string{"-n", "v1.0.0", "ship (AC1)"}},
-		{"delete completed AC", "", []string{"-n", "v1.0.0", "ship (AC1)"}},
-		{"Package complete", "Run below", []string{"v1.0.0", "ship (AC1)"}},
-		{"Run below", "", []string{"v1.0.0", "ship (AC1)"}},
-	} {
-		t.Run("write/"+tc.fail, func(t *testing.T) {
-			t.Parallel()
-			f := newSwiftPrepFix(t)
-			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
-			var stdout, stderr bytes.Buffer
-			b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{tc.fail, &stdout}, &stderr)
-			code := b.main("v1.0.0", append([]string{"v1.0.0", "prep"}, tc.args...))
-			if code != 1 || stderr.String() != "report closed\n" || tc.later != "" && strings.Contains(stdout.String(), tc.later) {
-				t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
-			}
-		})
-	}
 }
 
 // TestSwiftRelease releases a prepared Swift tree with a lightweight tag and
@@ -630,7 +550,7 @@ func TestSwiftRelease(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct{ name, want string }{
-		{"row", "release: CHANGELOG.md must contain the exact row | 1.0.0 | ship | immediately after Unreleased in %DIR%; run ./build.sh prep v1.0.0 \"ship\" in the intended repository\n"},
+		{"row", "release: CHANGELOG.md must contain the exact row | 1.0.0 | ship | immediately after Unreleased in %DIR%; run ./build.sh prep v1.0.0 'ship' in the intended repository\n"},
 		{"tag", "release: tag v1.0.0 already exists\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -648,38 +568,5 @@ func TestSwiftRelease(t *testing.T) {
 				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 			}
 		})
-	}
-}
-
-// TestSwiftPrepLocks gives prep's Git and swift commands the caller's
-// GIT_OPTIONAL_LOCKS, and 0 to the clean-tag check and Markdown listing.
-func TestSwiftPrepLocks(t *testing.T) {
-	t.Parallel()
-	f := newSwiftPrepFix(t)
-	git(t, f.dir, "tag", "v0.9.0")
-	writeFiles(t, f.dir, map[string]string{"notes.md": "pending\n"})
-	seen := filepath.Join(t.TempDir(), "seen")
-	hook := f.hook(t, "echo \"$*|${GIT_OPTIONAL_LOCKS-unset}\" >>\""+seen+"\"\n")
-	if out, errOut, code := f.prep(t, []string{"GIT_OPTIONAL_LOCKS=1", "FAKE_BEFORE=" + hook}, "v1.0.0", "ship"); code != 0 {
-		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-	}
-	data, _ := os.ReadFile(seen)
-	want := map[string]string{"for-each-ref --sort=refname": "0", "ls-files": "0", "add -A -- .": "1", "symbolic-ref -q HEAD": "1"}
-	for prefix, locks := range want {
-		matched := false
-		for line := range strings.SplitSeq(string(data), "\n") {
-			if strings.HasPrefix(line, prefix) {
-				matched = true
-				if !strings.HasSuffix(line, "|"+locks) {
-					t.Errorf("%s: want locks %s:\n%s", line, locks, data)
-				}
-			}
-		}
-		if !matched {
-			t.Errorf("no git %s:\n%s", prefix, data)
-		}
-	}
-	if calls := f.calls(t); !strings.HasPrefix(calls, "--version|1\n") {
-		t.Errorf("swift calls:\n%s", calls)
 	}
 }

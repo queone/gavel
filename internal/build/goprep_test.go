@@ -128,47 +128,38 @@ func (f *relFix) goPrepared(t *testing.T) {
 	_ = f.calls(t)
 }
 
-// afterChecks is prep's output after its Markdown checks.
+// afterChecks is prep's output after its checks, which begin with the
+// plan.md check and end with the bare identifier check, as in every stack.
 func afterChecks(t *testing.T, out string) string {
 	t.Helper()
-	const planPassed = "plan.md lines fit and its IE items sit under ### Deferred or ### Open.\n"
-	if !strings.HasPrefix(out, "==> Check markdown for bare AC, AT, and IE identifiers\n    "+markdownPassed) {
-		t.Fatalf("the bare identifier check does not come first:\n%s", out)
+	if !strings.HasPrefix(out, "\n==> Check plan.md line width and layout\n") {
+		t.Fatalf("the plan.md check does not come first:\n%s", out)
 	}
-	_, rest, ok := strings.Cut(out, planPassed)
+	_, rest, ok := strings.Cut(out, markdownPassed)
 	if !ok {
-		t.Fatalf("no plan.md check:\n%s", out)
+		t.Fatalf("no bare identifier check:\n%s", out)
 	}
 	return rest
 }
 
 // TestGoPrepRun prepares a release: the primary programVersion and its README
-// usage line, the row, the deletion and the report, with no go command. A
-// detached HEAD can be prepared.
+// usage line, the row, the deletion and the report, with no go command.
 func TestGoPrepRun(t *testing.T) {
 	t.Parallel()
-	for _, detached := range []bool{false, true} {
-		t.Run(map[bool]string{false: "branch", true: "detached"}[detached], func(t *testing.T) {
-			t.Parallel()
-			f := newGoFix(t, goModFile, "widget")
-			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
-			if detached {
-				git(t, f.dir, "checkout", "-q", "--detach")
-			}
-			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship (AC1)")
-			want := "prep: deleted " + filepath.Join(f.dir, "gavel", "ac1-one.md") + "\nprep: verified README usage line in cmd/widget/README.md\n" +
-				"\nPackage complete: v1.0.0, first release because <reason>.\n\nRun below to release:\n./build.sh v1.0.0 'ship (AC1)' --tree=" + f.tree(t) + "\n"
-			if code != 0 || errOut != "" || afterChecks(t, out) != want {
-				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-			}
-			if f.read(t, "cmd/widget/main.go") != goMain("1.0.0") || f.read(t, "cmd/widget/README.md") != goReadme("widget", "1.0.0") ||
-				!strings.Contains(f.changelog(t), "| Unreleased | |\n| 1.0.0 | ship (AC1) |\n") || exists(filepath.Join(f.dir, "gavel", "ac1-one.md")) {
-				t.Fatalf("files:\n%s", f.files(t))
-			}
-			if calls := f.calls(t); calls != "" {
-				t.Fatalf("prep ran go:\n%s", calls)
-			}
-		})
+	f := newGoFix(t, goModFile, "widget")
+	writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
+	out, errOut, code := f.prep(t, nil, "v1.0.0", "ship (AC1)")
+	want := "prep: deleted " + filepath.Join(f.dir, "gavel", "ac1-one.md") + "\nprep: verified README usage line in cmd/widget/README.md\n" +
+		"\nPackage complete: v1.0.0, first release because <reason>.\n\nRun below to release:\n./build.sh v1.0.0 'ship (AC1)' --tree=" + f.tree(t) + "\n"
+	if code != 0 || errOut != "" || afterChecks(t, out) != want {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	}
+	if f.read(t, "cmd/widget/main.go") != goMain("1.0.0") || f.read(t, "cmd/widget/README.md") != goReadme("widget", "1.0.0") ||
+		!strings.Contains(f.changelog(t), "| Unreleased | |\n| 1.0.0 | ship (AC1) |\n") || exists(filepath.Join(f.dir, "gavel", "ac1-one.md")) {
+		t.Fatalf("files:\n%s", f.files(t))
+	}
+	if calls := f.calls(t); calls != "" {
+		t.Fatalf("prep ran go:\n%s", calls)
 	}
 }
 
@@ -222,8 +213,8 @@ func TestGoPrepBumps(t *testing.T) {
 	}
 }
 
-// TestGoPrepRefusals ends prep before any write with the Bash text and exit
-// status, and the first fault in Bash's order.
+// TestGoPrepRefusals ends prep before any write with its text and exit
+// status, and the first fault in the shared order.
 func TestGoPrepRefusals(t *testing.T) {
 	t.Parallel()
 	// checks marks a refusal that comes after the Markdown checks.
@@ -233,13 +224,12 @@ func TestGoPrepRefusals(t *testing.T) {
 		checks                        bool
 	}{
 		{"mixed help", "v1.0.0", "", "help flags must be used by themselves\n", 2, false},
-		{"invalid version", "v1.0", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.0\"\n", 1, false},
-		{"extra line", "v1.2.3\nextra", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.2.3\\nextra\"\n", 1, false},
-		{"leading line", "vextra\n1.2.3", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"vextra\\n1.2.3\"\n", 1, false},
-		// The message quotes the version as Bash's awk did, without its last newline.
-		{"trailing newline", "v1.2.3\n", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.2.3\"\n", 1, false},
-		{"leading zero", "v01.2.3", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v01.2.3\"\n", 1, false},
-		{"prerelease", "v1.2.3-rc1", "", "prep: version must match strict vMAJOR.MINOR.PATCH: \"v1.2.3-rc1\"\n", 1, false},
+		{"invalid version", "v1.0", "", "prep: version must match strict vMAJOR.MINOR.PATCH\n", 1, false},
+		{"extra line", "v1.2.3\nextra", "", "prep: version must match strict vMAJOR.MINOR.PATCH\n", 1, false},
+		{"leading line", "vextra\n1.2.3", "", "prep: version must match strict vMAJOR.MINOR.PATCH\n", 1, false},
+		{"trailing newline", "v1.2.3\n", "", "prep: version must match strict vMAJOR.MINOR.PATCH\n", 1, false},
+		{"leading zero", "v01.2.3", "", "prep: version must match strict vMAJOR.MINOR.PATCH\n", 1, false},
+		{"prerelease", "v1.2.3-rc1", "", "prep: version must match strict vMAJOR.MINOR.PATCH\n", 1, false},
 		{"equal version", "v0.1.0", "", "prep: DIR/cmd/widget/README.md readmeUsage already equals requested version 0.1.0\n", 1, true},
 		{"invalid programVersion", "v1.0.0", "",
 			"prep: DIR/cmd/widget/main.go: declare one const programVersion as MAJOR.MINOR.PATCH with no leading zeroes, prerelease, or build metadata; found 1 declaration(s), value \"1.0\"\n", 1, true},
@@ -249,7 +239,7 @@ func TestGoPrepRefusals(t *testing.T) {
 			"prep: tag v2.0.0 requires go.mod module path example.com/widget/v2; go.mod declares example.com/widget\n" +
 				"  Go rejects a v2 tag unless the module path ends in /v2\n" +
 				"  to release v2.0.0: set the go.mod module line to example.com/widget/v2 and update its imports\n" +
-				"  to keep example.com/widget: choose a v0 or v1 tag; go install example.com/widget/...@latest still resolves\n", 1, false},
+				"  to keep example.com/widget: choose a v0 or v1 tag; go install example.com/widget/...@latest still resolves\n", 1, true},
 		{"existing tag", "v1.0.0", "", "prep: tag v1.0.0 already exists\n", 1, false},
 		{"tag before module", "v2.0.0", "", "prep: tag v2.0.0 already exists\n", 1, false},
 		{"warning first", "v0.1.0", "primary cmd/widget/main.go bumped; 1 secondary programVersion target(s) skipped (independent versioning, each utility owns its own version per its own AC). Skipped: DIR/cmd/extra/main.go\n",
@@ -336,31 +326,6 @@ func TestGoPrepLinkedTarget(t *testing.T) {
 	}
 }
 
-// TestGoPrepDetachedFaults stops detached prep, before any write, when Git
-// cannot read HEAD's commit or the tags.
-func TestGoPrepDetachedFaults(t *testing.T) {
-	t.Parallel()
-	const tags = "prep: cannot read tags; check the references and repository access\n"
-	for _, tc := range []struct{ name, hook, want string }{
-		{"HEAD fails", `case "$*" in *"HEAD^{commit}") exit 128 ;; esac`, "prep: cannot read HEAD\n"},
-		{"HEAD empty", `case "$*" in *"HEAD^{commit}") exit 0 ;; esac`, "prep: cannot read HEAD\n"},
-		{"tags fail", `case "$*" in "for-each-ref --sort=refname"*) exit 128 ;; esac`, tags},
-		{"tags partial", `case "$*" in "for-each-ref --sort=refname"*) "$REAL_GIT" "$@"; exit 128 ;; esac`, tags},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			f := newGoFix(t, goModFile, "widget")
-			git(t, f.dir, "tag", "-a", "v0.1.0", "-m", "earlier")
-			git(t, f.dir, "checkout", "-q", "--detach")
-			before := f.state(t)
-			out, errOut, code := f.prep(t, []string{"FAKE_BEFORE=" + f.hook(t, tc.hook+"\n")}, "v1.0.0", "ship")
-			if code != 1 || out != "" || errOut != tc.want || f.state(t) != before {
-				t.Fatalf("exit %d:\n%s%q", code, out, errOut)
-			}
-		})
-	}
-}
-
 // gitObjects lists the files under .git/objects.
 func (f *relFix) gitObjects(t *testing.T) []string {
 	t.Helper()
@@ -377,31 +342,21 @@ func (f *relFix) gitObjects(t *testing.T) []string {
 	return paths
 }
 
-// TestGoPrepDryRun prints the Bash dry run and the prep command, and changes
-// neither the work tree nor the Git objects.
+// TestGoPrepDryRun prints the shared dry run with Go's version bumps, and
+// changes neither the work tree nor the Git objects.
 func TestGoPrepDryRun(t *testing.T) {
 	t.Parallel()
 	f := newGoFix(t, goModFile, "widget")
 	writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
 	before, objects := f.state(t), f.gitObjects(t)
 	out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship (AC1)")
-	want := "\n--- dry run (no writes) ---\nversion bumps:\n" +
-		"  DIR/cmd/widget/README.md → 1.0.0 (readmeUsage)\n  DIR/cmd/widget/main.go → 1.0.0 (programVersion)\n" +
-		"CHANGELOG inserts:\n  DIR/CHANGELOG.md: | 1.0.0 | ship (AC1) |\nAC deletions:\n  delete DIR/gavel/ac1-one.md\n--- end dry run ---\n" +
-		"\nprep command:\n  ./build.sh prep v1.0.0 'ship (AC1)'\n"
+	want := "version bumps:\n  cmd/widget/README.md → 1.0.0 (readmeUsage)\n  cmd/widget/main.go → 1.0.0 (programVersion)\n" +
+		"changelog rows:\n  CHANGELOG.md: | 1.0.0 | ship (AC1) |\ndelete completed AC: DIR/gavel/ac1-one.md\n"
 	if code != 0 || errOut != "" || afterChecks(t, out) != strings.ReplaceAll(want, "DIR", f.dir) {
 		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 	}
 	if f.state(t) != before || !slices.Equal(f.gitObjects(t), objects) {
 		t.Fatal("the dry run wrote")
-	}
-	// A failed write of the dry run prints its error and still exits 0; the
-	// prep command, a write of its own, still prints.
-	var stdout, stderr bytes.Buffer
-	b := fixtureBuilder(f.dir, f.env, failOn{"--- dry run", &stdout}, &stderr)
-	if code := b.main("v1.0.0", []string{"v1.0.0", "prep", "-n", "v1.0.0", "ship (AC1)"}); code != 0 || stderr.String() != "report closed\n" ||
-		!strings.HasSuffix(stdout.String(), "\nprep command:\n  ./build.sh prep v1.0.0 'ship (AC1)'\n") || strings.Contains(stdout.String(), "--- dry run") {
-		t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
 	}
 }
 
@@ -446,7 +401,7 @@ func TestGoRelease(t *testing.T) {
 		for _, fail := range []string{"", "tag", "branch"} {
 			push := "push -u origin HEAD"
 			if upstream {
-				push = "push origin"
+				push = "push origin HEAD"
 			}
 			t.Run(push+"/"+fail, func(t *testing.T) {
 				t.Parallel()
@@ -708,8 +663,8 @@ func TestGoReleaseModuleAndSandbox(t *testing.T) {
 }
 
 // TestGoPrepMessageBytes prepares a release whose message is 80 bytes with a
-// two-byte letter, and refuses 81 bytes before it reads Git state or writes:
-// Git only finds the root. The help states the limit in bytes.
+// two-byte letter, and refuses 81 bytes before it runs Git or writes. The
+// help states the limit in bytes.
 func TestGoPrepMessageBytes(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{78, 79} {
@@ -722,7 +677,7 @@ func TestGoPrepMessageBytes(t *testing.T) {
 		if n == 78 && (code != 0 || !strings.Contains(f.read(t, "CHANGELOG.md"), "| 1.0.0 | "+message+" |")) {
 			t.Fatalf("80 bytes: exit %d:\n%s%s", code, out, errOut)
 		}
-		if n == 79 && (code != 1 || errOut != "prep: message must be 80 bytes or fewer (got 81)\n" || f.state(t) != before || readText(trace) != "rev-parse --show-toplevel\n") {
+		if n == 79 && (code != 1 || errOut != "prep: message must be 80 bytes or fewer (got 81)\n" || f.state(t) != before || readText(trace) != "") {
 			t.Fatalf("81 bytes: exit %d:\n%s%q", code, out, errOut)
 		}
 	}
@@ -742,7 +697,7 @@ func TestGoReleaseSignal(t *testing.T) {
 	blocked := filepath.Join(t.TempDir(), "blocked")
 	cmd, out := startRelease(t, f, blocked, "GAVEL_RELEASE_CHILD_YES=1", "GAVEL_RELEASE_CHILD_MESSAGE=ship",
 		"GO_BLOCK="+blocked)
-	owned, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-go-release.*"))
+	owned, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-release.*"))
 	if len(owned) != 1 {
 		t.Fatalf("temporary folder %v", owned)
 	}
@@ -753,7 +708,7 @@ func TestGoReleaseSignal(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	writeFiles(t, filepath.Dir(blocked), map[string]string{"blocked.go": ""})
 	code := waitExit(t, cmd)
-	if left, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-go-release.*")); code != 143 || len(left) != 0 ||
+	if left, _ := filepath.Glob(filepath.Join(f.tmp, "gavel-release.*")); code != 143 || len(left) != 0 ||
 		f.git(t, "tag", "--list") != "" || exists(filepath.Join(f.gopath(), "bin", "widget")) || strings.Contains(out(), "running: git tag") {
 		t.Fatalf("exit %d, left %v:\n%s", code, left, out())
 	}
@@ -884,7 +839,7 @@ func TestGoPrepEveryUtility(t *testing.T) {
 	f.commitAll(t)
 	before := f.state(t)
 	out, errOut, code := f.prep(t, nil, "-n", "v3.0.0", "ship")
-	for _, want := range []string{"multi-utility repo detected (2 programVersion targets", "cmd/alpha/main.go", "cmd/beta/main.go", "prep command:"} {
+	for _, want := range []string{"multi-utility repo detected (2 programVersion targets", "cmd/alpha/main.go", "cmd/beta/main.go", "version bumps:"} {
 		if code != 0 || !strings.Contains(out, want) {
 			t.Errorf("exit %d, output omits %q:\n%s%s", code, want, out, errOut)
 		}

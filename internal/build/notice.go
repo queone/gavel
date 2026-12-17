@@ -11,12 +11,9 @@ import (
 	"strings"
 )
 
-// noticeVersion matches MAJOR.MINOR.PATCH with no leading zeros, at any size.
-const noticeVersion = `(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)`
-
 var (
-	ownerLine    = regexp.MustCompile("^`gavel` v" + noticeVersion + " owns ")
-	versionReply = regexp.MustCompile(`^gavel v` + noticeVersion + "\n$")
+	ownerLine    = regexp.MustCompile("^`gavel` v" + strictCore + " owns ")
+	versionReply = regexp.MustCompile(`^gavel v` + strictCore + "\n$")
 )
 
 // driftNotice prints one line to the build's stderr when the gavel file on

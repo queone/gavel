@@ -14,25 +14,29 @@ import (
 	"syscall"
 )
 
-// releaseShape is the loose form of a release version that the DOC launcher
-// sends to the release, so that the release refuses a malformed version.
-// swiftReleaseShape is the form that the Swift and Rust mains send there, and
-// goReleaseShape the glob v*.*.* of the Go main.
-var (
-	releaseShape      = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$`)
-	swiftReleaseShape = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
-	goReleaseShape    = regexp.MustCompile(`(?s)^v.*\..*\..*$`)
+// releaseShape is the loose form of a release version: a first argument of
+// this form goes to the release, which refuses a malformed version.
+var releaseShape = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z]*$`)
+
+// strictCore is MAJOR.MINOR.PATCH with no leading zeroes, at any size, and
+// datedCore is YY.MM.DDa. Every version pattern builds on these two.
+const (
+	strictCore = `(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)`
+	datedCore  = `[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])[a-z]`
 )
 
 var (
-	strictSemver = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
-	datedVersion = regexp.MustCompile(`^[0-9]{2}\.(0[1-9]|1[0-2])\.(0[1-9]|[12][0-9]|3[01])[a-z]$`)
+	// semver is a strict version, strictTag a strict release tag, vX.Y.Z,
+	// and datedTag a dated one, vYY.MM.DDa.
+	semver    = regexp.MustCompile(`^` + strictCore + `$`)
+	strictTag = regexp.MustCompile(`^v` + strictCore + `$`)
+	datedTag  = regexp.MustCompile(`^v` + datedCore + `$`)
 	// changelogRow is one table row: a version cell, then a summary cell
 	// that holds no bare |.
 	changelogRow = regexp.MustCompile(`^\| [^|]+ \|(\\\||[^|])*\|$`)
 )
 
-// releaseUsage is the DOC release usage; swiftReleaseUsage the Swift and Rust
+// releaseUsage is the DOC release usage; swiftReleaseUsage the code stacks'
 // one.
 const (
 	releaseUsage      = `usage: rel VERSION "release message" --tree=TREE [--yes|-y]`
@@ -58,9 +62,8 @@ type release struct {
 	approved func()   // a test hook run after approval; nil otherwise
 }
 
-// releaseMain reads the release arguments of rel_main and runs the release.
-// The Swift and Rust rel_main check --tree before the tag, and only a strict
-// tag.
+// releaseMain reads the release arguments and runs the release. A code stack
+// takes only a strict tag.
 func (b *builder) releaseMain(args []string) int {
 	strict := b.stack == "swift" || b.stack == "rust" || b.stack == "go"
 	usage, rule := releaseUsage, "strict vMAJOR.MINOR.PATCH or dated vYY.MM.DDa"
@@ -91,21 +94,12 @@ func (b *builder) releaseMain(args []string) int {
 			return 2
 		}
 	}
-	badTag := func() bool {
-		if valid(r.tag) {
-			return false
-		}
+	if !valid(r.tag) {
 		fmt.Fprintf(b.stderr, "unsupported argument %s; release tag must match %s\n", awkQuote(r.tag), rule)
-		return true
-	}
-	if !strict && badTag() {
 		return 2
 	}
 	if r.tree == "" {
 		fmt.Fprintln(b.stderr, "release: --tree is missing; run the release command that prep printed")
-		return 2
-	}
-	if strict && badTag() {
 		return 2
 	}
 	if !b.validMessage("release", r.message) {
@@ -139,8 +133,7 @@ func (b *builder) useCallerLocks() {
 
 // isReleaseVersion is the one version check of prep and release.
 func isReleaseVersion(version string) bool {
-	rest, ok := strings.CutPrefix(version, "v")
-	return ok && (strictSemver.MatchString(rest) || datedVersion.MatchString(rest))
+	return strictTag.MatchString(version) || datedTag.MatchString(version)
 }
 
 // validMessage applies the release message rules and prints the first broken one.
@@ -169,14 +162,9 @@ func awkQuote(text string) string { return goQuote(strings.TrimSuffix(text, "\n"
 // shellQuote quotes one shell argument in single quotes.
 func shellQuote(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
-// fail prints a release failure on standard error: in red, but plain in Go,
-// whose Bash _failure printed no color.
+// fail prints a prep or release failure on standard error, in red.
 func (b *builder) fail(format string, args ...any) error {
-	text := fmt.Sprintf(format, args...)
-	if b.stack != "go" {
-		text = b.red3(text)
-	}
-	fmt.Fprintln(b.stderr, text)
+	fmt.Fprintln(b.stderr, b.red3(fmt.Sprintf(format, args...)))
 	return errFailed
 }
 
@@ -233,12 +221,8 @@ func (r *release) coreMain() error {
 	if err != nil {
 		return err
 	}
-	prefix := "gavel-release."
-	if r.golang {
-		prefix = "gavel-go-release."
-	}
 	b.mu.Lock()
-	dir, err := os.MkdirTemp(root, prefix)
+	dir, err := os.MkdirTemp(root, "gavel-release.")
 	if err == nil {
 		b.owned = dir
 	}
@@ -251,11 +235,8 @@ func (r *release) coreMain() error {
 	r.dir = dir
 	b.setenv("TMPDIR", root)
 	err = r.run()
-	// As in Bash, a failed removal prints its error but keeps the release's
-	// status; the Go release fails a release that passed.
-	if cleanupErr := b.cleanup(); err == nil && cleanupErr != nil && r.golang {
-		err = errFailed
-	}
+	// A failed removal prints its error and keeps the release's status.
+	_ = b.cleanup()
 	return err
 }
 
@@ -300,13 +281,13 @@ func enter(path string) (string, error) {
 	return resolved, nil
 }
 
-// run is _release_core_run with the DOC, Swift or Rust release hooks.
+// run is _release_core_run with each stack's release hooks.
 func (r *release) run() error {
 	b := r.b
 	if err := r.validate(); err != nil {
 		return err
 	}
-	branch, head, err := b.checkedHead("release", false)
+	branch, head, err := b.checkedHead("release")
 	if err != nil {
 		return err
 	}
@@ -359,7 +340,7 @@ func (r *release) run() error {
 	if r.approved != nil {
 		r.approved()
 	}
-	currentBranch, currentHead, err := b.checkedHead("release", false)
+	currentBranch, currentHead, err := b.checkedHead("release")
 	if err != nil {
 		return err
 	}
@@ -368,6 +349,10 @@ func (r *release) run() error {
 	}
 	if currentHead != head {
 		return b.fail("release: HEAD changed after approval")
+	}
+	// A tag made during approval stops the release before its next step.
+	if err := r.tagAbsent(); err != nil {
+		return err
 	}
 	completed := ""
 	if retry {
@@ -450,13 +435,9 @@ func (r *release) tagArgs() []string {
 	return []string{"tag", "-a", r.tag, "-m", r.message, "--cleanup=verbatim"}
 }
 
-// validate repeats the version, message and Git checks of the release. The
-// Go release checks the work tree here, and the rest in goValidatePrepared.
+// validate repeats the version, message and Git checks of the release.
 func (r *release) validate() error {
 	b := r.b
-	if r.golang {
-		return b.ensureGitRepo("release")
-	}
 	switch {
 	case r.strict() && !strictTag.MatchString(r.tag):
 		return b.fail("release: version must match strict vMAJOR.MINOR.PATCH")
@@ -466,49 +447,44 @@ func (r *release) validate() error {
 	if !b.validMessage("release", r.message) {
 		return errFailed
 	}
-	if _, code := b.gitOut(true, nil, "rev-parse", "--is-inside-work-tree"); code != 0 {
-		return b.fail("release: run from the root of a %s work tree", gitWord(b.stack))
+	if !b.insideWorkTree() {
+		return b.fail("release: run from the root of a Git work tree")
 	}
-	if _, code := b.gitOut(true, nil, "rev-parse", "-q", "--verify", "refs/tags/"+r.tag); code == 0 {
-		return b.fail("release: tag %s already exists", r.tag)
+	return r.tagAbsent()
+}
+
+// tagAbsent refuses a release whose tag already exists.
+func (r *release) tagAbsent() error {
+	if _, code := r.b.gitOut(true, nil, "rev-parse", "-q", "--verify", "refs/tags/"+r.tag); code == 0 {
+		return r.b.fail("release: tag %s already exists", r.tag)
 	}
 	return nil
 }
 
-// choosePush pushes the branch plainly when it tracks an upstream, and sets
-// origin as its upstream when it has none. With an upstream, the Rust push
-// names no ref, so Git's push configuration picks it; the others push HEAD.
-// The preview, the push and the recovery text all use r.push.
+// choosePush pushes HEAD to origin when the branch tracks an upstream, and
+// sets origin as its upstream when it has none. The preview, the push and
+// the recovery text all use r.push.
 func (r *release) choosePush() {
 	r.push = []string{"push", "-u", "origin", "HEAD"}
 	if _, code := r.b.gitOut(true, nil, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); code == 0 {
 		r.push = []string{"push", "origin", "HEAD"}
-		if r.rust || r.golang {
-			r.push = []string{"push", "origin"}
-		}
 	}
 }
 
 // validatePrepared refuses a release that prep did not prepare here: the
-// exact CHANGELOG row right after Unreleased. A Swift or Rust release first
-// checks that no dependency override points into a declared child, and a Rust
-// release then checks the prepared Cargo.toml version.
+// exact CHANGELOG row right after Unreleased. A code stack first checks that
+// no dependency override points into a declared child, and then its prepared
+// version: Cargo.toml in Rust, each version target in Go.
 func (r *release) validatePrepared() error {
 	b := r.b
-	if r.golang {
-		return r.goValidatePrepared()
-	}
 	if r.strict() {
 		if err := b.childOverrides("release"); err != nil {
 			return err
 		}
 	}
-	quote := awkQuote
-	if r.rust {
-		quote = sedQuote
-	}
+	// The prep command is one to run, so its message is quoted for the shell.
 	refuse := func(condition string) error {
-		return b.fail("release: %s in %s; run ./build.sh prep %s %s in the intended repository", condition, b.dir, r.tag, quote(r.message))
+		return b.fail("release: %s in %s; run ./build.sh prep %s %s in the intended repository", condition, b.dir, r.tag, shellQuote(r.message))
 	}
 	path := filepath.Join(b.dir, "CHANGELOG.md")
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
@@ -525,6 +501,9 @@ func (r *release) validatePrepared() error {
 	version := strings.TrimPrefix(r.tag, "v")
 	if !changelogReleaseRow(data, version, r.message) {
 		return refuse(fmt.Sprintf("CHANGELOG.md must contain the exact row | %s | %s | immediately after Unreleased", version, r.message))
+	}
+	if r.golang {
+		return r.goPreparedVersions()
 	}
 	if !r.rust {
 		return nil
@@ -739,17 +718,11 @@ func (r *release) step(name, completed string, args ...string) error {
 }
 
 // checkedHead checks the branch policy and returns HEAD's branch ref and
-// commit; the commit is empty before the first commit. Release always needs
-// an attached branch; Go prep, with detached, also takes a detached commit.
-func (b *builder) checkedHead(prefix string, detached bool) (string, string, error) {
+// commit; the commit is empty before the first commit. Prep and release both
+// need an attached branch.
+func (b *builder) checkedHead(prefix string) (string, string, error) {
 	branchRef, code := b.gitOut(true, nil, "symbolic-ref", "-q", "HEAD")
 	switch {
-	case code == 1 && detached:
-		commit, code := b.gitOut(true, nil, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
-		if code != 0 || commit == "" {
-			return "", "", b.fail("%s: cannot read HEAD", prefix)
-		}
-		return "", commit, nil
 	case code == 1:
 		return "", "", b.fail("%s: HEAD is detached; check out the release branch and rerun the %s command", prefix, prefix)
 	case code != 0 || !strings.HasPrefix(branchRef, "refs/heads/"):

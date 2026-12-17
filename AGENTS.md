@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gavel` v0.50.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`gavel` v0.51.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
 `## Project Practices` in guides, and all of `build.sh` and `gavel/ac-template.md`.
 Update these only with `gavel update`. Report faults in the `gavel` repository.
 Edit local sections below those headings here.
@@ -34,7 +34,9 @@ Edit local sections below those headings here.
 - Treat each decision recorded in `history.md` as settled until the Director reopens it.
 - Send the AC to a reviewer, under `## Consultation`, before you show it to the Director.
 - Fix each problem that has one right answer and adds no behavior, scope, or Director-owned choice.
-- Add a reviewer's finding to the AC only when it changes the scope, a decision, or a test.
+- Add a reviewer's finding to the AC only when it changes the scope, a decision, what a test proves, or a risk
+  the Director must accept; then amend its rule or add one, and never add a case. Leave the rest to the code
+  review.
 - Bring each other problem to the Director with the AC, as a numbered question with a recommendation.
 - Back each recommendation with a test in the AC, so `Implement` approves a known behavior.
 - Record each decision the Director gives with the approval in the AC, and make its tests match, before you start.
@@ -116,7 +118,6 @@ Edit local sections below those headings here.
 - Tell the reviewer that the AC's Out Of Scope list and each risk accepted in `history.md` are settled; treat
   a finding that needs one of them as settled, and name it in the report.
 - For a change, ask the reviewer to check scope, side effects, and each Summary promise.
-- Leave a finding on the wording of a plan's test to the code review.
 - Fix the kind of hole a finding shows across the whole change, or ask the Director to put that kind out of scope.
   If that kind recurs in a later round, show why the next fix covers every in-scope case, or ask the Director
   before making it.
@@ -149,8 +150,10 @@ The rules below apply only to work on the canon, the set of files under `canon/`
 - Add a rule only for a named mistake that it would have prevented.
 - Before you add or change a canon rule, read how Govna handles the same job, and keep the shortest
   form that still does it.
-- Judge a new or changed canon rule in a Plain session, one that has loaded no project contract; make the
-  edit under the contract.
+- Judge each new or changed canon rule in a fresh `parle ask` exchange. Send only the rule and the
+  definitions its reader would have, and ask what a new agent could misread. Use the answer only if the
+  reviewer confirms it loaded no project contract; until then, the check stays open. Make the edit under the
+  contract.
 - Find each master by folder: `canon/` holds the CODE files and `build.sh`, which every stack uses, and its
   `gavel/` guides serve each stack that has no copy of its own; `canon/stacks/<stack>/` what differs by stack; `canon/doc/` the DOC files;
   `canon/child/` and `canon/orphan/` the child notes. DOC also uses `canon/gavel/ac-template.md`.

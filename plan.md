@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 31
+Highest IE number used: 33
 
 ### Deferred
 
@@ -25,6 +25,12 @@ Highest IE number used: 31
   as a standalone trial on one direct batch, and measure Director turns, rework, and added rules and commands
   (moved from Govna's plan, the Director, 2026-12-14).
 
+- IE32: Check whether `swift test` runs tests in parallel by default. If not, decide whether the Swift build
+  should require it, as the Go build does in `internal/build/parallel.go`.
+
+- IE33: Stop prep from deleting an AC file that its restore command cannot bring back: one that Git ignores,
+  or one under a `gavel/` that links to another folder. Refuse before any write, in every stack.
+
 ### Open
 
 - IE21: Keep the Go cache warm when a build runs in a Codex sandbox. There, build.sh moves GOCACHE and the
@@ -36,30 +42,6 @@ Highest IE number used: 31
   with many children waits for their sum. Decide how to run them in parallel while keeping each child's output
   readable and each failure named, and whether prep and release keep their order. Settle this before the first
   repository with children adopts gavel.
-
-- IE7: Decide how the four `build.sh` masters can share one source. Compare generating self-contained scripts
-  with moving work into the `gavel` binary. Compare build and prep times, maintenance effort, script size and
-  how much contract text each option can safely remove. Revisit the [version decision](history.md#v0140). How
-  would each repository keep its own build behavior offline, on a fresh checkout or with a different `gavel`
-  version installed? Assess each group in turn.
-  - All four stacks share release and Git safety checks, `CHANGELOG.md` checks, AC cleanup, prep checks and
-    reports, and Markdown checks for identifiers and `plan.md`. Message validation varies slightly.
-  - Go, Rust and Swift share child repository handling. DOC has no children.
-  - Each stack has its own script structure, argument handling and help. Identify what can be shared.
-  - Each code stack builds, tests, checks and installs its own utilities. DOC skips those steps. Keep track of
-    stack differences in Markdown checks, test naming and prep work such as version bumps. The fence scan was
-    removed.
-  - The Go build should fail a top-level test that does not call t.Parallel, or a test that calls t.Setenv or
-    os.Setenv, except a named list of serial tests, each with a reason, as the buildtest guard does. Adopters
-    convert their tests in the AC that next runs gavel update. Rust runs tests in parallel by default; check
-    Swift.
-  - End state: one `build.sh` master for all stacks, a short launcher that holds only the pin; build, prep and
-    release all run in `gavel`.
-  - Each AC that moves work into `gavel` also moves that work's tests into Go unit tests in `internal/build`.
-  - After the `buildtest/` trim and the drift notice move, make prep and release one path in code too:
-    rename `internal/build/docprep.go` to `prep.go`, fold Go prep's own run into the shared apply step, and
-    drop each difference by stack that only matches an old Bash quirk, such as `errexit`. Run the `--version`
-    probe natively, with a timeout and the existing process-group helpers, so `gavel` starts no shell.
 
 - IE29: Make adopting `gavel` a one-line request. Today the Director relays a long instruction for each move:
   follow the README's hand steps, use the installed tag, keep local rules, and leave the private list alone.

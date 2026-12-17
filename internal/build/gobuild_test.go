@@ -805,13 +805,12 @@ func probeStopped(pid int) bool {
 // The --version probe runs in its own process group with a 5-second
 // deadline. A hang fails at the deadline, a signal to the build ends it at
 // once with 128 plus the signal and leaves a bystander in the build's group,
-// the deadline holds even when the build's group is killed, and a probe that
-// answers does not wait. Every probe process stops, and the installed
+// and a probe that answers does not wait. Every probe process stops, and the installed
 // utility stays as it was unless the probe answered.
 //
 //gavel:serial its timing checks must not share the package with the parallel tests
 func TestGoBuildVersionProbe(t *testing.T) {
-	phases := []string{"deadline", "kill", "finish"}
+	phases := []string{"deadline", "finish"}
 	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM} {
 		phases = append(phases, "interrupt/"+sig.String())
 	}
@@ -819,8 +818,8 @@ func TestGoBuildVersionProbe(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			t.Parallel()
 			var signal syscall.Signal
-			if i >= 3 {
-				signal = []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM}[i-3]
+			if i >= 2 {
+				signal = []syscall.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM}[i-2]
 				phase = "interrupt"
 			}
 			testHangingVersion(t, phase, signal)
@@ -905,10 +904,6 @@ func testHangingVersion(t *testing.T, phase string, signal syscall.Signal) {
 			_ = bystander.Wait()
 		}()
 		if err := cmd.Process.Signal(signal); err != nil {
-			t.Fatal(err)
-		}
-	case "kill":
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -63,32 +63,18 @@ func (b *builder) main(version string, args []string) int {
 		return code
 	}
 	b.stack = stack
+	// prep and a release version come before the build's own arguments.
+	if len(rest) > 0 && rest[0] == "prep" {
+		return b.prepMain(rest[1:])
+	}
+	if len(rest) > 0 && releaseShape.MatchString(rest[0]) {
+		return b.releaseMain(rest)
+	}
 	if stack == "doc" {
-		// As the DOC main routes it, prep and a version first are the release
-		// commands.
-		if len(rest) > 0 && rest[0] == "prep" {
-			return b.prepMain(rest[1:])
-		}
-		if len(rest) > 0 && releaseShape.MatchString(rest[0]) {
-			return b.releaseMain(rest)
-		}
 		if code := b.docArgs(rest); code >= 0 {
 			return code
 		}
 		return b.status(b.markdownChecks())
-	}
-	// As the Swift, Rust and Go mains route them, before the build flags. The
-	// Go main sent any v*.*.* to the release, which refuses one that is not
-	// strict.
-	shape := swiftReleaseShape
-	if stack == "go" {
-		shape = goReleaseShape
-	}
-	if len(rest) > 0 && rest[0] == "prep" {
-		return b.prepMain(rest[1:])
-	}
-	if len(rest) > 0 && shape.MatchString(rest[0]) {
-		return b.releaseMain(rest)
 	}
 	verbose, markdown, code := b.flags(rest)
 	if code >= 0 {

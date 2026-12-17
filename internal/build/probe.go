@@ -7,23 +7,15 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
+	"time"
 )
 
-// versionProbe runs the utility's --version in a private process group whose
-// leader owns the 5-second deadline, so losing the build cannot disarm it. The
-// leader records the utility's exit status, then ends its whole group, which
-// also stops children that hold the output files.
-const versionProbe = `"$1" --version </dev/null >"$2" 2>"$3" &
-pid=$!
-(sleep 5; kill -KILL 0) &
-wait "$pid"
-printf '%s\n' "$?" >"$4"
-kill -KILL 0
-`
+// versionLimit is how long a utility's --version may run.
+const versionLimit = 5 * time.Second
 
 // probeDir makes a probe workspace in the build's own folder.
 func (b *builder) probeDir(kind string) (string, error) {
@@ -56,16 +48,30 @@ func versionMatches(out, utility, want string, worktree bool) bool {
 
 // validateVersion checks that the compiled utility's --version prints exactly
 // "<utility> v<version>" on standard output, nothing on standard error, and
-// exits 0 within 5 seconds.
+// exits 0 within 5 seconds. The utility runs in its own process group with no
+// input, and the group ends after it, which also stops children that hold
+// the output files.
 func (b *builder) validateVersion(binary, utility, declared string) error {
 	dir, err := b.probeDir("version")
 	if err != nil {
 		return fmt.Errorf("utility %s: create version probe workspace: check temporary-directory permissions and retry", utility)
 	}
 	defer os.RemoveAll(dir)
-	stdout, stderr, status := filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr"), filepath.Join(dir, "status")
-	cmd := b.command("/bin/sh", "-c", versionProbe, "probe", binary, stdout, stderr, status)
-	cmd.Dir = b.probeCwd(dir)
+	stdout, stderr := filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr")
+	outFile, outErr := os.Create(stdout)
+	errFile, errErr := os.Create(stderr)
+	if outFile != nil {
+		defer outFile.Close()
+	}
+	if errFile != nil {
+		defer errFile.Close()
+	}
+	if outErr != nil || errErr != nil {
+		return fmt.Errorf("utility %s: --version probe failed to report its status", utility)
+	}
+	cmd := exec.Command(binary, "--version")
+	cmd.Dir, cmd.Env = b.probeCwd(dir), b.env
+	cmd.Stdout, cmd.Stderr = outFile, errFile
 	cmd.SysProcAttr = ownGroup()
 	b.mu.Lock()
 	err = cmd.Start()
@@ -73,22 +79,32 @@ func (b *builder) validateVersion(binary, utility, declared string) error {
 		b.group = cmd.Process.Pid
 	}
 	b.mu.Unlock()
-	if err != nil {
-		return fmt.Errorf("utility %s: --version probe failed to report its status", utility)
+	// As a shell reports them: 127 for a utility that is missing, 126 for
+	// one that cannot run, and 128 plus the signal for one a signal ended.
+	code := 126
+	if errors.Is(err, fs.ErrNotExist) {
+		code = 127
 	}
-	_ = cmd.Wait()
-	b.mu.Lock()
-	killGroup(b.group)
-	b.group = 0
-	b.mu.Unlock()
-
-	result, err := os.ReadFile(status)
-	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("utility %s: --version timed out after 5 seconds", utility)
-	}
-	code, convErr := strconv.Atoi(strings.TrimSuffix(string(result), "\n"))
-	if err != nil || convErr != nil {
-		return fmt.Errorf("utility %s: --version probe failed to report its status", utility)
+	if err == nil {
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		timer := time.NewTimer(versionLimit)
+		defer timer.Stop()
+		timedOut := false
+		select {
+		case err = <-done:
+		case <-timer.C:
+			timedOut = true
+		}
+		b.mu.Lock()
+		killGroup(b.group)
+		b.group = 0
+		b.mu.Unlock()
+		if timedOut {
+			<-done
+			return fmt.Errorf("utility %s: --version timed out after 5 seconds", utility)
+		}
+		code = b.exitCode(cmd, err, true)
 	}
 	want := utility + " v" + declared
 	if code != 0 {

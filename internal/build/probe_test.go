@@ -113,3 +113,40 @@ func TestHelpDefects(t *testing.T) {
 		})
 	}
 }
+
+// TestVersionProbeStatus reports the status a shell would for a utility that
+// is missing, cannot run, or ends on a signal, and gives the utility no input.
+func TestVersionProbeStatus(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, script string
+		mode         os.FileMode
+		want         string
+	}{
+		{"missing", "", 0, "utility widget: --version failed with exit status 127; implement --version to print widget v1.2.3"},
+		{"not executable", "#!/bin/sh\necho widget v1.2.3\n", 0o644, "utility widget: --version failed with exit status 126; implement --version to print widget v1.2.3"},
+		{"signal", "#!/bin/sh\nkill -TERM $$\n", 0o755, "utility widget: --version failed with exit status 143; implement --version to print widget v1.2.3"},
+		{"exit status", "#!/bin/sh\nexit 7\n", 0o755, "utility widget: --version failed with exit status 7; implement --version to print widget v1.2.3"},
+		{"no input", "#!/bin/sh\nread line && exit 9\necho widget v1.2.3\n", 0o755, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			binary := filepath.Join(dir, "widget")
+			if tc.mode != 0 {
+				if err := os.WriteFile(binary, []byte(tc.script), tc.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stdout, stderr bytes.Buffer
+			b := fixtureBuilder(dir, []string{"TMPDIR=" + t.TempDir(), "PATH=/usr/bin:/bin"}, &stdout, &stderr)
+			got := ""
+			if err := b.validateVersion(binary, "widget", "1.2.3"); err != nil {
+				got = err.Error()
+			}
+			if got != tc.want || stdout.Len()+stderr.Len() != 0 {
+				t.Fatalf("got %q, want %q; output %q%q", got, tc.want, stdout.String(), stderr.String())
+			}
+		})
+	}
+}

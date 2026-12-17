@@ -248,9 +248,6 @@ func (b *builder) installFolder(owned, binDir string, sandboxed, release bool) (
 	return b.privatePath()
 }
 
-// strictTag is a release tag, vX.Y.Z.
-var strictTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
-
 // gitLocation names the variables that point Git at another repository.
 var gitLocation = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"}
@@ -551,8 +548,6 @@ func (b *builder) programVersions() ([]string, []string, error) {
 	}
 	return targets, versions, nil
 }
-
-var semver = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 // stableSemver reports whether version is MAJOR.MINOR.PATCH with no leading zeroes.
 func stableSemver(version string) bool { return semver.MatchString(version) }

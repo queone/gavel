@@ -149,7 +149,8 @@ without rebuilding. Neither prep runs a build; Rust prep refreshes `Cargo.lock` 
 Swift's tag versions the package.
 Each executable target declares its utility version in `ProgramVersion.swift`.
 Go, Rust and Swift give each executable five seconds to report its version, with standard input
-closed to user input. On timeout the build stops the probe's process group and names the utility.
+closed to user input. `gavel` starts the utility itself, with no shell, in its own process group. On
+timeout the build stops that group and names the utility.
 
 DOC uses the agreement, editing guide and four starters under `canon/doc/`, plus the shared
 `canon/gavel/ac-template.md` and `canon/build.sh`. It has no children. With no language manifest,
@@ -173,20 +174,38 @@ from paths. Git warnings and errors stop the check even on exit zero. Traces rem
 visible. Only the read-only change diff sets `core.safecrlf=false` to prevent warnings
 about future line-ending conversions.
 
+Prep and release each run as one path in `gavel build`, and a stack adds its own steps at fixed
+points. Every stack shares the order of the checks, the dry-run layout, the red failure color and the
+`gavel-prep.*` or `gavel-release.*` temporary folder. Prep runs Git with `GIT_OPTIONAL_LOCKS=0`; the
+release keeps the caller's value. A failed write to standard output or to a planned file stops prep with
+exit 1. Once prep has written a file, a failure or a signal prints the command that restores the planned
+files; the release prints its own recovery lines for a commit, tag or push. A failed removal of the
+temporary folder is reported and leaves the exit status. The work tree check needs Git to succeed and
+print `true`. Each stack keeps
+its help. DOC keeps its dated versions and annotated tag. The code stacks keep the child override check,
+each with its own scan. A file that scan cannot read, or a folder that hides one from it, fails the
+check; the scan skips only a file that is absent or not a regular file. Rust keeps its Cargo steps and
+`-v`, Swift its SwiftPM checks, and Go the steps under [The Go prep and release](#the-go-prep-and-release).
+
+A first argument of `v` and three dot-separated numbers, with optional letters, is the release in every
+stack. The release checks the tag before it asks for `--tree`, and checks again after approval that the
+tag does not exist. With an upstream it pushes the branch with `git push origin HEAD`; with none,
+`git push -u origin HEAD`. The prep command that a refusal suggests quotes its message for the shell.
+
 Prep refuses a symbolic link at `CHANGELOG.md` before it writes
 anything and checks again before inserting the row. It compares the planned paths to Git's
 list of changed paths. A zero byte separates names, and a rename counts as a deletion and an
 addition. Only Rust allows an extra change to `Cargo.lock`.
 
 Prep and release resolve `HEAD` directly and compare it with the full branch reference.
-Only Go permits prep with a detached `HEAD`. All releases require an attached branch.
+Every prep and every release requires an attached branch.
 An empty listing alone cannot establish that a branch has no commits. Git must also confirm
 that the named reference is absent. Diagnostic output stays separate from the commit ID.
 Release records the full branch name and the commit at `HEAD`, or the absence of a first commit.
 After approval, it checks both again before staging or retrying a release. The branch must
 still be the default recorded for `origin`, or `main` if Git records none.
 
-Normal and dry prep, including detached Go prep, stop when a local tag points to the
+Normal and dry prep stop when a local tag points to the
 current commit and the tree is clean. The check follows annotated tags to their final
 objects. Valid tree and blob tags cannot match a commit. An unreadable tag or failed
 status check stops prep because Git may have omitted a tag or a change. Staged, unstaged
@@ -301,8 +320,9 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The Go prep and release
 
-- Go prep and release keep the Bash checks, order, messages, streams and exit codes. Their errors
-  print plain, with no color. Prep may run with a detached `HEAD`; the release may not.
+- Go prep and release are steps in the shared path. After the Markdown checks, prep checks the module
+  path, the version targets and their links. It bumps each target with the other writes and then
+  verifies the README usage line. The dry run lists each bump as `<path> → <version> (<kind>)`.
 - Prep refuses a version target that is a symbolic link or sits under one, before its first write and
   again just before it writes that file, as it does for `CHANGELOG.md`. Bash wrote through the link.
 - `gavel` pins `GOTOOLCHAIN` from `go.mod` with `GOTOOLCHAIN=local go mod edit -json`, for the build
@@ -313,8 +333,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   cannot parse stops with Go's error. If `go` cannot start, the pin is left alone.
 - After the commit and before the tag, the release compiles each utility once from the committed
   tree with `-mod=readonly -buildvcs=true`, checks its version, help and build record, and installs
-  every utility into `$(go env GOPATH)/bin`. A library compiles nothing. With an upstream, the release
-  pushes the branch with `git push origin`, as Rust's does.
+  every utility into `$(go env GOPATH)/bin`. A library compiles nothing.
 
 ### The Rust build
 
@@ -339,9 +358,6 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   which it then removes. `-v` streams Cargo's output; otherwise a failure replays its log.
 - Before its first write, prep saves `Cargo.lock`'s bytes as a Git blob, ignored or not. After a
   failure, the restore command brings that blob back, or removes a new lockfile.
-- With an upstream, the release pushes the branch with `git push origin`, so Git's push settings pick
-  the ref; the DOC and Swift releases push `HEAD`. The preview and the recovery text name the same
-  command.
 - A Rust release does not build or install. After release, `./build.sh` on the tagged commit installs
   the utilities into Cargo's bin folder.
 
@@ -367,12 +383,11 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Under `CODEX_SANDBOX=seatbelt` the build adds `--disable-sandbox`, keeps the clang module cache in
   its scratch folder, adds `-debug-info-format none` to the release build, and installs into a
   throwaway folder, even from a release commit.
-- `prep` first runs prep in `gavel`, and a first argument of `v` and three dot-separated numbers runs
-  the release, both after the manifest check and before the build flags. They keep the Bash checks, order,
-  messages, streams and exit codes, and take only `vX.Y.Z`. Prep and release check that no
+- `prep` first runs prep in `gavel`, and a first argument shaped like a version runs the release, both
+  after the manifest check and before the build flags. They take only `vX.Y.Z`. Prep and release check that no
   `.package(path:)` in `Package.swift` and no edited package in `.build/workspace-state.json` resolves
   into a declared child; prep runs that check between the `plan.md` check and the bare identifier
-  check. Git and `swift` run with the caller's `GIT_OPTIONAL_LOCKS`. The release makes a lightweight tag.
+  check. The release makes a lightweight tag.
 - After its before tree, prep checks Swift 6 and
   `Package.swift`, then runs `swift package resolve --force-resolved-versions` when `Package.resolved`
   exists, or refuses a package with dependencies and no `Package.resolved`. Prep runs no build.
@@ -386,8 +401,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - It takes no flags. One help flag alone prints the DOC usage; any other argument exits 2 with
   `build: unsupported argument`. Both come after the manifest check.
 - `prep` first runs prep in `gavel`, after the manifest check and before the help check, so it needs no
-  Go. It keeps the Bash prep's checks, order, messages, streams, exit codes and
-  restore command. Both trees come from the one checked commit, or an empty index before the first
+  Go. It keeps the Bash prep's checks, order, messages and restore command. Both trees come from the one checked commit, or an empty index before the first
   commit. A signal acts as in the release; after the first write it also prints the restore command.
 - A first argument shaped like a version,
   `v` and three dot-separated numbers with optional letters, is the release. It runs in `gavel` before

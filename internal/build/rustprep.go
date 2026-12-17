@@ -1,6 +1,7 @@
 package build
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -43,13 +44,6 @@ var (
 	crateTable = regexp.MustCompile(`^\[package\]`)
 	tableStart = regexp.MustCompile(`^\[`)
 )
-
-// sedQuote is the Rust _quote: double quotes around text, with its
-// backslashes and double quotes escaped and its final newlines dropped.
-func sedQuote(text string) string {
-	text = strings.TrimRight(text, "\n")
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
-}
 
 // cargoVersion is _cargo_version_info: the literal version of the one root
 // [package] in path. On a refusal it returns the Bash message and false; a
@@ -103,8 +97,8 @@ func (b *builder) cargoVersion(path string) (string, bool) {
 
 // replaceCargoVersion is _replace_cargo_version: it sets the first version
 // key of the root [package] to version and rewrites Cargo.toml in place, each
-// line ending in a newline, as awk prints them. As in Bash, a failed final
-// write prints its error and does not fail the step.
+// line ending in a newline, as awk prints them. A failed write prints its
+// error and fails the step.
 func (b *builder) replaceCargoVersion(version string) error {
 	path := filepath.Join(b.dir, "Cargo.toml")
 	data, err := os.ReadFile(path)
@@ -137,16 +131,9 @@ func (b *builder) replaceCargoVersion(version string) error {
 	}
 	if err := os.WriteFile(path, []byte(out.String()), 0o666); err != nil {
 		fmt.Fprintln(b.stderr, err)
+		return b.fail("prep: update Cargo.toml version: failed")
 	}
 	return nil
-}
-
-// note writes a progress line of _prep_apply to w. errexit did not apply
-// there, so a failed write prints its error, as printf did, and prep goes on.
-func (b *builder) note(w io.Writer, text string) {
-	if _, err := fmt.Fprint(w, text); err != nil {
-		fmt.Fprintln(b.stderr, err)
-	}
 }
 
 // requireCargo is _require_cargo.
@@ -162,7 +149,9 @@ func (b *builder) requireCargo() error {
 // otherwise a log in the target holds it and replays it on failure.
 func (b *builder) refreshLock(verbose bool, target string) error {
 	const label = "refresh Cargo.lock"
-	b.note(b.stdout, b.yel7("prep: "+label)+"\n")
+	if err := b.say(b.yel7("prep: "+label) + "\n"); err != nil {
+		return err
+	}
 	out, errOut := b.stdout, b.stderr
 	var log *os.File
 	code := 0
@@ -176,7 +165,15 @@ func (b *builder) refreshLock(verbose bool, target string) error {
 	}
 	if code == 0 {
 		args := []string{"check", "--all-targets", "--all-features", "--target-dir", target}
-		b.note(out, "    "+b.grn3("cargo "+strings.Join(args, " "))+"\n")
+		line := "    " + b.grn3("cargo "+strings.Join(args, " ")) + "\n"
+		if log != nil {
+			// A failed write to the log prints its error, and Cargo still runs.
+			if _, err := fmt.Fprint(log, line); err != nil {
+				fmt.Fprintln(b.stderr, err)
+			}
+		} else if err := b.say(line); err != nil {
+			return err
+		}
 		cmd := b.command("cargo", args...)
 		cmd.Stdout, cmd.Stderr = out, errOut
 		if code = b.exitCode(cmd, b.run(cmd), false); code != 0 {
@@ -194,13 +191,7 @@ func (b *builder) refreshLock(verbose bool, target string) error {
 	if code != 0 {
 		return b.fail("prep: %s failed with exit status %d; resolve the reported error and retry", label, code)
 	}
-	// The last printf of _prep_phase set its status, so a failed write here
-	// fails prep.
-	if _, err := fmt.Fprintln(b.stdout, b.grn3("prep: "+label+": passed")); err != nil {
-		fmt.Fprintln(b.stderr, err)
-		return errFailed
-	}
-	return nil
+	return b.say(b.grn3("prep: "+label+": passed") + "\n")
 }
 
 // removeCargoDir removes prep's Cargo target, as _cleanup_cargo_target does.
@@ -223,14 +214,17 @@ func (b *builder) removeCargoDirLocked() error {
 // rustOverrideCandidates is the Rust _child_override_candidates: each path
 // value in a Cargo.toml outside target and .git folders, relative to that
 // manifest, then each in .cargo/config.toml and .cargo/config, relative to
-// the root. As the Bash function's status was its last loop's, only an
-// unreadable .cargo/config fails the check; another unreadable file prints
-// its error.
+// the root. A file it cannot read, or a folder it cannot list, prints its
+// error and fails the check.
 func (b *builder) rustOverrideCandidates() ([]override, error) {
 	var manifests []string
-	_ = filepath.WalkDir(b.dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
+	err := filepath.WalkDir(b.dir, func(path string, d fs.DirEntry, err error) error {
+		// A path that went during the walk holds no override.
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
+		}
+		if err != nil {
+			return err
 		}
 		if path != b.dir && d.IsDir() && (d.Name() == "target" || d.Name() == ".git") {
 			return filepath.SkipDir
@@ -241,6 +235,10 @@ func (b *builder) rustOverrideCandidates() ([]override, error) {
 		}
 		return nil
 	})
+	if err != nil {
+		fmt.Fprintln(b.stderr, err)
+		return nil, errFailed
+	}
 	slices.Sort(manifests)
 	var found []override
 	add := func(kind, value string) {
@@ -249,8 +247,11 @@ func (b *builder) rustOverrideCandidates() ([]override, error) {
 	}
 	for _, file := range manifests {
 		dir := strings.TrimSuffix(file, "/Cargo.toml")
-		values, _ := b.cargoPathValues(file)
-		for _, value := range values {
+		data, _, err := b.overrideFile(filepath.Join(b.dir, file))
+		if err != nil {
+			return nil, err
+		}
+		for _, value := range cargoPathValues(data) {
 			if !strings.HasPrefix(value, "/") {
 				value = dir + "/" + value
 			}
@@ -258,14 +259,11 @@ func (b *builder) rustOverrideCandidates() ([]override, error) {
 		}
 	}
 	for _, file := range []string{".cargo/config.toml", ".cargo/config"} {
-		if !b.regularFile(file) {
-			continue
-		}
-		values, err := b.cargoPathValues(file)
-		if err != nil && file == ".cargo/config" {
+		data, _, err := b.overrideFile(filepath.Join(b.dir, file))
+		if err != nil {
 			return nil, err
 		}
-		for _, value := range values {
+		for _, value := range cargoPathValues(data) {
 			if !strings.HasPrefix(value, "/") {
 				value = "./" + value
 			}
@@ -276,13 +274,8 @@ func (b *builder) rustOverrideCandidates() ([]override, error) {
 }
 
 // cargoPathValues is _cargo_path_values: every quoted value of a path key,
-// and every quoted string on a paths line, outside comment lines.
-func (b *builder) cargoPathValues(rel string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(b.dir, rel))
-	if err != nil {
-		fmt.Fprintln(b.stderr, err)
-		return nil, errFailed
-	}
+// and every quoted string on a paths line of data, outside comment lines.
+func cargoPathValues(data []byte) []string {
 	var values []string
 	for _, line := range lines(data) {
 		if tomlComment.MatchString(line) {
@@ -311,7 +304,7 @@ func (b *builder) cargoPathValues(rel string) ([]string, error) {
 			rest = rest[loc[1]:]
 		}
 	}
-	return values, nil
+	return values
 }
 
 // rustOverrideRecovery is the Rust _child_override_recovery: the pin update

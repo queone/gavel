@@ -190,12 +190,19 @@ var (
 	workEnd     = regexp.MustCompile(`^[[:space:]]*\)`)
 )
 
-// workspaceUses returns each directory that a go.work file uses.
+// workspaceUses returns each directory that a go.work file uses, and none
+// when it cannot read the file.
 func workspaceUses(work string) []string {
 	data, err := os.ReadFile(work)
 	if err != nil {
 		return nil
 	}
+	return usesIn(work, data)
+}
+
+// usesIn returns each directory that the go.work file work, whose content
+// is data, uses.
+func usesIn(work string, data []byte) []string {
 	dir := filepath.Dir(work)
 	var uses []string
 	block := false

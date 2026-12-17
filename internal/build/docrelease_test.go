@@ -338,7 +338,7 @@ func TestDocReleaseArguments(t *testing.T) {
 	}
 	for _, tag := range []string{"v0.0.1", "v10.20.30", "v26.12.14", "v26.01.31z", "v00.12.01a"} {
 		_, errOut, code := f.release(t, "", nil, nil, tag, "update", "--tree=wrong", "-y")
-		if code != 1 || strings.Contains(errOut, rule) || !strings.Contains(errOut, "run ./build.sh prep "+tag+" \"update\" in the intended repository") {
+		if code != 1 || strings.Contains(errOut, rule) || !strings.Contains(errOut, "run ./build.sh prep "+tag+" 'update' in the intended repository") {
 			t.Fatalf("%q: exit %d: %s", tag, code, errOut)
 		}
 	}

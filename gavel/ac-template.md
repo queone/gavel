@@ -5,7 +5,8 @@ Set `N` to one above the highest AC number in `gavel/` or `git log --all --prett
 Count every reference because release-prep deletions do not reset numbering.
 
 Size each section to the change: a small fix needs a few lines, not every prompt below.
-State each requirement once, in the section that owns it.
+State each rule once, in the section that owns it. Do not list the cases it covers.
+Add only its exceptions and the decisions the Director must make.
 Replace each section's instruction lines with its content.
 
 # AC<N> Title

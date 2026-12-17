@@ -607,20 +607,6 @@ esac
 			t.Fatalf("exit %d, folder %v:\n%s%s", code, err, out, errOut)
 		}
 	})
-	// A failed heading write prints its error, and prep goes on, as Bash took
-	// the status of the last printf.
-	t.Run("report heading", func(t *testing.T) {
-		t.Parallel()
-		f := newPrepFix(t, true)
-		var stdout, stderr bytes.Buffer
-		b := newBuilder(f.dir, failOn{"Package complete", &stdout}, &stderr)
-		b.env = slices.Clone(f.env)
-		b.color = false
-		code := b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "update"})
-		if code != 0 || stderr.String() != "report closed\n" || !strings.HasSuffix(stdout.String(), "Run below to release:\n./build.sh v1.0.0 'update' --tree="+f.tree(t)+"\n") {
-			t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
-		}
-	})
 	// A failed write of the release command fails prep and prints the restore
 	// command.
 	t.Run("report", func(t *testing.T) {
@@ -756,8 +742,8 @@ func TestDocPrepChild(t *testing.T) {
 	os.Exit(b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "update AC1"}))
 }
 
-// TestDocPrepSignal ends DOC, Swift and Rust prep with each signal while a
-// Git, swift or cargo command runs: the command finishes, no other starts,
+// TestDocPrepSignal ends each stack's prep with a signal while a Git, swift
+// or cargo command runs: the command finishes, no other starts,
 // the exit status is 128 plus the signal, and the temporary folders are
 // gone. After the first write the restore command is printed too.
 func TestDocPrepSignal(t *testing.T) {
@@ -783,6 +769,9 @@ func TestDocPrepSignal(t *testing.T) {
 		{"rust check/TERM", syscall.SIGTERM, "check:", true, "rust"},
 		{"rust check/INT", syscall.SIGINT, "check:", true, "rust"},
 		{"rust report/TERM", syscall.SIGTERM, "describe:", true, "rust"},
+		{"go before writing/HUP", syscall.SIGHUP, "write-tree:before.index", false, "go"},
+		{"go after writing/TERM", syscall.SIGTERM, "write-tree:after.index", true, "go"},
+		{"go report/INT", syscall.SIGINT, "describe:", true, "go"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -792,6 +781,8 @@ func TestDocPrepSignal(t *testing.T) {
 				f = newSwiftPrepFix(t)
 			case "rust":
 				f = newRustPrepFix(t, "lib")
+			case "go":
+				f = newGoFix(t, goModFile, "widget")
 			}
 			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
 			f.commitAll(t)

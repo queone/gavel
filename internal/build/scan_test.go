@@ -673,7 +673,7 @@ func numberedPlan(highest int) string {
 func TestGoPrepStopsOnFinding(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, bad, good, want, count, pass string }{
-		{"bare identifier", numberedPlan(0) + "Shipped in AC12.\n", numberedPlan(0), scanFinding("plan.md", 13, "AC12"),
+		{"bare identifier", numberedPlan(1) + "- IE1: Shipped in AC12.\n", numberedPlan(1) + "- IE1: Shipped.\n", scanFinding("plan.md", 13, "AC12"),
 			"bare identifier scan found 1 issue(s)" + scanPlaces, scanClean},
 		{"plan.md finding", numberedPlan(1) + "- IE2: Two.\n", numberedPlan(2) + "- IE2: Two.\n",
 			"    plan.md:13: IE2 is above Highest IE number used: 1; raise that line to the highest IE number", "plan.md check found 1 issue(s)\n", "    " + planPass},
@@ -687,7 +687,7 @@ func TestGoPrepStopsOnFinding(t *testing.T) {
 			for _, args := range [][]string{{"-n", "v1.0.0", "Fix docs"}, {"v1.0.0", "Fix docs"}} {
 				out, errOut, code := f.prep(t, nil, args...)
 				if code != 1 || !strings.Contains(out, tc.want+"\n") || !strings.Contains(errOut, tc.count) ||
-					strings.Contains(out+errOut, "Run below to release:") || strings.Contains(out+errOut, "prep command:") || strings.Contains(out+errOut, "./build.sh v1.0.0") {
+					strings.Contains(out+errOut, "Run below to release:") || strings.Contains(out+errOut, "./build.sh v1.0.0") {
 					t.Fatalf("%v did not stop on the finding: exit %d:\n%s%s", args, code, out, errOut)
 				}
 				if f.state(t) != before {

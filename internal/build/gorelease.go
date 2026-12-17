@@ -10,21 +10,11 @@ import (
 	"strings"
 )
 
-// goValidatePrepared is the Go _release_validate_prepared: a strict tag and
-// a valid message, no override into a declared child, no tag yet, every
-// version target at the release version, and the release row.
-func (r *release) goValidatePrepared() error {
+// goPreparedVersions checks that every version target holds the release
+// version.
+func (r *release) goPreparedVersions() error {
 	b := r.b
 	version := strings.TrimPrefix(r.tag, "v")
-	if !strictTag.MatchString(r.tag) {
-		return b.fail("release: tag must use strict stable SemVer: %s", awkQuote(r.tag))
-	}
-	if !b.validMessage("release", r.message) || b.childOverrides("release") != nil {
-		return errFailed
-	}
-	if _, code := b.gitOut(true, nil, "rev-parse", "-q", "--verify", "refs/tags/"+r.tag); code == 0 {
-		return b.fail("release: tag %s already exists", r.tag)
-	}
 	targets, _, err := b.goVersionTargets("release")
 	if err != nil {
 		return err
@@ -41,21 +31,6 @@ func (r *release) goValidatePrepared() error {
 		if actual != version {
 			return b.fail("release: prepared %s in %s is %s; require %s", t.kind, t.path, awkQuote(actual), awkQuote(version))
 		}
-	}
-	path := filepath.Join(b.dir, "CHANGELOG.md")
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
-		return b.fail("release: no canonical CHANGELOG.md target was found")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		// awk names the file it cannot read before the refusal.
-		fmt.Fprintln(b.stderr, err)
-	}
-	if err != nil || !changelogShape(data) {
-		return b.fail("release: %s does not use the canonical changelog heading and two-column table shape", path)
-	}
-	if !changelogReleaseRow(data, version, r.message) {
-		return b.fail("release: %s must contain one exact release row immediately after Unreleased", path)
 	}
 	return nil
 }
@@ -217,43 +192,51 @@ var replaceBlock = regexp.MustCompile(`^[[:space:]]*replace[[:space:]]*\(`)
 
 // goOverrideCandidates is the Go _child_override_candidates: each go.mod
 // replace whose target is a file-system path, then each go.work use. A
-// go.mod it cannot read prints its error, as awk did; the check goes on.
+// go.mod or go.work it cannot find or read, unless absent, prints its error
+// and fails the check.
 func (b *builder) goOverrideCandidates() ([]override, error) {
 	var found []override
-	path := filepath.Join(b.dir, "go.mod")
-	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			fmt.Fprintln(b.stderr, err)
+	data, _, err := b.overrideFile(filepath.Join(b.dir, "go.mod"))
+	if err != nil {
+		return nil, err
+	}
+	block := false
+	for _, line := range lines(data) {
+		switch {
+		case commentLine.MatchString(line):
+			continue
+		case replaceBlock.MatchString(line):
+			block = true
+			continue
+		case block && workEnd.MatchString(line):
+			block = false
+			continue
 		}
-		block := false
-		for _, line := range lines(data) {
-			switch {
-			case commentLine.MatchString(line):
-				continue
-			case replaceBlock.MatchString(line):
-				block = true
-				continue
-			case block && workEnd.MatchString(line):
-				block = false
-				continue
-			}
-			fields := strings.Fields(line)
-			_, after, ok := strings.Cut(line, "=>")
-			if !ok || !block && (len(fields) == 0 || fields[0] != "replace") {
-				continue
-			}
-			target := strings.Fields(after)
-			if len(target) == 0 {
-				continue
-			}
-			if value := strings.ReplaceAll(target[0], `"`, ""); localPath.MatchString(value) {
-				found = append(found, override{"go.mod replace", value})
-			}
+		fields := strings.Fields(line)
+		_, after, ok := strings.Cut(line, "=>")
+		if !ok || !block && (len(fields) == 0 || fields[0] != "replace") {
+			continue
+		}
+		target := strings.Fields(after)
+		if len(target) == 0 {
+			continue
+		}
+		if value := strings.ReplaceAll(target[0], `"`, ""); localPath.MatchString(value) {
+			found = append(found, override{"go.mod replace", value})
 		}
 	}
-	if work := b.workspaceFile(); work != "" {
-		for _, use := range workspaceUses(work) {
+	// workspaceFile skips a GOWORK file it cannot find; overrideFile then says
+	// why, unless the file is absent.
+	work := b.workspaceFile()
+	if named := b.getenv("GOWORK"); work == "" && named != "" && named != "off" && named != "auto" {
+		work = named
+	}
+	if work != "" {
+		data, _, err := b.overrideFile(work)
+		if err != nil {
+			return nil, err
+		}
+		for _, use := range usesIn(work, data) {
 			found = append(found, override{"go.work use", use})
 		}
 	}

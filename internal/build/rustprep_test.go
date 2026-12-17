@@ -182,7 +182,7 @@ func TestRustPrepRun(t *testing.T) {
 		out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship (AC1)")
 		_, out, _ = strings.Cut(out, markdownPassed)
 		bumps := "  Cargo.toml [package].version: 0.1.0 -> 1.0.0\n  Cargo.lock: create or refresh with cargo check\n"
-		want := "version bumps:\n" + bumps + "changelog rows:\n  CHANGELOG.md: 1.0.0\ndelete completed AC: " + filepath.Join(f.dir, "gavel", "ac1-one.md") + "\n"
+		want := "version bumps:\n" + bumps + "changelog rows:\n  CHANGELOG.md: | 1.0.0 | ship (AC1) |\ndelete completed AC: " + filepath.Join(f.dir, "gavel", "ac1-one.md") + "\n"
 		if code != 0 || out != want || errOut != "" || f.state(t) != before || f.calls(t) != "" {
 			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 		}
@@ -190,8 +190,8 @@ func TestRustPrepRun(t *testing.T) {
 }
 
 // TestRustPrepArguments checks the Rust prep and release arguments through
-// Main. The token options are gone, and Rust quotes an option as its _quote
-// did, escaping only backslashes and double quotes.
+// Main. The token options are gone, and a refused option is quoted as in
+// every stack.
 func TestRustPrepArguments(t *testing.T) {
 	t.Parallel()
 	f := newRustPrepFix(t, "lib")
@@ -211,13 +211,13 @@ func TestRustPrepArguments(t *testing.T) {
 		{"token", []string{"prep", "-t", "v3:x", "v1.0.0", "ship"}, "", unsupported("-t"), 2},
 		{"long token", []string{"prep", "--validation-token", "v3:x", "v1.0.0", "ship"}, "", unsupported("--validation-token"), 2},
 		{"build flag", []string{"prep", "-B", "v1.0.0", "ship"}, "", unsupported("-B"), 2},
-		{"quote", []string{"prep", "-a\tb\\\"", "v1.0.0", "ship"}, "", unsupported("-a\tb\\\\\\\""), 2},
+		{"quote", []string{"prep", "-a\tb\\\"", "v1.0.0", "ship"}, "", unsupported(`-a\tb\\\"`), 2},
 		{"prep leading zero", []string{"prep", "v01.0.0", "ship"}, "", prepRule, 1},
 		{"release usage", []string{"v1.0.0"}, "", "usage: rel vX.Y.Z \"release message\" --tree=TREE [--yes|-y]\n", 2},
 		{"release tree", []string{"v1.0.0", "ship"}, "", tree, 2},
-		{"leading zero, no tree", []string{"v01.0.0", "ship"}, "", tree, 2},
+		{"leading zero, no tree", []string{"v01.0.0", "ship"}, "", "unsupported argument \"v01.0.0\"; release tag must match strict vMAJOR.MINOR.PATCH\n", 2},
 		{"leading zero", []string{"v01.0.0", "ship", "--tree=a"}, "", "unsupported argument \"v01.0.0\"; release tag must match strict vMAJOR.MINOR.PATCH\n", 2},
-		{"dated tag", []string{"v26.12.16a", "ship"}, "", "unsupported argument \"v26.12.16a\"; run ./build.sh with no target names\n", 2},
+		{"dated tag", []string{"v26.12.16a", "ship"}, "", "unsupported argument \"v26.12.16a\"; release tag must match strict vMAJOR.MINOR.PATCH\n", 2},
 	} {
 		out, errOut, code := f.mainChild(t, tc.args...)
 		if code != tc.code || out != tc.out || errOut != tc.errs {
@@ -239,7 +239,7 @@ func TestRustPrepRefusals(t *testing.T) {
 		{"no version", "[package]\nname = \"demo\"\n", "prep: root [package] must contain exactly one version key\n"},
 		{"two versions", rustPrepManifest + "version = \"0.2.0\"\n", "prep: root [package] must contain exactly one version key\n"},
 		{"not literal", "[package]\nname = \"demo\"\nversion = \"1.0\"\n", "prep: root [package] version must be a literal \"MAJOR.MINOR.PATCH\" value\n"},
-		{"work tree", rustPrepManifest, "prep: run from the root of a git work tree\n"},
+		{"work tree", rustPrepManifest, "prep: run from the root of a Git work tree\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -415,36 +415,10 @@ func TestRustPrepChildren(t *testing.T) {
 			}
 		})
 	}
-	// As the Bash function's status was its last loop's, an unreadable
-	// .cargo/config fails the check, and an unreadable .cargo/config.toml
-	// only prints its error.
-	for _, name := range []string{".cargo/config", ".cargo/config.toml"} {
-		t.Run("unreadable "+name, func(t *testing.T) {
-			t.Parallel()
-			if os.Geteuid() == 0 {
-				t.Skip("root reads a file whatever its mode")
-			}
-			f := newRustPrepFix(t, "lib")
-			if err := os.MkdirAll(filepath.Join(filepath.Dir(f.dir), "kid"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			writeFiles(t, f.dir, map[string]string{registry: "gavel-children-v1\n../kid\n", ".gitignore": ".cargo/\n"})
-			f.commitAll(t)
-			writeFiles(t, f.dir, map[string]string{name: "paths = [\"../kid\"]\n"})
-			if err := os.Chmod(filepath.Join(f.dir, name), 0); err != nil {
-				t.Fatal(err)
-			}
-			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
-			if code != map[bool]int{true: 1, false: 0}[name == ".cargo/config"] || !strings.HasPrefix(errOut, "open "+filepath.Join(f.dir, name)+": permission denied\n") ||
-				strings.Contains(errOut, "builds against") {
-				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
-			}
-		})
-	}
 }
 
 // TestRustRelease releases a prepared tree with a lightweight tag. With an
-// upstream, the branch push is git push origin, without one git push -u
+// upstream, the branch push is git push origin HEAD, without one git push -u
 // origin HEAD, alike in the preview, the run and the recovery text. It
 // refuses a Cargo.toml that does not match the tag.
 func TestRustRelease(t *testing.T) {
@@ -453,7 +427,7 @@ func TestRustRelease(t *testing.T) {
 		for _, fail := range []string{"", "tag", "branch"} {
 			push := "push -u origin HEAD"
 			if upstream {
-				push = "push origin"
+				push = "push origin HEAD"
 			}
 			t.Run(push+"/"+fail, func(t *testing.T) {
 				t.Parallel()
@@ -504,9 +478,9 @@ func TestRustRelease(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ name, message, want string }{
-		{"version", "ship", "release: prepared Cargo.toml [package].version is 1.0.1; require 1.0.0 in DIR; run ./build.sh prep v1.0.0 \"ship\" in the intended repository\n"},
-		{"row", "ship\tit", "release: CHANGELOG.md must contain the exact row | 1.0.0 | ship\tit | immediately after Unreleased in DIR; run ./build.sh prep v1.0.0 \"ship\tit\" in the intended repository\n"},
-		{"work tree", "ship", "release: run from the root of a git work tree\n"},
+		{"version", "ship", "release: prepared Cargo.toml [package].version is 1.0.1; require 1.0.0 in DIR; run ./build.sh prep v1.0.0 'ship' in the intended repository\n"},
+		{"row", "ship\tit", "release: CHANGELOG.md must contain the exact row | 1.0.0 | ship\tit | immediately after Unreleased in DIR; run ./build.sh prep v1.0.0 'ship\tit' in the intended repository\n"},
+		{"work tree", "ship", "release: run from the root of a Git work tree\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -525,62 +499,4 @@ func TestRustRelease(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestRustPrepWrite ends Rust prep at a failed write of the help, the dry
-// run or the report, as errexit did, with no restore command. A failed
-// progress line during the writes prints its error, and prep goes on.
-func TestRustPrepWrite(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		fail, later string
-		args        []string
-		code        int
-	}{
-		{"Stages a release", "", []string{"--help"}, 1},
-		{"version bumps:", "Cargo.toml", []string{"-n", "v1.0.0", "ship (AC1)"}, 1},
-		{"Cargo.toml [package]", "Cargo.lock", []string{"-n", "v1.0.0", "ship (AC1)"}, 1},
-		{"Cargo.lock: create", "changelog rows:", []string{"-n", "v1.0.0", "ship (AC1)"}, 1},
-		{"changelog rows:", "delete completed AC", []string{"-n", "v1.0.0", "ship (AC1)"}, 1},
-		{"delete completed AC", "", []string{"-n", "v1.0.0", "ship (AC1)"}, 1},
-		{"Package complete", "Run below", []string{"v1.0.0", "ship (AC1)"}, 1},
-		{"Run below", "", []string{"v1.0.0", "ship (AC1)"}, 1},
-		{"prep: updated", "", []string{"v1.0.0", "ship (AC1)"}, 0},
-	} {
-		t.Run(tc.fail, func(t *testing.T) {
-			t.Parallel()
-			f := newRustPrepFix(t, "lib")
-			writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
-			var stdout, stderr bytes.Buffer
-			b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{tc.fail, &stdout}, &stderr)
-			code := b.main("v1.0.0", append([]string{"v1.0.0", "prep"}, tc.args...))
-			if code != tc.code || stderr.String() != "report closed\n" || tc.later != "" && strings.Contains(stdout.String(), tc.later) ||
-				tc.code == 0 && !strings.Contains(stdout.String(), "Run below") {
-				t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
-			}
-		})
-	}
-	// The passed line was the last printf of _prep_phase, which set the
-	// phase's status: its failed write fails prep after the writes began.
-	t.Run("refresh Cargo.lock: passed", func(t *testing.T) {
-		t.Parallel()
-		f := newRustPrepFix(t, "lib")
-		writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
-		before := f.files(t)
-		var stdout, stderr bytes.Buffer
-		b := fixtureBuilder(f.dir, slices.Clone(f.env), failOn{"refresh Cargo.lock: passed", &stdout}, &stderr)
-		code := b.main("v1.0.0", []string{"v1.0.0", "prep", "v1.0.0", "ship (AC1)"})
-		errOut := stderr.String()
-		if code != 1 || !strings.HasPrefix(errOut, "report closed\nprep: failed after it began writing;") ||
-			strings.Contains(stdout.String(), "prep: deleted") || strings.Contains(stdout.String(), "Package complete") {
-			t.Fatalf("exit %d:\n%s%s", code, &stdout, &stderr)
-		}
-		if !exists(filepath.Join(f.dir, "gavel", "ac1-one.md")) {
-			t.Fatal("prep deleted the AC file")
-		}
-		f.restore(t, errOut)
-		if f.files(t) != before {
-			t.Fatalf("files:\n%s", f.files(t))
-		}
-	})
 }
