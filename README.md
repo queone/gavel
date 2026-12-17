@@ -31,13 +31,26 @@ Go is required to install the binary for every stack. Run
 `go install github.com/queone/gavel/cmd/gavel@latest`. Put Go's binary folder on your PATH.
 Install `parle` v0.25.0 or later for reviews. Run `gavel` for help or `gavel version` for the canon version.
 
-Run `gavel init go`, `gavel init rust`, `gavel init swift` or `gavel init doc` at a new Git repository's root.
-For Go, Rust or Swift, create the manifest first: `go mod init <module-path>`, `cargo init --lib --vcs none`
-or `swift package init --type empty`. The manifest names the stack, and `gavel init` refuses without it.
-It installs the agreement, guides, executable Bash build script and starters, including `.gitignore`.
-It leaves child repositories alone. It refuses if any destination exists.
-Add local rules under `## Project Rules` and
-local guide text under `## Project Practices`.
+To adopt `gavel` in a repository, or to update one that has it, give the agent this request:
+"Adopt gavel: run `gavel update` and finish what it prints." The request approves each step that
+`gavel update` prints. In any other run, the project's own agreement decides.
+
+`gavel update` reads the state of the Git root:
+
+- A root with no `AGENTS.md` is a new repository. For Go, Rust or Swift, create the manifest first:
+  `go mod init <module-path>`, `cargo init --lib --vcs none` or `swift package init --type empty`.
+  The manifest names the stack. Update installs the agreement, guides, executable Bash build script
+  and starters, including `.gitignore`. It leaves child repositories alone, and it refuses if any
+  destination exists. A new DOC project has no manifest, so start it with `gavel init doc`.
+  `gavel init go`, `gavel init rust` and `gavel init swift` do the same install by name.
+- A root with a `gavel` agreement gets its shared files updated, as the paragraphs below say.
+- A project on Govna is refused. Use the [hand steps](#moving-from-govna).
+
+After a successful run, update prints `PATH: finish by hand:` and a numbered list for each root with a
+step left. After an install, the step says to add local rules under `## Project Rules` and local guide
+text under `## Project Practices`. In a code project, while `history.md` holds an `Added:`, `Changed:`,
+`Removed:` or `Deferred:` label, the step is the request to trim that file. Update prints the request
+on each run until the trim is done.
 
 In every project, `./build.sh` runs `gavel build`, which holds the build. The script pins one
 `gavel` release in its `_build_pin` line, which it installs once into a cache that only you can write.
@@ -70,7 +83,8 @@ version. Only a shared text change, including a child's, advances the parent's i
 Restoring execute permission alone keeps the old version.
 
 Update checks Git in each repository before writing anything. A planned destination must be
-tracked and clean in the index and working tree. Update respects Git's `core.fileMode` setting.
+tracked and clean in the index and working tree. A file that an install creates skips these checks,
+since the work tree held no file there. Update respects Git's `core.fileMode` setting.
 It refuses files Git cannot verify, including paths marked assume-unchanged or skip-worktree.
 Even a script-only text update can need a
 new identity, so uncommitted local rules in `AGENTS.md` block that update. The error names the
@@ -213,40 +227,13 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 9. Check the diff for lost rules and practices. Run `gavel drift` in the project. If the hand
    copies match, `gavel update` has nothing to write. Finish the migration through its own release
    before asking update to overwrite any file changed during the move.
-   Add the sibling folder name to the private list and run `gavel drift --all` from the framework root.
-
-To trim a code project's `history.md` later, see [Trimming an older history.md](#trimming-an-older-historymd).
-
-## Trimming an older history.md
-
-Since v0.55.0, `history.md` keeps only each release's decisions and accepted risks. After `gavel update`
-has written the new format to `gavel/build-release.md`, give the agent this request:
-
-> Trim `history.md` to `## Release History Format` in `gavel/build-release.md`. Before you edit, stop and
-> ask if that format still names an `Added:` label, if `history.md` differs between the newest tag and the
-> last commit, or if it has uncommitted changes. Do the trim yourself, and commit no script. Keep each
-> version's `Decisions:` block and `Risks:` block. Drop each `Added:`, `Changed:`, `Removed:` and
-> `Deferred:` block: its label, its bullets and their indented lines. Under `Risks:`, drop each bullet that
-> starts `After release` or `After-release`, with its indented lines, unless it states a risk and no check.
-> Keep any text that fits none of these. Drop a label left with no bullet, and a version heading left with
-> nothing under it. Replace the intro paragraph with the format's, and add this line under it, with that
-> tag: "The full text up to TAG, with the blocks that some bullets here refer to, is in
-> `git show TAG:./history.md`, run from this folder." Then prove the trim. For the last commit's file and
-> for the new one, list each non-blank line under a `Decisions:` or `Risks:` label, each with its version
-> and its label. The first list, less the dropped bullets, must equal the second. After the proof, where a
-> dropped bullet says that it replaces a kept decision, add `(replaced in vX.Y.Z)`, with the dropped
-> bullet's version, to the end of that decision. Last, change each link into a dropped section to plain
-> words. Report the line counts of both files, each kept `After release` bullet, each kept text that fit no
-> rule, and each mark.
 
 ## Checking for drift
 
-The Director runs `gavel drift --all` from the gavel root whenever they choose. Keep the list and output
-private. The Director runs `gavel update` from each drifted adopter.
-Take each update through the adopter's own approval stops and release. Only drift accepts `--all` or `-a`.
-It checks the root and reads `$XDG_CONFIG_HOME/gavel/adopters.txt`. Never combine paths with `--all`.
-If `XDG_CONFIG_HOME` is empty or unset, use `$HOME/.config/gavel/adopters.txt`.
-The selected base directory must be absolute. Create the list yourself outside the repository.
+Each project's build prints a notice when a newer `gavel` on `PATH` finds drift there. `gavel drift`
+checks the current project, or each path given, and writes nothing.
+The Director runs `gavel update` from each drifted adopter.
+Take each update through the adopter's own approval stops and release.
 
 The binary selects Go from a root `go.mod`, Rust from a root `Cargo.toml` or Swift from a root
 `Package.swift`, and refuses more than one. With none, the project's `build.sh` must match a released
@@ -254,12 +241,6 @@ script: the shared script names DOC, and an older script names its own stack. Ot
 incomplete.
 Keep DOC projects free of those root manifests and `gavel/children.txt`, and expect the Markdown
 check to scan any root `arch.md` or `history.md`.
-
-Use one literal sibling folder name per line, relative to the physical parent of `gavel`. Spaces and
-dots in names are fine. Do not use paths, `.`, `..` or comments. The binary ignores blank
-lines, repeated names and its own folder name. A missing, unreadable or empty list, a list
-with no sibling names or an invalid entry makes the check incomplete. It still checks the
-root and valid entries. Explicit paths bypass the list and resolve from the caller's folder.
 
 Drift prints the version it checks. Exit 0 means clean. Exit 1 means a missing or different shared
 file or lost execute permission. Exit 2 means bad input or an incomplete check, even with drift.

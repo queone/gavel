@@ -29,48 +29,36 @@ func TestSelection(t *testing.T) {
 		}
 		return out.String()
 	}
-	put(t, config, list, "framework\nRust project\r\nRust project")
 	t.Chdir(b)
-	for _, cmd := range []string{"update", "drift"} {
-		call(2, cmd, "--all")
-		call(2, cmd, "--all", a)
-	}
+	call(2, "update", "--all")
+	call(2, "update", "--all", a)
 	t.Chdir(a)
 	must(t, os.Chmod(filepath.Join(b, script), 0644))
 	baseline(t, a, b)
 	call(0, "drift")
 	call(0, "update")
 	call(1, "drift", a, b)
-	for _, data := range []string{"", "framework\n  ", "../bad\nRust project", "missing\nRust project", "/bad\nRust project", ".\nRust project", "..\nRust project"} {
-		put(t, config, list, data)
-		before := snapshot(t, root)
-		if out := call(2, "drift", "--all"); strings.Contains(data, "Rust project") && !strings.Contains(out, filepath.Base(b)) {
-			t.Fatal(out)
+	// drift --all is gone. With no list, and with a valid list that names the
+	// drifted sibling, its one line is the whole output and nothing reads the list.
+	for _, data := range []string{"", "Rust project"} {
+		if data != "" {
+			put(t, config, list, data)
 		}
-		call(2, "update", "--all")
+		before := snapshot(t, root)
+		for _, flag := range []string{"--all", "-a"} {
+			var out, stderr bytes.Buffer
+			if got := Run(v, []string{"drift", flag}, &out, &stderr); got != 2 || out.Len() != 0 ||
+				stderr.String() != "gavel drift --all is gone; run gavel drift in each project\n" {
+				t.Fatalf("drift %s with list %q: %d %q %q", flag, data, got, out.String(), stderr.String())
+			}
+			call(2, "update", flag)
+			call(2, "update", flag, b)
+		}
 		unchanged(t, root, before)
 	}
-	put(t, config, list, "Rust project")
-	before := snapshot(t, root)
-	for _, flag := range []string{"--all", "-a"} {
-		call(2, "update", flag)
-		call(2, "update", flag, b)
-		call(1, "drift", flag)
-		unchanged(t, root, before)
-	}
-	put(t, config, list, "../invalid")
 	call(0, "update", a, b)
-	put(t, config, list, "Rust project")
-	call(0, "drift", "-a")
-	t.Setenv("XDG_CONFIG_HOME", "relative")
-	call(2, "drift", "--all")
-	t.Setenv("XDG_CONFIG_HOME", "")
-	t.Setenv("HOME", root)
-	call(2, "drift", "--all")
-	put(t, root, ".config/"+list, "Rust project")
-	call(0, "drift", "--all")
 	must(t, os.Remove(filepath.Join(b, shared[3])))
-	before = snapshot(t, root)
+	before := snapshot(t, root)
 	if out := call(1, "drift", a, b); !strings.Contains(out, shared[3]) {
 		t.Fatal(out)
 	}
@@ -215,51 +203,18 @@ func TestBadTargets(t *testing.T) {
 	}
 }
 
-//gavel:serial it changes the environment and the working folder
-func TestListAndPermissions(t *testing.T) {
+//gavel:serial it changes the working folder
+func TestPermissions(t *testing.T) {
 	dir := fresh(t, t.TempDir(), "go")
-	put(t, dir, "go.mod", "module github.com/queone/gavel\n")
-	config := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", "")
-	for _, home := range []string{"", "relative"} {
-		t.Setenv("HOME", home)
-		if _, err := listTargets(dir); err == nil {
-			t.Fatal(home)
-		}
-	}
-	t.Setenv("HOME", config)
-	t.Setenv("XDG_CONFIG_HOME", config)
-	list := filepath.Join(config, "gavel/adopters.txt")
-	must(t, os.MkdirAll(list, 0755))
-	if _, err := listTargets(dir); err == nil {
-		t.Fatal("directory accepted")
-	}
-	must(t, os.Remove(list))
-	put(t, config, "gavel/adopters.txt", "sibling\n")
-	alias := filepath.Join(t.TempDir(), "link")
-	must(t, os.Symlink(dir, alias))
-	paths, err := listTargets(alias)
-	must(t, err)
-	physical, err := filepath.EvalSymlinks(dir)
-	must(t, err)
-	if len(paths) != 2 || paths[1] != filepath.Join(filepath.Dir(physical), "sibling") {
-		t.Fatal(paths)
-	}
 	if os.Geteuid() == 0 {
 		return
 	}
-	for _, path := range []string{list, filepath.Join(dir, contract), filepath.Join(dir, "gavel")} {
+	for _, path := range []string{filepath.Join(dir, contract), filepath.Join(dir, "gavel")} {
 		info, err := os.Stat(path)
 		must(t, err)
 		must(t, os.Chmod(path, 0))
 		defer os.Chmod(path, info.Mode())
-		if path == list {
-			if _, err := listTargets(dir); err == nil {
-				t.Fatal(path)
-			}
-		} else {
-			invoke(t, 2, "drift", dir)
-		}
+		invoke(t, 2, "drift", dir)
 		must(t, os.Chmod(path, info.Mode()))
 	}
 }

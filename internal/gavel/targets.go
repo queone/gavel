@@ -66,50 +66,22 @@ func (d destination) checkGit() error {
 	return nil
 }
 
-func listTargets(root string) ([]string, error) {
-	root, err := filepath.EvalSymlinks(root)
+// newStack names the stack of a new repository from its root manifest. With
+// no manifest it refuses, since only gavel init doc starts a DOC project.
+func newStack(dir string) (string, error) {
+	stack, err := manifest.Stack(dir)
 	if err != nil {
-		return nil, err
+		return "", fmt.Errorf("%s: %w", dir, err)
 	}
-	mod, _, err := readFile(filepath.Join(root, "go.mod"))
-	if err != nil || !strings.HasPrefix(mod, "module github.com/queone/gavel\n") || !gitRoot(root) {
-		return nil, fmt.Errorf("--all requires the gavel module root")
+	if stack != doc {
+		return stack, nil
 	}
-	paths := []string{root}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		home := os.Getenv("HOME")
-		if !filepath.IsAbs(home) {
-			return paths, errors.New("HOME must be absolute")
-		}
-		base = filepath.Join(home, ".config")
+	var create []string
+	for _, m := range manifest.Files {
+		create = append(create, m.Create)
 	}
-	if !filepath.IsAbs(base) {
-		return paths, errors.New("XDG_CONFIG_HOME must be absolute")
-	}
-	path := filepath.Join(base, "gavel/adopters.txt")
-	data, _, err := readFile(path)
-	if err != nil {
-		return paths, err
-	}
-	seen := map[string]bool{filepath.Base(root): true}
-	var problems []error
-	for line, name := range strings.Split(data, "\n") {
-		name = strings.TrimSuffix(name, "\r")
-		if strings.TrimSpace(name) == "" || seen[name] {
-			continue
-		}
-		if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
-			problems = append(problems, fmt.Errorf("%s:%d: expected a sibling folder name", path, line+1))
-			continue
-		}
-		seen[name] = true
-		paths = append(paths, filepath.Join(filepath.Dir(root), name))
-	}
-	if len(paths) == 1 {
-		problems = append(problems, fmt.Errorf("%s: no sibling names", path))
-	}
-	return paths, errors.Join(problems...)
+	return "", fmt.Errorf("%s: no AGENTS.md and no manifest; for a code project run %s or %s in that folder, then rerun gavel update; for a documentation-only project run gavel init doc there",
+		dir, strings.Join(create[:len(create)-1], ", "), create[len(create)-1])
 }
 
 func (p *projectCheck) children(dir string) ([]string, error) {

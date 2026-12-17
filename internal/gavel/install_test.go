@@ -176,7 +176,9 @@ func TestUpdateRules(t *testing.T) {
 	}
 	readme := text("README.md")
 	for _, want := range []string{
-		"The Director runs `gavel drift --all` from the gavel root whenever they choose.",
+		"\"Adopt gavel: run `gavel update` and finish what it prints.\" The request approves each step",
+		"A new DOC project has no manifest, so start it with `gavel init doc`.",
+		"update prints `PATH: finish by hand:`",
 		"The Director runs `gavel update` from each drifted adopter.",
 		"Take each update through the adopter's own approval stops and release.",
 	} {
@@ -184,11 +186,24 @@ func TestUpdateRules(t *testing.T) {
 			t.Errorf("README.md missing %s", want)
 		}
 	}
+	// No code reads the private list.
+	for _, root := range []string{"../../internal", "../../cmd"} {
+		must(t, filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() && !strings.HasSuffix(path, "_test.go") && bytes.Contains(mustRead(t, path), []byte("adopters")) {
+				t.Errorf("%s names the adopter list", path)
+			}
+			return err
+		}))
+	}
+	// The private list and the trim request left the docs: update prints the request.
 	for _, path := range []string{"README.md", "arch.md"} {
 		doc := text(path)
-		for _, flag := range []string{"--all", "-a"} {
-			if strings.Contains(doc, "gavel update "+flag) {
-				t.Errorf("stale %s", path)
+		if !strings.Contains(doc, "finish by hand") {
+			t.Errorf("%s does not name the printed steps", path)
+		}
+		for _, old := range []string{"gavel update --all", "gavel update -a", "drift --all", "adopters.txt", "Trimming an older"} {
+			if strings.Contains(doc, old) {
+				t.Errorf("stale %q in %s", old, path)
 			}
 		}
 	}

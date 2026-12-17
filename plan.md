@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 35
+Highest IE number used: 36
 
 ### Deferred
 
@@ -12,7 +12,8 @@ Highest IE number used: 35
   its docs and keep its benchmark able to compare Plain, Short (`gavel`) and Long (Govna). The
   proof checks, [twenty gap decisions](history.md#v080) and
   [binary decision](history.md#v0100) are done. Revisit `suspend` if the Director wants trials inside working
-  repositories.
+  repositories. When the last repository has moved and each project's `history.md` is trimmed, remove the
+  history step from `gavel update`, with its test.
 
 - IE2: When an agent next stops needlessly for a safety-only fix, or for a mechanical edit in a file the AC
   omits, decide whether such a change may go ahead without a stop when the report names it: a fix that only
@@ -47,6 +48,15 @@ Highest IE number used: 35
   - spell the name out in the guide, with no acronym;
   - move or cut each line that the guide repeats or contradicts, in any section of the three
     `development-guidelines.md` masters;
+  - weigh two candidates that the draft lacks, for a utility that no person runs; a utility that people
+    also run keeps the present lines. One: plain text only, with no color, since color adds a second
+    output form to keep and test. Two: in a new utility, one exact long name for each option, with `-h`,
+    `-?` and `-v` as the only short forms, since a wrong letter can be a valid option that means something
+    else, while a wrong long name fails at once. An existing utility keeps its letters, and moves its
+    examples, guides and errors to long forms only when that text next changes, since saved command rules
+    match the old spelling. Keep either candidate only if the trial record names a mistake it would have
+    prevented. If one stays, scope the `## CLI Usage Formatting` lines it contradicts, in all three
+    masters, and do not cut them.
   - add no canon text to remove the trial copy; that copy says when to cut itself.
   Deferred until the trial reports.
 
@@ -62,16 +72,17 @@ Highest IE number used: 35
   readable and each failure named, and whether prep and release keep their order. Settle this before the first
   repository with children adopts gavel.
 
-- IE29: Make adopting `gavel` a one-line request. Today the Director relays a long instruction for each move:
-  follow the README's hand steps, use the installed tag, keep local rules, and leave the private list alone.
-  - Merge `init`, `update` and the Govna move into one command that reads the repository's state: a new
-    repository gets shared files and starters, a Govna project is moved, and a `gavel` project is updated.
-    The command does the mechanical steps and prints the few that need judgment, such as placing local rules
-    under `## Project Rules` and reshaping `plan.md`. A check-only flag replaces `drift`.
-  - Drop the adopter list, `drift --all` and the README step that adds a folder to the list. The drift notice
-    in each `build.sh` already reports drift where the work happens.
-  - The request then reads: "Adopt gavel: run the command and finish what it prints." Weigh the work against
-    the number of repositories still on Govna.
+- IE29: Do the Govna move in `gavel update`. Today the Director relays a long instruction for each move:
+  follow the README's hand steps, use the installed tag and keep local rules. Update already installs in a
+  new repository, updates a `gavel` project and prints the steps left, but it refuses a project that may be
+  on Govna and names the hand steps. Have it do the mechanical steps of the move and print the few that need
+  judgment, such as placing local rules under `## Project Rules` and reshaping `plan.md`. This reopens the
+  v0.16.0 decision that the move is manual; the binary holds no Govna fingerprints. Weigh the work against
+  the number of repositories still on Govna.
+
+- IE36: Cut the route for the earlier `govna` layout of `gavel`: the `README.md` section
+  `## Updating an earlier gavel project`, the folder move in `gavel update`, and their tests. First check
+  that no project still uses that layout.
 
 - IE30: Let `./build.sh` run a project's own checks. `gavel build` runs only its fixed steps, so a project
   with checks of its own carries rules that tell the agent when to run them: one DOC project runs a

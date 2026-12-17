@@ -46,7 +46,7 @@ copies. A `canon/` path names a master.
 | DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/build.sh` runs `gavel build`, which checks identifiers and `plan.md`. |
 | Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Swift dropped scoped builds because they skipped children. Rust dropped its validation token (52) with prep's builds. |
 | Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
-| Canon copies and their updates | 06 61 62 | `gavel drift` detects relevant changes (06). `gavel init` and `gavel update` install files under the root Project Rules. For 62, each adopter uses an ordinary reviewed AC. |
+| Canon copies and their updates | 06 61 62 | `gavel drift` detects relevant changes (06). `gavel update` installs and updates files under the root Project Rules, and `gavel init` starts a DOC project. For 62, each adopter uses an ordinary reviewed AC. |
 | Parents and children | 63 64 | `canon/gavel/children.md`; `canon/child/AGENTS.md` and `canon/orphan/AGENTS.md`; `build.sh`. |
 
 ### Job definitions
@@ -250,7 +250,8 @@ hashes by master path and tag. A versioned parent and its children must match th
 earlier gavel releases, the tag's guide paths determine which names to hash. Update checks the
 project's existing layout against those hashes. It checks Git at each original path before
 moving the whole old folder to `gavel/`. Compatibility with Govna ended with that folder rename.
-Drift checks offline and writes nothing.
+Drift checks offline and writes nothing. Update is the one command for a project;
+[One command for a project](#one-command-for-a-project) holds its states.
 
 `README.md` holds the steps: [Adopting](README.md#adopting), [Former children](README.md#former-children),
 [Updating an earlier gavel project](README.md#updating-an-earlier-gavel-project),
@@ -444,6 +445,28 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Mark a test serial by hand when it changes the working folder, the environment through
   a helper, or package state.
 - On success it prints the counts of parallel and serial runs.
+
+### One command for a project
+
+- `gavel update` reads the state of each root, and checks every root before it writes to any.
+- A root with no `AGENTS.md` is a new repository. Update writes there what `gavel init` writes for the
+  stack that the root manifest names, with each refusal of init. A file that it creates skips the Git
+  checks. With no manifest it exits 2 and names the commands that create one and `gavel init doc`, since
+  only that command starts a DOC project. Init's refusal of the earlier guide folder comes first, with
+  or without a manifest.
+- Any other root gets the update. In a root with the earlier guide folder, when update cannot name the
+  stack or refuses the shared text of `AGENTS.md`, it adds one line: the project may be on Govna, and
+  `README.md` holds the hand steps. The binary holds no Govna fingerprints, so it cannot say more.
+- After a run that exits 0, update prints `PATH: finish by hand:` and a numbered list for each root with
+  a step left, and nothing for any other root. The step to add local rules prints only in the run that
+  installs. The request to trim `history.md` prints in each run while that file, in a Go, Rust or Swift
+  project, holds a line that is exactly `Added:`, `Changed:`, `Removed:` or `Deferred:`. This output
+  is the one home of that request.
+- `history.md` is the project's own file, and update never writes it. When update cannot read it as a
+  regular file, it prints no history step and still exits 0. It follows no link to that file.
+- `gavel drift` prints no step. Each released build since v0.35.0 runs it for the drift notice, so its
+  output and exit status stay as they are. It refuses `--all` and `-a` with one line and exit 2, and
+  nothing reads a list of projects.
 
 ### The drift notice
 

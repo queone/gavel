@@ -19,12 +19,13 @@ func TestPlainHelp(t *testing.T) {
 	if !ok || !closed || usage != plain {
 		t.Fatal("usage differs from help")
 	}
-	for _, part := range []string{"  gavel init go|rust|swift|doc\n", "  gavel update [PATH ...]\n", "  gavel drift [PATH ... | --all]\n", "-a, --all       Drift only", "Examples\n  gavel drift --all\n  gavel update\n  gavel init go\n"} {
+	for _, part := range []string{"  gavel init go|rust|swift|doc\n", "  gavel update [PATH ...]\n", "  gavel drift [PATH ...]\n",
+		"  update    Install or update shared files, keep local sections, print the steps left\n", "Examples\n  gavel update\n  gavel drift\n  gavel init doc\n"} {
 		if strings.Count(plain, part) != 1 {
 			t.Fatal(part)
 		}
 	}
-	if strings.Count(plain, "\nExamples\n") != 1 || strings.Contains(plain, "\033") {
+	if strings.Count(plain, "\nExamples\n") != 1 || strings.Contains(plain, "\033") || strings.Contains(plain, "--all") || strings.Contains(plain, "-a,") {
 		t.Fatal(plain)
 	}
 }

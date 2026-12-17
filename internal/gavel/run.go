@@ -55,8 +55,16 @@ type destination struct {
 type projectCheck struct {
 	folder layout
 	*run
+	// install is set when update finds a new repository: it then writes what init writes.
+	install     bool
 	identity    *destination
 	textChanged bool
+}
+
+// steps holds what update leaves to the agent in one root.
+type steps struct {
+	root  string
+	items []string
 }
 
 type run struct {
@@ -67,11 +75,20 @@ type run struct {
 	pending          []destination
 	moves            []string
 	seen             map[string]string
+	byHand           []steps
 }
 
 func (r *run) fail(err error) {
 	fmt.Fprintln(r.errOut, err)
 	r.status = 2
+}
+
+// mayBeGovna adds one line to an update refusal in a root with the former
+// guide folder. The binary holds no Govna fingerprints, so it cannot say more.
+func (r *projectCheck) mayBeGovna(dir string) {
+	if r.command == "update" && r.folder == formerFolder {
+		fmt.Fprintf(r.errOut, "%s: this project may be on Govna; follow \"Moving from Govna\" in the README.md of gavel\n", dir)
+	}
 }
 
 func (r *projectCheck) check(dir, stack, name, version string) string {
@@ -82,7 +99,7 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 		r.fail(err)
 		return ""
 	}
-	if r.command == "init" {
+	if r.command == "init" || r.install {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			if err == nil {
 				err = fmt.Errorf("%s already exists", path)
@@ -127,10 +144,16 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 	switch {
 	case boundaryErr != nil:
 		r.fail(fmt.Errorf("%s: %w", path, boundaryErr))
+		if name == contract {
+			r.mayBeGovna(dir)
+		}
 	case version != "" && versionBefore(r.version, version):
 		r.fail(fmt.Errorf("%s: refusing downgrade from %s", path, version))
 	case !known:
 		r.fail(fmt.Errorf("%s: no matching released gavel file", path))
+		if name == contract {
+			r.mayBeGovna(dir)
+		}
 	default:
 		targetMode := mode
 		if name == script {
@@ -182,24 +205,35 @@ func (r *run) project(dir, stack string) {
 		r.fail(err)
 		return
 	}
+	p := projectCheck{run: r, folder: folder}
+	// A root with no agreement is a new repository, where update does what init does.
+	if _, err := os.Lstat(filepath.Join(dir, contract)); r.command == "update" && errors.Is(err, fs.ErrNotExist) {
+		p.install = true
+	}
+	install := r.command == "init" || p.install
 	if folder == formerFolder {
 		old := filepath.Join(dir, formerFolder)
-		switch r.command {
-		case "init":
+		switch {
+		case install:
 			r.fail(fmt.Errorf("%s: existing layout, migrate before installing", old))
 			return
-		case "drift":
+		case r.command == "drift":
 			fmt.Fprintln(r.out, "drift", old)
 			r.status = max(r.status, 1)
-		case "update":
+		case r.command == "update":
 			r.moves = append(r.moves, dir)
 		}
 	}
 	if stack == "" {
 		var err error
-		stack, err = r.stack(dir)
+		if p.install {
+			stack, err = newStack(dir)
+		} else {
+			stack, err = r.stack(dir)
+		}
 		if err != nil {
 			r.fail(err)
+			p.mayBeGovna(dir)
 			return
 		}
 	}
@@ -209,17 +243,28 @@ func (r *run) project(dir, stack string) {
 			return
 		}
 	}
-	p := projectCheck{run: r, folder: folder}
 	version := p.check(dir, stack, contract, "")
 	for _, name := range owned(stack)[1:] {
 		p.check(dir, stack, name, version)
 	}
 	p.check(dir, stack, script, version)
-	if r.command == "init" {
+	if install {
 		for _, name := range initial(stack) {
 			p.check(dir, stack, name, "")
 		}
 		p.check(dir, stack, ".gitignore", "")
+	}
+	if r.command == "update" {
+		var items []string
+		if p.install {
+			items = append(items, rulesStep)
+		}
+		if stack != doc && droppedLabel(filepath.Join(dir, "history.md")) {
+			items = append(items, trimRequest)
+		}
+		if len(items) > 0 {
+			r.byHand = append(r.byHand, steps{dir, items})
+		}
 	}
 	// A documentation repository has no children, so its list is not read.
 	var dirs []string
@@ -233,7 +278,7 @@ func (r *run) project(dir, stack string) {
 	if len(dirs) > 0 {
 		p.check(dir, stack, guide, version)
 	}
-	if r.command == "init" {
+	if install {
 		return
 	}
 	for _, d := range dirs {
@@ -268,17 +313,15 @@ func (r *run) execute(args []string) {
 		}
 		r.project(root, args[0])
 	case "update", "drift":
+		if r.command == "drift" && (slices.Contains(args, "--all") || slices.Contains(args, "-a")) {
+			r.fail(errors.New("gavel drift --all is gone; run gavel drift in each project"))
+			return
+		}
 		if r.command == "drift" {
 			fmt.Fprintln(r.out, "Checking against gavel", Label(r.version))
 		}
 		if len(args) == 0 {
 			args = []string{"."}
-		}
-		if r.command == "drift" && len(args) == 1 && (args[0] == "--all" || args[0] == "-a") {
-			args, err = listTargets(root)
-			if err != nil {
-				r.fail(err)
-			}
 		}
 		for _, arg := range args {
 			if arg == "" || strings.HasPrefix(arg, "-") {
@@ -305,6 +348,10 @@ func (r *run) execute(args []string) {
 			}
 		}
 		for _, c := range r.pending {
+			// A file that an install creates has no tracked copy to check.
+			if c.create {
+				continue
+			}
 			if err := c.checkGit(); err != nil {
 				r.fail(err)
 			}
@@ -323,6 +370,12 @@ func (r *run) execute(args []string) {
 		if err := c.apply(); err != nil {
 			r.fail(fmt.Errorf("%s: %w", c.path, err))
 			return
+		}
+	}
+	for _, s := range r.byHand {
+		fmt.Fprintf(r.out, "%s: finish by hand:\n", s.root)
+		for i, item := range s.items {
+			fmt.Fprintf(r.out, "%d. %s\n", i+1, strings.ReplaceAll(item, "\n", "\n   "))
 		}
 	}
 }

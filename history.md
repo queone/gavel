@@ -4,6 +4,35 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.56.0
+
+Decisions:
+- `gavel update` is the one command for a project: it installs in a new repository, as `gavel init` does,
+  and updates a `gavel` project. It keeps its name, since every project's `AGENTS.md` and every older
+  build's notice name it (the Director, 2026-12-17).
+- `gavel init` stays, and it alone starts a DOC project. A root with no manifest can be a code project
+  that lacks one, so update never installs DOC by itself (the Director, 2026-12-17).
+- `gavel drift` stays the check, with no check-only flag. Each build since v0.35.0 runs it for the drift
+  notice, so a flag would be a second spelling of it (the Director, 2026-12-17).
+- `gavel drift --all` is gone, and the binary reads no adopter list, since the notice in each build
+  reports drift where the work happens. Each project with drift still gets its own change plan and
+  release. Adoption status stays private, and the Director's list stays outside the repository (the
+  Director, 2026-12-17).
+- `gavel update` prints the request to trim an older `history.md`, and `README.md` no longer holds it, so
+  an agent in any project can read it. Update still leaves a project's `history.md` as it is, since that
+  file is the project's own. The request "finish what it prints" approves the trim; in any other run the
+  project's own agreement decides (the Director, 2026-12-17).
+- When update cannot read a root's `history.md` as a regular file, it prints no history step and exits 0,
+  with no refusal. The file is the project's own, and update never writes it (the Director, 2026-12-17).
+- The Govna move stays manual. When update refuses a project that may be on Govna, it adds a line that
+  names the hand steps. The binary holds no Govna fingerprints, so it cannot say more (the Director,
+  2026-12-17).
+
+Risks:
+- `gavel update` installs in a wrong Git root that holds a manifest, no `AGENTS.md` and none of the files
+  that init writes. It writes only paths that the work tree lacks, one that Git tracks as deleted
+  included. The Director accepted this risk (2026-12-17).
+
 ## v0.55.0
 
 Decisions:
@@ -19,6 +48,7 @@ Decisions:
   2026-12-17).
 - `gavel update` leaves a project's `history.md` as it is, since that file is the project's own. Each
   project trims it with the request in `README.md`, when its Director says so (the Director, 2026-12-17).
+  (replaced in v0.56.0)
 - A parent's release no longer writes child version changes here, since the format has no place for a
   change (the Director, 2026-12-17).
 - The plan search also reads `arch.md`, which holds the settled design.
@@ -452,6 +482,7 @@ Decisions:
 
 Decisions:
 - Keep `gavel drift --all` read-only. Each project with drift gets its own change plan and release.
+  (replaced in v0.56.0)
 
 ## v0.14.0
 
