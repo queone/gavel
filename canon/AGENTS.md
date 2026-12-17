@@ -32,6 +32,9 @@ Edit local sections below those headings here.
 - When a request needs more than one AC, write the first and name the others for the Director, one line each.
 - Search `history.md` and `plan.md` for the paths, commands, and terms the change touches before you write the AC.
 - Treat each decision recorded in `history.md` as settled until the Director reopens it.
+- While you plan, answer each question from the code. Run something to answer one only when the code cannot
+  settle a decision in the AC, and get the Director's approval first for a build, a whole test suite, a
+  release step, or a copy of the repository.
 - Send the AC to a reviewer, under `## Consultation`, before you show it to the Director.
 - Fix each problem that has one right answer and adds no behavior, scope, or Director-owned choice.
 - Add a reviewer's finding to the AC only when it changes the scope, a decision, what a test proves, or a risk
@@ -96,7 +99,8 @@ Edit local sections below those headings here.
 - Follow step 1 of `gavel/build-release.md` `## Pre-Release Checklist` to prepare it.
 - Report the lines that prep prints, with `<reason>` filled in.
 - Use a version above the latest tag: PATCH for a change users cannot see, MINOR for one they can.
-- Treat `rel` or `release`, sent as a command, as approval to run the whole release once, children first.
+- Treat `rel` or `release` as approval to run the whole release once, children first, only when it is the
+  entire message; otherwise ask for the command alone.
 - Append `--yes` to the release command when you run it.
 - Name the release batch before prep: each AC whose work is in the tree, and each direct change.
 - Leave an AC whose work has not started out of the batch and the message; its file rides in the release commit.

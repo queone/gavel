@@ -2,6 +2,30 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.53.0
+
+Changed:
+- Canon: while an agent plans, it answers each question from the code. It runs something only when the code
+  cannot settle a decision in the AC, and it gets the Director's approval first for a build, a whole test
+  suite, a release step, or a copy of the repository. Before, one plan took 32 minutes, about 24 of them
+  for four full builds in a scratch clone that confirmed what the code already showed.
+- Canon: `rel` or `release` approves a release only when it is the entire message; otherwise the agent asks
+  for the command alone. Before, an agent took a question that quoted `rel` as approval and released.
+
+Decisions:
+- The plan rule is two sentences, so it binds only a question of the plan, never the build that follows a
+  change or the Markdown validation of the AC file. It says "a build", not "a full build", so a partial
+  build needs approval too. It says "a whole test suite", so one focused test runs without approval (the
+  Director, 2026-12-16).
+- The DOC contract takes the release line without "children first", since it has no children (the
+  Director, 2026-12-16).
+
+Risks:
+- An agent may read "otherwise ask" as an order to ask for `rel` after any message, such as `prep`. The
+  cost is a needless question, never a release. The Director accepted this risk (2026-12-16).
+- No check enforces either rule, so each depends on the agent.
+- After release, check that tag v0.53.0 is on the remote and that `gavel version` prints v0.53.0.
+
 ## v0.52.0
 
 Changed:

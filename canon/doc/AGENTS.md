@@ -31,6 +31,9 @@ Edit local sections below those headings here.
 - Work on one AC at a time: start the next only after the Director has reviewed the result of the current one.
 - When a request needs more than one AC, write the first and name the others for the Director, one line each.
 - Search `plan.md` for the paths and terms the change touches before you write the AC.
+- While you plan, answer each question from the code. Run something to answer one only when the code cannot
+  settle a decision in the AC, and get the Director's approval first for a build, a whole test suite, a
+  release step, or a copy of the repository.
 - Send the AC to a reviewer, under `## Consultation`, before you show it to the Director.
 - Fix each problem that has one right answer and adds no behavior, scope, or Director-owned choice.
 - Add a reviewer's finding to the AC only when it changes the scope, a decision, what a test proves, or a risk
@@ -88,7 +91,8 @@ Edit local sections below those headings here.
 ## Release
 
 - Prepare a release when the Director sends `Package`, `pack`, or `prep` alone as a command.
-- Treat `rel` or `release`, sent as a command, as approval to run the whole release once.
+- Treat `rel` or `release` as approval to run the whole release once, only when it is the entire message;
+  otherwise ask for the command alone.
 - Keep one version scheme per repository: semver `vMAJOR.MINOR.PATCH` above the latest tag, PATCH for
   fixes, formatting, and changes readers cannot see, MINOR for new structure, navigation, or schema;
   or dated `vYY.MM.DDa`, with today's date and `a` for the day's first release, then the next letter.
