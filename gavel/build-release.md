@@ -31,10 +31,14 @@
 
 - Start a new `history.md` with the heading `# <repository name> History` and the paragraph below.
 - Head each release section `## vMAJOR.MINOR.PATCH`, newest first, from the first release after adoption.
-- Order the labels `Added:`, `Changed:`, `Removed:`, `Deferred:`, `Decisions:`, `Risks:`; skip an empty label.
-- Write each label on its own line, then one fact per bullet, in condensed Simplified Technical English.
+- Write no section for a release with no decision and no accepted risk.
+- Use only the labels `Decisions:` and `Risks:`, in that order; skip an empty label.
+- Write each label on its own line, then one decision or accepted risk per bullet, with its reason, in
+  condensed Simplified Technical English.
 - Indent each later line of a bullet by two spaces.
+- When a release replaces an earlier decision, add `(replaced in vX.Y.Z)`, with the new release's version,
+  to the end of the old bullet.
 
-> One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
+> One section per release that made a decision or accepted a risk, newest first, with the reason for each. What a release changed is in `CHANGELOG.md` and git, and settled design is in `arch.md`. Search this file before you ask to reopen a decision.
 
 ## Project Practices

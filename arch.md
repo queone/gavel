@@ -495,7 +495,7 @@ change and makes the decisions. A review exchange with another reviewer runs thr
 | # | Phase | State at the end | Review exchange |
 |---|---|---|---|
 | 1 | Request | The Director's request authorizes the agent to write the AC. | - |
-| 2 | Draft | The agent has searched `history.md` and `plan.md` and written the AC under `gavel/`. | - |
+| 2 | Draft | The agent has searched `arch.md`, `history.md` and `plan.md` and written the AC under `gavel/`. | - |
 | 3 | Plan review | The agent has fixed clear errors and paired open choices with recommendations and tests. | Automatic, on the AC |
 | 4 | Plan stop | The Director has the plan, review report and any numbered questions with recommendations. The agent stops at `Awaiting Implement.` | - |
 | 5 | Implement | `Implement` approves the plan and recommendations. The agent records decisions, makes the change, adds tests, updates docs and checks the work. | - |

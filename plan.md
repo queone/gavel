@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 34
+Highest IE number used: 35
 
 ### Deferred
 
@@ -10,7 +10,7 @@ Highest IE number used: 34
   2026-12-14). Its canon, scripts and binary take no change, and its known script faults stay unfixed. Govna
   stays usable, and serves as the reference when judging whether `gavel` should grow. Govna sessions update
   its docs and keep its benchmark able to compare Plain, Short (`gavel`) and Long (Govna). The
-  [proof checks](history.md#v070), [twenty gap decisions](history.md#v080) and
+  proof checks, [twenty gap decisions](history.md#v080) and
   [binary decision](history.md#v0100) are done. Revisit `suspend` if the Director wants trials inside working
   repositories.
 
@@ -30,6 +30,25 @@ Highest IE number used: 34
 
 - IE34: Refuse prep before any write when the project folder is below the Git root. Today prep writes, then
   fails, and its restore command names each path as if the project were the root.
+
+- IE35: Ship the Agent-Optimized Engineering Specification as a guide for utilities that agents mainly
+  run. Its goal is the lowest total cost of a correct result: reading, running, fixing and checking. One
+  adopter is trying the draft under `## Project Practices`. The trial ends after five changes, or when the
+  Director says so. Beside the draft, that adopter keeps one line for each rule that prevented a mistake,
+  and names the mistake. When the trial reports:
+  - keep only the rules that prevented a named mistake, and that also read true for a Rust or Swift
+    utility that calls no agent;
+  - give a rule to a `gavel build` check where one can carry it, such as each command's `--help` exiting 0,
+    and leave that rule out of the guide; first settle how a project opts in, where the build finds a
+    utility's commands, and whether a project's own check should carry the rule instead;
+  - put the rest in one master, `canon/gavel/agent-utilities.md`, so every stack shares it, with its
+    install list, copies and file lists, and one `## Gavel Files` line that says to read it when the
+    project's `## Project Practices` name agents as a utility's main users;
+  - spell the name out in the guide, with no acronym;
+  - move or cut each line that the guide repeats or contradicts, in any section of the three
+    `development-guidelines.md` masters;
+  - add no canon text to remove the trial copy; that copy says when to cut itself.
+  Deferred until the trial reports.
 
 ### Open
 
@@ -59,13 +78,3 @@ Highest IE number used: 34
   publishing-filter script, and one code project wraps the build in a browser-check script. Decide on a small
   hook, such as running a project check script when one exists, so a tool carries those rules. Settle where
   the script lives, its arguments for a full and a Markdown-only build, and how its failure is reported.
-
-- IE31: Keep each project's `history.md` to what lasts. It grows by about 20 lines a release, and much of each
-  section stops mattering: Changed repeats the release commit and `CHANGELOG.md`, and after-release checks
-  under Risks are stale once done. Change the canon history format and release rules, so every adopter gets
-  it through `gavel update`:
-  - keep Decisions and accepted Risks;
-  - cut Changed to one line, or drop it in favor of `CHANGELOG.md`;
-  - put after-release checks only in the release report;
-  - when a release reopens a decision, mark the old one as replaced, so a search no longer finds it settled.
-  Leave existing sections as they are. Judge the changed rules in a Plain session.

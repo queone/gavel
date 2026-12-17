@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.55.0 | Keep history.md to decisions and accepted risks (AC55); add a guide plan idea |
 | 0.54.0 | Prep refuses a file its saved tree lacks (AC54); add a Git-root plan idea |
 | 0.53.0 | Plan from the code; release only on a bare rel (AC53) |
 | 0.52.0 | Keep AC Status to what a new session needs to continue (AC52) |

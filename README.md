@@ -19,7 +19,7 @@ See [Moving from Govna](#moving-from-govna) for the manual move.
 - [Plan](plan.md) lists open work.
 - [History](history.md) records settled decisions by release, including why plan review stays automatic.
 - The [job map](arch.md#which-file-carries-each-job) explains all 64 jobs.
-  [History](history.md#v0230) shows how to read the original evidence at `v0.22.0`.
+  Read the decisions in the original evidence with `git show v0.22.0:trial/next-steps.md`.
 
 `gavel` copies its shared contract, Go build script and guides from the canon.
 The root `AGENTS.md` adds [Project Rules](AGENTS.md#project-rules) that say when to use a Plain
@@ -214,6 +214,30 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
    copies match, `gavel update` has nothing to write. Finish the migration through its own release
    before asking update to overwrite any file changed during the move.
    Add the sibling folder name to the private list and run `gavel drift --all` from the framework root.
+
+To trim a code project's `history.md` later, see [Trimming an older history.md](#trimming-an-older-historymd).
+
+## Trimming an older history.md
+
+Since v0.55.0, `history.md` keeps only each release's decisions and accepted risks. After `gavel update`
+has written the new format to `gavel/build-release.md`, give the agent this request:
+
+> Trim `history.md` to `## Release History Format` in `gavel/build-release.md`. Before you edit, stop and
+> ask if that format still names an `Added:` label, if `history.md` differs between the newest tag and the
+> last commit, or if it has uncommitted changes. Do the trim yourself, and commit no script. Keep each
+> version's `Decisions:` block and `Risks:` block. Drop each `Added:`, `Changed:`, `Removed:` and
+> `Deferred:` block: its label, its bullets and their indented lines. Under `Risks:`, drop each bullet that
+> starts `After release` or `After-release`, with its indented lines, unless it states a risk and no check.
+> Keep any text that fits none of these. Drop a label left with no bullet, and a version heading left with
+> nothing under it. Replace the intro paragraph with the format's, and add this line under it, with that
+> tag: "The full text up to TAG, with the blocks that some bullets here refer to, is in
+> `git show TAG:./history.md`, run from this folder." Then prove the trim. For the last commit's file and
+> for the new one, list each non-blank line under a `Decisions:` or `Risks:` label, each with its version
+> and its label. The first list, less the dropped bullets, must equal the second. After the proof, where a
+> dropped bullet says that it replaces a kept decision, add `(replaced in vX.Y.Z)`, with the dropped
+> bullet's version, to the end of that decision. Last, change each link into a dropped section to plain
+> words. Report the line counts of both files, each kept `After release` bullet, each kept text that fit no
+> rule, and each mark.
 
 ## Checking for drift
 

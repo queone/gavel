@@ -37,8 +37,7 @@ Keep the whole child guide, child agreement and parent-stack build script in syn
   Under `Package`, stop with the line `Package paused for child releases.` and each child's release command.
   Under `rel`, run each child's printed release command with `--yes`.
 - Stage 2, when no child is changed: remove each local override that points to a child, move each pin to
-  the child's latest tag, run the full build, then write `history.md`, with each child version change, and
-  run the parent's prep.
+  the child's latest tag, run the full build, then run the parent's prep.
 - List each child release before the parent's in the report, and each change to the dependency file
   beyond the pin lines.
 - Stop before the pin update when a child release fails.
