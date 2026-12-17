@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 38
+Highest IE number used: 39
 
 ### Deferred
 
@@ -32,33 +32,10 @@ Highest IE number used: 38
 - IE34: Refuse prep before any write when the project folder is below the Git root. Today prep writes, then
   fails, and its restore command names each path as if the project were the root.
 
-- IE35: Ship the Agent-Optimized Engineering Specification as a guide for utilities that agents mainly
-  run. Its goal is the lowest total cost of a correct result: reading, running, fixing and checking. One
-  adopter is trying the draft under `## Project Practices`. The trial ends after five changes, or when the
-  Director says so. Beside the draft, that adopter keeps one line for each rule that prevented a mistake,
-  and names the mistake. When the trial reports:
-  - keep only the rules that prevented a named mistake, and that also read true for a Rust or Swift
-    utility that calls no agent;
-  - give a rule to a `gavel build` check where one can carry it, such as each command's `--help` exiting 0,
-    and leave that rule out of the guide; first settle how a project opts in, where the build finds a
-    utility's commands, and whether a project's own check should carry the rule instead;
-  - put the rest in one master, `canon/gavel/agent-utilities.md`, so every stack shares it, with its
-    install list, copies and file lists, and one `## Gavel Files` line that says to read it when the
-    project's `## Project Practices` name agents as a utility's main users;
-  - spell the name out in the guide, with no acronym;
-  - move or cut each line that the guide repeats or contradicts, in any section of the three
-    `development-guidelines.md` masters;
-  - weigh two candidates that the draft lacks, for a utility that no person runs; a utility that people
-    also run keeps the present lines. One: plain text only, with no color, since color adds a second
-    output form to keep and test. Two: in a new utility, one exact long name for each option, with `-h`,
-    `-?` and `-v` as the only short forms, since a wrong letter can be a valid option that means something
-    else, while a wrong long name fails at once. An existing utility keeps its letters, and moves its
-    examples, guides and errors to long forms only when that text next changes, since saved command rules
-    match the old spelling. Keep either candidate only if the trial record names a mistake it would have
-    prevented. If one stays, scope the `## CLI Usage Formatting` lines it contradicts, in all three
-    masters, and do not cut them.
-  - add no canon text to remove the trial copy; that copy says when to cut itself.
-  Deferred until the trial reports.
+- IE39: Add build checks that probe `TOOL CMD --help` for each command, and that match the options in
+  `Usage` with the `Options` rows. First settle a command inventory, single-command utilities, a
+  `help` command, stdin and option shorthand. Deferred until a later catch: a named mistake that
+  such a check would have found.
 
 ### Open
 
@@ -69,7 +46,6 @@ Highest IE number used: 38
     `gavel/check/`, so the build can check its tests for `t.Parallel()`.
   - Give the `after` call the build's output and stage times as files, only if a project's
     migration needs them.
-  In the v0.59.0 release report, remind the Director to start the design project's migration AC.
 
 - IE38: Probe the Rust binary that the build installs. The version and help probes run the release
   build's binary, but `cargo install` installs one built with every feature, so the probes never

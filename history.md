@@ -4,6 +4,31 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.60.0
+
+Decisions:
+- Add four rules for any utility to the three development guides: two on its results and errors, two on
+  the tests of its commands. They come from the trial of a draft guide in another project. They go in
+  the present guides, since they hold for any utility. A separate guide would need an install entry, its
+  copies and a `## Gavel Files` line for four lines. No present line of a guide repeats or contradicts
+  them, so none changed.
+- Ship a draft rule only when it has a catch, a named mistake it helped find, from after the trial's
+  first audit. "Resolve a moving reference once" and "Change saved state only after the result reaches
+  the caller" have first-audit catches only, and wait for a later one.
+- Copy no line from Govna. Its lines on errors, recovery and stale data do the same job in seven lines,
+  and it has none on what the test of a command checks or on running a recovery command.
+- Pin the guide text with no kept test. Such a test needs an edit with every later rewording, and the
+  release index already fails `gavel drift` when a copy differs from its master.
+- Add no build check for a command's help with these rules. A check must first settle a command
+  inventory, single-command utilities, a `help` command, stdin and option shorthand. It waits for a
+  later catch.
+- No canon rule sizes a plan to the fault it fixes or the gain it can show. Two plans in another
+  project went too far: one added a stored file, with its own name, lock and cleanup, to fix one error
+  line; one built a six-run trial with a logging wrapper to judge a change of about 50 tokens. Plan
+  review did not stop either, and neither did "Make the smallest change that satisfies the request";
+  the Director did. `parle`'s plan review now asks whether a plan's cost is in proportion to its gain.
+  A canon rule waits for a case that gets past that question.
+
 ## v0.59.0
 
 Decisions:

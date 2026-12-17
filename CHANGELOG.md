@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.60.0 | Add four utility result, error and test rules to guides (AC60); trim plan ideas |
 | 0.59.0 | Call gavel/check.sh before and after a build with a tier (AC59); trim plan ideas |
 | 0.58.0 | Run gavel/check.sh last in builds (AC58) and plan parallel Go checks |
 | 0.57.0 | gavel reads only gavel/ and refuses a root with a govna entry (AC57) |
