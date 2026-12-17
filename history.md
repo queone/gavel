@@ -2,6 +2,38 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.54.0
+
+Changed:
+- Prep refuses a planned file that its saved tree does not hold at its path, in every stack. Such a file is
+  an AC file that Git ignores and no commit holds, one under a `gavel/` that links to another folder, or
+  any other planned file, such as an ignored `CHANGELOG.md`. Prep names the file, exits 1 and prints no
+  restore command. It stops before its first write to the work tree and before the Swift checks. Before,
+  prep deleted the AC file, then failed, and its restore command could not bring the file back.
+- Prep reads each planned path from the project's folder, so below the Git root a root file of the same
+  name does not stand in.
+- `_build_pin` is v0.54.0, since `internal/build` changed.
+
+Removed:
+- The `plan.md` idea to refuse an AC file that the restore command cannot bring back: this release ships it.
+
+Deferred:
+- A refusal of prep, before any write, when the project folder is below the Git root. Today that prep
+  writes, then fails, and its restore command names each path as if the project were the root.
+
+Decisions:
+- The rule covers every planned file, not only an AC file. Such a prep always failed after its writes, so
+  the rule refuses no setup that worked (the Director, 2026-12-16). This replaces the v0.43.0 decision
+  that kept the loss of an ignored AC file.
+- The dry run stays as it is. It saves no tree and writes no Git object, so it still lists a file that
+  prep then refuses (the Director, 2026-12-16).
+
+Risks:
+- A Git filter or line-ending setting can change a file's bytes as Git saves it. The saved tree then holds
+  the path, and the restore command may bring back different bytes. The Director accepted this risk
+  (2026-12-16).
+- After release, check that tag v0.54.0 is on the remote and that `gavel version` prints v0.54.0.
+
 ## v0.53.0
 
 Changed:

@@ -197,6 +197,14 @@ anything and checks again before inserting the row. It compares the planned path
 list of changed paths. A zero byte separates names, and a rename counts as a deletion and an
 addition. Only Rust allows an extra change to `Cargo.lock`.
 
+Prep's restore command reads the tree that prep saves before its first write to the work tree. Right
+after it saves that tree, prep refuses a planned file that the tree does not hold at its path, such as an
+AC file that Git ignores and no commit holds, or one under a `gavel/` that links to another folder. It
+names the file, exits 1 and prints no restore command, and the Swift checks have not run. By then prep has
+written only its temporary folder and the Git objects of the tree. The dry run saves no tree, so it still
+lists such a file. A Git filter or line-ending setting can change a file's bytes as Git saves it; the
+restore command may then bring back different bytes.
+
 Prep and release resolve `HEAD` directly and compare it with the full branch reference.
 Every prep and every release requires an attached branch.
 An empty listing alone cannot establish that a branch has no commits. Git must also confirm

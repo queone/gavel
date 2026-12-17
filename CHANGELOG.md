@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.54.0 | Prep refuses a file its saved tree lacks (AC54); add a Git-root plan idea |
 | 0.53.0 | Plan from the code; release only on a bare rel (AC53) |
 | 0.52.0 | Keep AC Status to what a new session needs to continue (AC52) |
 | 0.51.0 | One prep and release path (AC51); judge canon rules in a fresh parle ask |

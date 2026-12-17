@@ -396,12 +396,6 @@ func (p *prep) apply(tmp string) error {
 		return err
 	}
 	p.before = before
-	// Swift prep checks SwiftPM after the capture, since resolving may write.
-	if p.swift {
-		if err := b.swiftPrepChecks(); err != nil {
-			return err
-		}
-	}
 	required := []string{"CHANGELOG.md"}
 	if p.rust {
 		required = append(required, "Cargo.toml")
@@ -414,6 +408,22 @@ func (p *prep) apply(tmp string) error {
 	}
 	slices.Sort(required)
 	p.required = slices.Compact(required)
+	// The restore command reads the saved tree. Git leaves out of it a file
+	// that it ignores and no commit holds, and a file under a link, so prep
+	// stops here, before any step that can write to the work tree. The ./
+	// reads each path from the project's folder, as the writes do, so below
+	// the Git root a root file of the same name does not stand in.
+	for _, path := range p.required {
+		if kind, code := b.gitOut(true, nil, "cat-file", "-t", before+":./"+path); code != 0 || kind != "blob" {
+			return b.fail("prep: the saved tree does not hold %s, so prep cannot restore it; check for an ignore rule or a link on its path", path)
+		}
+	}
+	// Swift prep checks SwiftPM after the capture, since resolving may write.
+	if p.swift {
+		if err := b.swiftPrepChecks(); err != nil {
+			return err
+		}
+	}
 	// The lockfile may even be ignored by Git, so its bytes go into a blob of
 	// their own before Cargo can create or refresh it.
 	if p.rust && b.regularFile("Cargo.lock") {

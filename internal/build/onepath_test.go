@@ -495,3 +495,138 @@ func TestSharedForm(t *testing.T) {
 		})
 	}
 }
+
+// unsaved is prep's refusal of a planned file that its saved tree lacks.
+func unsaved(path string) string {
+	return "prep: the saved tree does not hold " + path + ", so prep cannot restore it; check for an ignore rule or a link on its path\n"
+}
+
+// TestPrepRefusesUnsavedFile refuses, in each stack, an AC file that Git
+// ignores and no commit holds. The saved tree lacks it, so the restore
+// command could not bring it back. Prep stops before its first write to the
+// work tree and before any SwiftPM command, and prints no restore command.
+func TestPrepRefusesUnsavedFile(t *testing.T) {
+	t.Parallel()
+	for _, stack := range stacks {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			f := stackFix(t, stack)
+			writeFiles(t, f.dir, map[string]string{".git/info/exclude": "gavel/ac1-one.md\n", "gavel/ac1-one.md": "plan\n"})
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, "v1.2.3", "ship (AC1)")
+			left, _ := filepath.Glob(filepath.Join(f.tmp, "*"))
+			if code != 1 || errOut != unsaved("gavel/ac1-one.md") || strings.Contains(out, "restore") || f.state(t) != before || len(left) != 0 {
+				t.Fatalf("exit %d, left %v:\n%s%s", code, left, out, errOut)
+			}
+			if calls := f.calls(t); stack == "swift" && calls != "" {
+				t.Fatalf("prep ran SwiftPM before the refusal:\n%s", calls)
+			}
+		})
+	}
+}
+
+// TestPrepRefusesLinkedGavel refuses an AC file under a gavel/ that links to
+// another folder, inside the repository or outside it: the saved tree holds
+// the link, not the file. The file behind the link stays.
+func TestPrepRefusesLinkedGavel(t *testing.T) {
+	t.Parallel()
+	for _, where := range []string{"inside", "outside"} {
+		t.Run(where, func(t *testing.T) {
+			t.Parallel()
+			f := newPrepFix(t, true)
+			link := filepath.Join("docs", "gavel")
+			target := filepath.Join(f.dir, link)
+			if where == "outside" {
+				target = filepath.Join(t.TempDir(), "gavel")
+				link = target
+			}
+			writeFiles(t, target, map[string]string{"ac1-one.md": "plan\n"})
+			if err := os.Symlink(link, filepath.Join(f.dir, "gavel")); err != nil {
+				t.Fatal(err)
+			}
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship (AC1)")
+			if code != 1 || errOut != unsaved("gavel/ac1-one.md") || strings.Contains(out, "restore") ||
+				readText(filepath.Join(target, "ac1-one.md")) != "plan\n" || f.state(t) != before {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+}
+
+// TestPrepRefusesUnsavedChangelog refuses a CHANGELOG.md that Git ignores
+// and no commit holds, as it refuses any planned file that the saved tree
+// lacks. The file keeps its bytes.
+func TestPrepRefusesUnsavedChangelog(t *testing.T) {
+	t.Parallel()
+	f := newPrepFix(t, false)
+	writeFiles(t, f.dir, map[string]string{".git/info/exclude": "CHANGELOG.md\n"})
+	f.commitAll(t)
+	before := f.state(t)
+	out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+	if code != 1 || errOut != unsaved("CHANGELOG.md") || strings.Contains(out, "restore") || f.changelog(t) != relChangelog || f.state(t) != before {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+// TestPrepRefusesUnsavedFileBelowRoot reads each planned path from the
+// project's folder, not from the Git root. In a project below the root, a
+// root file of the same name does not stand in for an AC file that Git
+// ignores and no commit holds.
+func TestPrepRefusesUnsavedFileBelowRoot(t *testing.T) {
+	t.Parallel()
+	f := newPrepFix(t, false)
+	sub := *f
+	sub.dir = filepath.Join(f.dir, "sub")
+	writeFiles(t, f.dir, map[string]string{".git/info/exclude": "/sub/gavel/ac1-one.md\n", "gavel/ac1-one.md": "plan\n"})
+	writeFiles(t, sub.dir, map[string]string{"CHANGELOG.md": relChangelog, "plan.md": planHead, "gavel/ac1-one.md": "plan\n"})
+	f.commitAll(t)
+	before := f.state(t)
+	out, errOut, code := sub.prep(t, nil, "v1.0.0", "ship (AC1)")
+	if code != 1 || errOut != unsaved("gavel/ac1-one.md") || strings.Contains(out, "restore") || f.state(t) != before {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	}
+}
+
+// TestPrepKeepsTrackedIgnoredAC still deletes an AC file that the saved tree
+// holds: one committed before an ignore rule matched it. A check that asks
+// Git only whether a rule matches would refuse it. A prep whose message names
+// no AC, as in a batch of direct changes, still passes too.
+func TestPrepKeepsTrackedIgnoredAC(t *testing.T) {
+	t.Parallel()
+	t.Run("tracked", func(t *testing.T) {
+		t.Parallel()
+		f := newPrepFix(t, false)
+		writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
+		f.commitAll(t)
+		writeFiles(t, f.dir, map[string]string{".git/info/exclude": "gavel/ac1-one.md\n"})
+		path := filepath.Join(f.dir, "gavel", "ac1-one.md")
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship (AC1)")
+		if _, err := os.Lstat(path); code != 0 || errOut != "" || !strings.Contains(out, "prep: deleted "+path+"\n") || !os.IsNotExist(err) {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("no AC", func(t *testing.T) {
+		t.Parallel()
+		f := newPrepFix(t, true)
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship two direct changes")
+		if code != 0 || errOut != "" || strings.Contains(out, "prep: deleted") || !strings.Contains(out, "Run below to release:\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+}
+
+// TestPrepDryRunUnsavedFile leaves the dry run as it is: it saves no tree, so
+// it lists an AC file that Git ignores and no commit holds, and it writes no
+// file and no Git object.
+func TestPrepDryRunUnsavedFile(t *testing.T) {
+	t.Parallel()
+	f := newPrepFix(t, true)
+	writeFiles(t, f.dir, map[string]string{".git/info/exclude": "gavel/ac1-one.md\n", "gavel/ac1-one.md": "plan\n"})
+	before, objects := f.state(t), f.gitObjects(t)
+	out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship (AC1)")
+	if code != 0 || errOut != "" || !strings.HasSuffix(out, "delete completed AC: "+filepath.Join(f.dir, "gavel", "ac1-one.md")+"\n") ||
+		f.state(t) != before || !slices.Equal(f.gitObjects(t), objects) {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	}
+}

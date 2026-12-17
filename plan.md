@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 33
+Highest IE number used: 34
 
 ### Deferred
 
@@ -28,8 +28,8 @@ Highest IE number used: 33
 - IE32: Check whether `swift test` runs tests in parallel by default. If not, decide whether the Swift build
   should require it, as the Go build does in `internal/build/parallel.go`.
 
-- IE33: Stop prep from deleting an AC file that its restore command cannot bring back: one that Git ignores,
-  or one under a `gavel/` that links to another folder. Refuse before any write, in every stack.
+- IE34: Refuse prep before any write when the project folder is below the Git root. Today prep writes, then
+  fails, and its restore command names each path as if the project were the root.
 
 ### Open
 
