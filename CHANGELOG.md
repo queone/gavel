@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.52.0 | Keep AC Status to what a new session needs to continue (AC52) |
 | 0.51.0 | One prep and release path (AC51); judge canon rules in a fresh parle ask |
 | 0.50.0 | Move the drift notice into gavel build (AC50); add a history.md plan idea |
 | 0.49.0 | List go fmt rewrites and continue; move the kept buildtest suite (AC49) |

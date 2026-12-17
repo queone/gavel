@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gavel` v0.51.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`gavel` v0.52.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
 `## Project Practices` in guides, and all of `build.sh` and `gavel/ac-template.md`.
 Update these only with `gavel update`. Report faults in the `gavel` repository.
 Edit local sections below those headings here.
@@ -74,7 +74,8 @@ Edit local sections below those headings here.
 - Give a result for each `[Automated]` test, and name each `[Manual]` test and other check that only the
   Director can make.
 - Name each follow-up idea in the report; write it to `plan.md` only when the Director says so.
-- Record the approval, the finished work, and the open items in an AC's Status section, so a new session can continue.
+- Record in an AC's Status only what a new session needs to continue: the approval and its decisions, the
+  work left, and the open items, open review findings included. Leave the rest of each review to the report.
 - Name the release batch in the report of a finished change, and end each reply with
   `Awaiting Package or rel.` while that change waits for release.
 - Stop after the report for the Director's review.

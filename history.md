@@ -2,6 +2,23 @@
 
 > One section per release, newest first: what the release added, changed, removed, or deferred in the product, its design, and its code, and why. Governance, toolchain, and release mechanics stay in `CHANGELOG.md` and git. Settled design is in `arch.md`. Search it to learn why a release changed the product.
 
+## v0.52.0
+
+Changed:
+- Canon: an AC's Status holds only what a new session needs to continue: the approval and its decisions,
+  the work left, and the open items, open review findings included. The rest of each review stays in the
+  report. Before, the rule asked for "the finished work", and agents listed each review round in Status.
+- Canon: the AC template says to list the work left for partial completion, not what is done.
+
+Decisions:
+- The rule names open review findings. A reviewer that had loaded no project contract found that the
+  shorter wording let an agent save a finding that is still open for the report, which a new session never
+  sees (the Director, 2026-12-16).
+
+Risks:
+- No check measures a Status section, so the rule depends on the agent.
+- After release, check that tag v0.52.0 is on the remote and that `gavel version` prints v0.52.0.
+
 ## v0.51.0
 
 Changed:

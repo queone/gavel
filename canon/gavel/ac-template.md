@@ -41,4 +41,4 @@ Prefer automated pre-release tests; use post-release only when automated regress
 
 `PENDING` — awaiting user authorization to begin implementation.
 
-Use `IN PROGRESS`, or `DEFERRED` with a reason, and list what is done for partial completion. Never write `DONE`: release prep deletes the AC.
+Use `IN PROGRESS`, or `DEFERRED` with a reason, and list the work left for partial completion. Never write `DONE`: release prep deletes the AC.
