@@ -51,8 +51,11 @@ waits for you.
   Govna, use the [hand steps](#moving-from-govna).
 
 After a successful run, update prints `PATH: finish by hand:` and a numbered list for each root with a
-step left. After an install, the step says to add local rules under `## Project Rules` and local guide
-text under `## Project Practices`. In a code project, while `history.md` holds an `Added:`, `Changed:`,
+step left. After an install, the first step tells the agent to read the root's new `AGENTS.md` at once,
+since a session loads it only at startup, and to finish the review of a plan or a change before it
+shows you that work. The next step
+says to add local rules under `## Project Rules` and local guide text under `## Project Practices`.
+`gavel init` prints the same steps. In a code project, while `history.md` holds an `Added:`, `Changed:`,
 `Removed:` or `Deferred:` label, the step is the request to trim that file. Update prints the request
 on each run until the trim is done.
 
@@ -161,6 +164,11 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 
 The first build may fail: `gavel`'s build runs checks that Govna's did not, such as the Go check in
 [Making Go tests parallel](#making-go-tests-parallel). Plan the fixes in the move's AC.
+
+`gavel`'s agreement governs the move from its start, not Govna's. Before step 1, read the agreement
+that step 1 installs: `canon/doc/AGENTS.md` for DOC or `canon/AGENTS.md` for code, at the tag. Finish
+the review of the move's AC before the Director first sees the AC. Finish the review of the change
+before the Director first sees the change.
 
 1. Save local sections, ACs and child paths. If `gavel/` is occupied, stop and resolve the
    collision with the owner. Move the existing `govna/` directory to `gavel/` by hand.

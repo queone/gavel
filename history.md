@@ -4,6 +4,27 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.71.0
+
+Decisions:
+- After an install, `gavel init` and `gavel update` print a first step that tells the agent to read
+  the root's new `AGENTS.md` at once, and to finish the review of a plan or a change before it shows
+  that work to the Director. A session loads its agreement only at startup. In one new repository and
+  in one move from Govna, a plan written before the switch reached the Director with no review (the
+  Director, 2026-12-18).
+- The instruction is a printed step for a new repository, since its agent reads the command's output
+  and not `gavel`'s `README.md`. A move installs by hand, so `README.md` says the same before step 1
+  of the move, and names the agreement that governs from the start (the Director, 2026-12-18).
+- The step's wording passed a Plain check, a review by a session with no project contract loaded,
+  and the Director approved it. A test holds a copy, so a rewording needs both again.
+- `gavel init` prints the heading and the steps that an update prints for an install, the step on
+  project rules too. The output grants no approval, as in v0.65.0 (the Director, 2026-12-18).
+- By the same rule, init also prints the request to trim an older `history.md` where one exists.
+- The agreement does not change. Its rule on `gavel update` still names that command alone.
+
+Risks:
+- A session may ignore the printed step. It is information, as every output line is.
+
 ## v0.70.0
 
 Decisions:

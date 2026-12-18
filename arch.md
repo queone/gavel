@@ -565,8 +565,12 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Any other root gets the update. Its `AGENTS.md` must name its release: update refuses one that names
   none, as it refuses any unknown text.
 - After a run that exits 0, update prints `PATH: finish by hand:` and a numbered list for each root with
-  a step left, and nothing for any other root. The step to add local rules prints only in the run that
-  installs. The request to trim `history.md` prints in each run while that file, in a Go, Rust or Swift
+  a step left, and nothing for any other root. Two steps print only in the run that installs. The first
+  tells the agent to read the root's new `AGENTS.md` at once and follow it for the rest of the session,
+  work already done included, and to finish the review of a plan or a change before it shows that work
+  to the Director. A session loads its agreement only at startup, so nothing else tells a running one. The second is the step to
+  add local rules. `gavel init` makes the same install and prints the same heading and steps, on
+  standard output. A move from Govna installs by hand, so `README.md` says the same before its step 1. The request to trim `history.md` prints in each run while that file, in a Go, Rust or Swift
   project, holds a line that is exactly `Added:`, `Changed:`, `Removed:` or `Deferred:`. This output
   is the one home of that request.
 - A request to run `gavel update` approves the run and, after it exits 0, each step under

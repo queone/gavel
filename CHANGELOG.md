@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.71.0 | Install prints a step to read the agreement and get reviews (AC70) |
 | 0.70.0 | Prep refuses a version below the declared one (AC69); fix README step |
 | 0.69.0 | Init go takes a module path and creates go.mod (AC68) |
 | 0.68.0 | Next line names a declared version above the tag (AC67); add plan idea |

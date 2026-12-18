@@ -2,9 +2,11 @@ package gavel
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,6 +33,20 @@ func relative(t *testing.T, root string) map[string]string {
 	return result
 }
 
+// installSteps are the steps that an install prints, in order.
+var installSteps = []string{agreementStep, rulesStep}
+
+// printed is what init and update print for one root: the heading and the
+// numbered steps.
+func printed(root string, items ...string) string {
+	var s strings.Builder
+	fmt.Fprintf(&s, "%s: finish by hand:\n", root)
+	for i, item := range items {
+		fmt.Fprintf(&s, "%d. %s\n", i+1, strings.ReplaceAll(item, "\n", "\n   "))
+	}
+	return s.String()
+}
+
 // printedRequest is the history step as update prints it under root.
 func printedRequest(root string, number string) string {
 	return root + ": finish by hand:\n" + number + ". " + strings.ReplaceAll(strings.TrimSpace(trimRequest), "\n", "\n   ") + "\n"
@@ -43,7 +59,7 @@ func TestUpdateInstalls(t *testing.T) {
 		b := repo(t, t.TempDir())
 		putManifest(t, b, stack)
 		if status, out, stderr := runOut(t, "update", b); status != 0 || stderr != "" ||
-			out != b+": finish by hand:\n1. "+rulesStep+"\n" {
+			out != printed(b, installSteps...) {
 			t.Fatalf("%s: %d %q %q", stack, status, out, stderr)
 		}
 		want, got := relative(t, a), relative(t, b)
@@ -95,6 +111,73 @@ func TestUpdateInstalls(t *testing.T) {
 	unchanged(t, dir, before)
 }
 
+// TestInitSteps checks that init prints, for every stack, the heading and the
+// steps that an installing update prints, and that a later update prints
+// neither step.
+//
+//gavel:serial it changes the working folder
+func TestInitSteps(t *testing.T) {
+	for _, stack := range stacks {
+		dir := repo(t, t.TempDir())
+		putManifest(t, dir, stack)
+		t.Chdir(dir)
+		root, err := os.Getwd()
+		must(t, err)
+		if status, out, stderr := runOut(t, "init", stack); status != 0 || stderr != "" || out != printed(root, installSteps...) {
+			t.Fatalf("%s: init: %d %q %q", stack, status, out, stderr)
+		}
+		if status, out, stderr := runOut(t, "update"); status != 0 || stderr != "" || out != "" {
+			t.Fatalf("%s: update after init: %d %q %q", stack, status, out, stderr)
+		}
+	}
+	// Init in a root with an older history.md also prints the request to trim
+	// it, as an update that installs there does.
+	old := repo(t, t.TempDir())
+	put(t, old, "go.mod", "")
+	put(t, old, "history.md", "Added:\n- A thing.\n")
+	t.Chdir(old)
+	root, err := os.Getwd()
+	must(t, err)
+	if status, out, stderr := runOut(t, "init", "go"); status != 0 || stderr != "" ||
+		out != printed(root, append(slices.Clone(installSteps), trimRequest)...) {
+		t.Fatalf("init beside an older history.md: %d %q %q", status, out, stderr)
+	}
+	// An update that installed prints no step in its next run either.
+	dir := repo(t, t.TempDir())
+	putManifest(t, dir, "go")
+	if status, out, stderr := runOut(t, "update", dir); status != 0 || stderr != "" || out != printed(dir, installSteps...) {
+		t.Fatalf("install: %d %q %q", status, out, stderr)
+	}
+	if status, out, stderr := runOut(t, "update", dir); status != 0 || stderr != "" || out != "" {
+		t.Fatalf("second update: %d %q %q", status, out, stderr)
+	}
+}
+
+// TestAgreementStep ties the first step of an install to the agreement that
+// it names: the step quotes `AGENTS.md` and one heading, and each root
+// agreement master holds that heading, so a renamed heading fails here.
+func TestAgreementStep(t *testing.T) {
+	t.Parallel()
+	// The wording that a Plain check and the Director settled; a rewording
+	// needs both again.
+	const approved = "Read this root's `AGENTS.md` now, since a session loads it only at startup, and follow it here for " +
+		"the rest of this session, including work already done here. Before you show the Director a plan (AC) " +
+		"or a change, finish the review that `## Consultation` requires of it."
+	if got := strings.ReplaceAll(agreementStep, "\n", " "); got != approved {
+		t.Fatalf("the step reads:\n%s", got)
+	}
+	_, rest, found := strings.Cut(agreementStep, "`## ")
+	heading, _, closed := strings.Cut(rest, "`")
+	if !found || !closed || heading != "Consultation" || !strings.Contains(agreementStep, "`AGENTS.md`") {
+		t.Fatalf("the step names the heading %q", heading)
+	}
+	for _, master := range []string{"AGENTS.md", "doc/AGENTS.md"} {
+		if !strings.Contains(string(mustRead(t, canonPath(master))), "\n## "+heading+"\n") {
+			t.Errorf("canon/%s has no heading %q", master, heading)
+		}
+	}
+}
+
 // toolPath sets PATH to a folder that holds git and, when script is not
 // empty, a go that runs it. With no script, no go is found.
 func toolPath(t *testing.T, git, script string) {
@@ -117,7 +200,9 @@ func TestInitGoModule(t *testing.T) {
 	plain := relative(t, fresh(t, t.TempDir(), "go"))
 	dir := repo(t, t.TempDir())
 	t.Chdir(dir)
-	if status, out, stderr := runOut(t, "init", "go", "example.com/widget"); status != 0 || out != "" || stderr != "" {
+	root, err := os.Getwd()
+	must(t, err)
+	if status, out, stderr := runOut(t, "init", "go", "example.com/widget"); status != 0 || out != printed(root, installSteps...) || stderr != "" {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
 	got := relative(t, dir)
@@ -272,7 +357,7 @@ func TestUpdateBatch(t *testing.T) {
 	// An install and an update succeed in one run.
 	newRoot, behind, _ := trio()
 	if status, out, stderr := runOut(t, "update", newRoot, behind); status != 0 || stderr != "" ||
-		out != newRoot+": finish by hand:\n1. "+rulesStep+"\n" {
+		out != printed(newRoot, installSteps...) {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
 	if info, err := os.Stat(filepath.Join(behind, script)); err != nil || info.Mode()&0111 == 0 {
@@ -365,7 +450,7 @@ func TestStepsByRoot(t *testing.T) {
 			t.Fatal(heading)
 		}
 	}
-	first := newRoot + ": finish by hand:\n1. " + rulesStep + "\n"
+	first := printed(newRoot, installSteps...)
 	if status, out, stderr := runOut(t, "update", newRoot, old); status != 0 || stderr != "" || out != first+printedRequest(old, "1") {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
@@ -377,7 +462,7 @@ func TestStepsByRoot(t *testing.T) {
 	both := repo(t, filepath.Join(root, "both"))
 	put(t, both, "go.mod", "")
 	put(t, both, "history.md", "Added:\n- A thing.\n")
-	want := both + ": finish by hand:\n1. " + rulesStep + "\n2. " + strings.ReplaceAll(strings.TrimSpace(trimRequest), "\n", "\n   ") + "\n"
+	want := printed(both, append(slices.Clone(installSteps), trimRequest)...)
 	if status, out, stderr := runOut(t, "update", both); status != 0 || stderr != "" || out != want {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}

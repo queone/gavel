@@ -3,6 +3,7 @@ package gavel
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -103,7 +104,8 @@ func fresh(t *testing.T, dir, stack string) string {
 	putManifest(t, dir, stack)
 	must(t, os.Chdir(dir))
 	defer os.Chdir(cwd)
-	if Run(v, []string{"init", stack}, os.Stdout, os.Stderr) != 0 {
+	// Init prints its steps on standard output; a failure still shows its reason.
+	if Run(v, []string{"init", stack}, io.Discard, os.Stderr) != 0 {
 		t.Fatal("init failed")
 	}
 	return dir

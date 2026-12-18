@@ -60,7 +60,7 @@ type projectCheck struct {
 	textChanged bool
 }
 
-// steps holds what update leaves to the agent in one root.
+// steps holds what init or update leaves to the agent in one root.
 type steps struct {
 	root  string
 	items []string
@@ -246,10 +246,11 @@ func (r *run) project(dir, stack string) {
 		}
 		p.check(dir, stack, ".gitignore", "")
 	}
-	if r.command == "update" {
+	// Init and an update that installs make the same install, and print the same steps.
+	if r.command == "init" || r.command == "update" {
 		var items []string
-		if p.install {
-			items = append(items, rulesStep)
+		if install {
+			items = append(items, agreementStep, rulesStep)
 		}
 		if stack != doc && droppedLabel(filepath.Join(dir, "history.md")) {
 			items = append(items, trimRequest)
