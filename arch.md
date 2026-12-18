@@ -352,8 +352,11 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - A starter leaves a blank for the project to fill: `<repository name>` or `<stack or platform>`. After
   the `plan.md` check, every stack's build, a `--markdown` run, prep and its dry run fail while the root
   `README.md`, `arch.md` or `plan.md` holds one outside backticks and outside a fenced block. Each
-  finding names the file, the line and the blank. So a new repository's first build fails until its
-  blanks are filled. No other file is read, and a starter line with no blank is not checked. The check
+  finding names the file, the line and the blank. No other file is read, and a starter line with no
+  blank is not checked. An install, by `gavel init` or by `gavel update` in a new repository, fills
+  both blanks as it writes the starters: the root folder's name, and `Go`, `Rust` or `Swift`. It leaves
+  `<repository name>` when the root has no folder name, or when the name holds a line break or one of
+  the two blanks; the first build then fails on it. A name with a Markdown mark is written as it is. The check
   reads plain Markdown as the starters and the guides write it. On a rarer form, such as an HTML
   comment, it can report a blank that sits in code, or miss one.
 

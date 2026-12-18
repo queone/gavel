@@ -29,11 +29,16 @@ Highest IE number used: 46
   run alone, and would accept a call that the run never reaches. Deferred until a project's check
   tests run one at a time by mistake.
 
-### Open
-
-- IE32: Check whether `swift test` runs tests in parallel by default. If not, decide whether the Swift build
-  should require it, as the Go build does in `internal/build/parallel.go`.
-
 - IE46: Give the help probe a time limit, as the version probe has 5 seconds. A utility that ignores `-h`
   and never ends hangs the build today. Decide the limit, and whether the probe then ends the utility's
-  whole process group, as the version probe does.
+  whole process group, as the version probe does. Deferred until a build hangs this way: none has yet
+  (the Director, 2026-12-18).
+
+- IE32: Decide whether the Swift build should add `--parallel` to its test step. `swift test` in
+  Swift 6.4 defaults to `--no-parallel`, and the build passes no such option, so XCTest tests run one at
+  a time. Swift has no call for each test, as Go has, so there is nothing to check per test. A project
+  whose tests share a file or a port would fail with the option, and no mark exempts a test. Whether
+  Swift Testing tests run in parallel by default is not yet checked. Deferred until a Swift project's
+  test step is too slow: none is on record (the Director, 2026-12-18).
+
+### Open

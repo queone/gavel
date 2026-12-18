@@ -4,9 +4,28 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// stateDiff lists the lines that only one of two gitState results holds: "-"
+// for a line that left, "+" for one that came.
+func stateDiff(before, after string) string {
+	old, now := strings.Split(before, "\n"), strings.Split(after, "\n")
+	var b strings.Builder
+	for _, line := range old {
+		if !slices.Contains(now, line) {
+			b.WriteString("- " + line + "\n")
+		}
+	}
+	for _, line := range now {
+		if !slices.Contains(old, line) {
+			b.WriteString("+ " + line + "\n")
+		}
+	}
+	return b.String()
+}
 
 // gitCmd is a git command in dir with the fixtures' environment.
 func gitCmd(dir string, args ...string) *exec.Cmd {
@@ -79,8 +98,10 @@ func checkTagPrep(t *testing.T, f *relFix, extra []string, version, refusal, blo
 			}
 		}
 		all := out + errOut
-		if (refusal != "" || dry) && (gitState(t, f.dir) != before || strings.Contains(all, "--tree=")) {
-			t.Fatalf("%v wrote files or printed a release command:\n%s", args, all)
+		if refusal != "" || dry {
+			if after := gitState(t, f.dir); after != before || strings.Contains(all, "--tree=") {
+				t.Fatalf("%v wrote files or printed a release command:\n%s\nchanged paths:\n%s", args, all, stateDiff(before, after))
+			}
 		}
 		switch {
 		case refusal != "":

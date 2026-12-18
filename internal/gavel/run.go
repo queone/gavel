@@ -83,6 +83,37 @@ func (r *run) fail(err error) {
 	r.status = 2
 }
 
+// nameBlank and stackBlank are the blanks that a starter leaves for the
+// project, and that the build refuses in a root file.
+const nameBlank, stackBlank = "<repository name>", "<stack or platform>"
+
+// stackTitle names a code stack as a new arch.md states it.
+var stackTitle = map[string]string{"go": "Go", "rust": "Rust", "swift": "Swift"}
+
+// folderName is the name of the root folder dir, for a starter's name blank.
+// It is empty when the root has no folder name, and when the name holds a line
+// break or a blank, since the build would refuse the blank it carries.
+func folderName(dir string) string {
+	name := filepath.Base(dir)
+	if name == "." || name == string(filepath.Separator) || strings.ContainsAny(name, "\r\n") ||
+		strings.Contains(name, nameBlank) || strings.Contains(name, stackBlank) {
+		return ""
+	}
+	return name
+}
+
+// fill puts the root folder's name and the stack in a starter's blanks. A
+// blank with no value stays as it is, and the build then names it.
+func fill(data, dir, stack string) string {
+	if name := folderName(dir); name != "" {
+		data = strings.ReplaceAll(data, nameBlank, name)
+	}
+	if title := stackTitle[stack]; title != "" {
+		data = strings.ReplaceAll(data, stackBlank, title)
+	}
+	return data
+}
+
 func (r *projectCheck) check(dir, stack, name, version string) string {
 	key := source(stack, name)
 	path := filepath.Join(dir, strings.TrimPrefix(strings.TrimPrefix(name, "starters/"), "child/"))
@@ -92,6 +123,9 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 		return ""
 	}
 	if r.command == "init" || r.install {
+		if strings.HasPrefix(name, "starters/") {
+			data = fill(data, dir, stack)
+		}
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			if err == nil {
 				err = fmt.Errorf("%s already exists", path)

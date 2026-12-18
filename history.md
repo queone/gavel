@@ -4,6 +4,30 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.77.0
+
+Decisions:
+- An install, by `gavel init` or by `gavel update` in a new repository, fills the two starter blanks as
+  it writes the starters: the root folder's name for `<repository name>`, and `Go`, `Rust` or `Swift`
+  for `<stack or platform>`. So a new repository's first build no longer fails on a blank, which
+  replaces the last sentence of that v0.74.0 decision. The build's check stays, for a project that kept
+  a blank (the Director, 2026-12-18).
+- The name is the root folder's name. It needs no input and works for every stack. A Go module path or
+  a Git remote would need a rule for each stack.
+- The install leaves `<repository name>` when the root has no folder name, or when the name holds a
+  line break or one of the two blanks. The build then names the blank. No other name is invented.
+- A time limit for the help probe, and `--parallel` for the Swift test step, wait in `plan.md`. No
+  build has hung on a help probe, and no Swift test step is on record as too slow (the Director,
+  2026-12-18).
+- The help probe keeps its code for a capture file that fails to open. The build stops then and the
+  program ends, so the other file closes anyway.
+
+Risks:
+- A folder name with a Markdown mark, such as `*`, lands in three headings as it is. The project owns
+  those files and can fix the line. The Director accepted this risk (2026-12-18).
+- A test in `internal/build` fails in rare full runs, and its cause is unknown. `TestPrepTagStorage`
+  did so earlier, on its check that prep wrote nothing; it now prints the paths that changed.
+
 ## v0.76.0
 
 Decisions:
@@ -59,7 +83,8 @@ Decisions:
   leave both as they are (2026-12-18).
 - Every stack's Markdown checks refuse a starter blank, `<repository name>` or `<stack or platform>`,
   left in the root `README.md`, `arch.md` or `plan.md`. One project shipped with the starter title in
-  its `plan.md`. So a new repository's first build fails until its blanks are filled.
+  its `plan.md`. So a new repository's first build fails until its blanks are filled (this last
+  sentence replaced in v0.77.0).
 - The root README reader and the blank check read plain Markdown as the starters and the guides write
   it. Two review rounds found thirteen rarer forms, and no fix could cover every form without a
   Markdown parser, which would be a new dependency. The Director put rarer forms out of scope

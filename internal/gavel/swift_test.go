@@ -25,6 +25,9 @@ func TestSwiftInit(t *testing.T) {
 		if name == contract {
 			data = strings.Replace(data, "vX.Y.Z", current(t), 1)
 		}
+		if strings.HasPrefix(name, "starters/") {
+			data = filled(data, "Swift project", "Swift")
+		}
 		if get(t, dir, strings.TrimPrefix(name, "starters/")) != data {
 			t.Fatal(key)
 		}

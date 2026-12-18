@@ -95,6 +95,18 @@ func invoke(t *testing.T, want int, args ...string) string {
 	}
 	return out.String() + stderr.String()
 }
+
+// filled is a starter master as an install writes it in a folder named
+// folder: the name in each name blank and, for a code stack, title in the
+// stack blank.
+func filled(data, folder, title string) string {
+	data = strings.ReplaceAll(data, "<repository name>", folder)
+	if title != "" {
+		data = strings.ReplaceAll(data, "<stack or platform>", title)
+	}
+	return data
+}
+
 func fresh(t *testing.T, dir, stack string) string {
 	t.Helper()
 	cwd, err := os.Getwd()
@@ -132,6 +144,9 @@ func TestInstallAndUpgrade(t *testing.T) {
 			must(t, err)
 			if name == contract {
 				data = strings.Replace(data, "vX.Y.Z", current(t), 1)
+			}
+			if strings.HasPrefix(name, "starters/") {
+				data = filled(data, filepath.Base(dir), map[string]string{"go": "Go", "rust": "Rust"}[stack])
 			}
 			if get(t, dir, strings.TrimPrefix(name, "starters/")) != data {
 				t.Fatal(key)

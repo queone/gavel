@@ -36,6 +36,9 @@ func TestDocInit(t *testing.T) {
 			}
 			data = strings.Replace(data, "vX.Y.Z", current(t), 1)
 		}
+		if strings.Contains(key, "starters/") {
+			data = filled(data, "Doc project", "")
+		}
 		if get(t, dir, name) != data {
 			t.Fatal(name)
 		}
@@ -55,7 +58,7 @@ func TestDocInit(t *testing.T) {
 	if !strings.Contains("\n"+get(t, dir, ".gitignore"), "\n.env\n") {
 		t.Fatal(".gitignore lacks .env")
 	}
-	const wantPlan = `# <repository name> Plan
+	const wantPlan = `# Doc project Plan
 
 ## Content Direction
 
@@ -83,28 +86,24 @@ Highest IE number used: 0
 		}
 		return out.String(), nil
 	}
-	// The starters hold a blank for the project's name, which the build refuses
-	// until the project fills it.
-	out, err := checks()
-	for _, finding := range []string{"README.md:1: starter placeholder <repository name>", "plan.md:1: starter placeholder <repository name>"} {
-		if err == nil || !strings.Contains(out, finding) {
-			t.Fatalf("check after init, want %q: %v\n%s", finding, err, out)
-		}
+	// The install filled the name blank of each starter, so the first build
+	// passes with no edit.
+	if out, err := checks(); err != nil {
+		t.Fatalf("check right after init: %v\n%s", err, out)
 	}
 	invoke(t, 2, "init", doc)
 	if out := invoke(t, 2, "init", "perl"); !strings.Contains(out, "init go [MODULE-PATH], init rust, init swift or init doc") {
 		t.Fatal(out)
 	}
 	unchanged(t, dir, clean)
-	for _, name := range []string{"README.md", "plan.md"} {
-		put(t, dir, name, strings.Replace(get(t, dir, name), "<repository name>", "Doc project", 1))
-	}
-	if out, err := checks(); err != nil {
-		t.Fatalf("check with the names filled: %v\n%s", err, out)
+	// The build still refuses a blank that a project kept, and names its place.
+	put(t, dir, "plan.md", strings.Replace(wantPlan, "Doc project", "<repository name>", 1))
+	if out, err := checks(); err == nil || !strings.Contains(out, "plan.md:1: starter placeholder <repository name>") {
+		t.Fatalf("check with a blank put back: %v\n%s", err, out)
 	}
 
 	put(t, dir, "plan.md", wantPlan+"\n- IE1: Add an index.\n")
-	out, err = checks()
+	out, err := checks()
 	if err == nil || !strings.Contains(out, "IE1 is above Highest IE number used: 0") {
 		t.Fatalf("expected above-counter failure: %v\n%s", err, out)
 	}

@@ -49,8 +49,9 @@ func printed(root string, items ...string) string {
 //gavel:serial it changes the working folder
 func TestUpdateInstalls(t *testing.T) {
 	for _, stack := range []string{"go", "rust", "swift"} {
-		a := fresh(t, t.TempDir(), stack)
-		b := repo(t, t.TempDir())
+		// The two roots share a folder name, which an install writes in the starters.
+		a := fresh(t, filepath.Join(t.TempDir(), "app"), stack)
+		b := repo(t, filepath.Join(t.TempDir(), "app"))
 		putManifest(t, b, stack)
 		if status, out, stderr := runOut(t, "update", b); status != 0 || stderr != "" ||
 			out != printed(b, installSteps...) {
@@ -179,8 +180,9 @@ func toolPath(t *testing.T, git, script string) {
 //
 //gavel:serial it changes the working folder and the environment
 func TestInitGoModule(t *testing.T) {
-	plain := relative(t, fresh(t, t.TempDir(), "go"))
-	dir := repo(t, t.TempDir())
+	// The two roots share a folder name, which an install writes in the starters.
+	plain := relative(t, fresh(t, filepath.Join(t.TempDir(), "app"), "go"))
+	dir := repo(t, filepath.Join(t.TempDir(), "app"))
 	t.Chdir(dir)
 	root, err := os.Getwd()
 	must(t, err)
