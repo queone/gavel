@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -702,6 +703,115 @@ func TestGoPrepStopsOnFinding(t *testing.T) {
 	}
 }
 
+// TestStarterCheck refuses a starter's blank left in a root starter file, in
+// the DOC build, a code project's --markdown run, prep and its dry run. Each
+// names the file, the line and the blank, and prep writes nothing. A blank in
+// backticks or in a fenced block is text about the blank, and passes.
+func TestStarterCheck(t *testing.T) {
+	t.Parallel()
+	const finding = "    plan.md:1: starter placeholder <repository name>; replace it with this project's own text\n"
+	const failed = "starter placeholder check found 1 issue(s)\n"
+	const passed = "    No starter placeholder found.\n"
+	for _, tc := range []struct {
+		name, title string
+		fails       bool
+	}{
+		{"reworded", "# Roadmap for <repository name>", true},
+		{"unclosed backtick", "# Roadmap for `<repository name>", true},
+		{"filled", "# Roadmap for widget", false},
+		{"backticks", "# Roadmap\n\nFill `<repository name>` and ``<stack or platform>`` first.", false},
+		{"fenced", "# Roadmap\n\n```text\n# <repository name> Plan\n```", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			plan := strings.Replace(planHead, "# Plan", tc.title, 1)
+			check := func(entry, out, errOut string, code int) {
+				t.Helper()
+				if tc.fails && (code != 1 || !strings.Contains(out, finding) || !strings.Contains(errOut, failed)) ||
+					!tc.fails && (code != 0 || !strings.Contains(out, passed)) {
+					t.Errorf("%s: exit %d:\n%s%s", entry, code, out, errOut)
+				}
+			}
+			dir := scanRepo(t, map[string]string{"plan.md": plan})
+			out, errOut, code := scanRun(dir, scanEnv("GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)))
+			check("DOC build", out, errOut, code)
+			dir = scanRepo(t, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n"})
+			writeFiles(t, dir, map[string]string{"plan.md": plan})
+			out, errOut, code = scanRun(dir, scanEnv("GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), "--markdown")
+			check("--markdown", out, errOut, code)
+			f := newPrepFix(t, false)
+			writeFiles(t, f.dir, map[string]string{"plan.md": plan})
+			f.commitAll(t)
+			before := f.state(t)
+			for _, args := range [][]string{{"-n", "v1.0.0", "ship"}, {"v1.0.0", "ship"}} {
+				out, errOut, code := f.prep(t, nil, args...)
+				check("prep "+args[0], out, errOut, code)
+				if tc.fails && f.state(t) != before {
+					t.Errorf("prep %s wrote", args[0])
+				}
+			}
+		})
+	}
+}
+
+// TestStarterScan reads code spans as Markdown does: a span may run over the
+// lines of a paragraph but not past a heading or a blank line, an escaped
+// backtick opens none, and the text on the two sides of a span does not join.
+func TestStarterScan(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, text, want string }{
+		{"span over two lines", "Fill `the\n<repository name> blank` first.\n", ""},
+		{"escaped backticks", "Fill \\`<repository name>\\` first.\n", "f.md:1: starter placeholder <repository name>;"},
+		{"two backslashes", "Fill \\\\`<repository name>` first.\n", ""},
+		{"no span across list items", "- one ` a\n- <repository name> ` b\n", "f.md:2: starter placeholder <repository name>;"},
+		{"text beside a span", "# <repository `x`name>\n", ""},
+		{"later line", "# Title\n\nText\nmore <stack or platform> here\n", "f.md:4: starter placeholder <stack or platform>;"},
+		{"no span past a heading", "# Roadmap `for <repository name>\nnext ` line\n", "f.md:1: starter placeholder <repository name>;"},
+		{"no span past a blank line", "a ` b\n\n<repository name> ` c\n", "f.md:3: starter placeholder <repository name>;"},
+		{"line after a long span", "x `a\nb` <repository name>\n", "f.md:2: starter placeholder <repository name>;"},
+	} {
+		findings := starterScan("f.md", []byte(tc.text))
+		if tc.want == "" && len(findings) != 0 || tc.want != "" && (len(findings) != 1 || !strings.HasPrefix(findings[0], tc.want)) {
+			t.Errorf("%s: findings %q", tc.name, findings)
+		}
+	}
+}
+
+// TestStarterBlanks reads each starter file and checks that the build refuses
+// every blank in it, so a new blank in a starter needs its line in the check.
+func TestStarterBlanks(t *testing.T) {
+	t.Parallel()
+	blank := regexp.MustCompile(`<[a-z][a-z ]*>`)
+	found := 0
+	for _, folder := range []string{"../../canon/starters", "../../canon/doc/starters"} {
+		entries, err := os.ReadDir(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			data, err := os.ReadFile(filepath.Join(folder, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			findings := starterScan(name, data)
+			for n, line := range lines(data) {
+				for _, token := range blank.FindAllString(line, -1) {
+					found++
+					want := fmt.Sprintf("%s:%d: starter placeholder %s;", name, n+1, token)
+					refused := slices.ContainsFunc(findings, func(finding string) bool { return strings.HasPrefix(finding, want) })
+					if !slices.Contains(starterFiles, name) || !refused {
+						t.Errorf("%s/%s:%d: the check misses %s", folder, name, n+1, token)
+					}
+				}
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("no blank found in the starters")
+	}
+}
+
 // The plan.md check: line width, the ideas layout, IE numbering and its
 // committed line, in Git and outside it.
 func TestPlanCheck(t *testing.T) {
@@ -722,7 +832,8 @@ func TestPlanCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, plan, committed, want string }{
-		{"starter", string(starter), "", ""},
+		// A project fills the starter's title; the starter placeholder check refuses the blank.
+		{"starter", strings.Replace(string(starter), "<repository name>", "widget", 1), "", ""},
 		// internal/gavel's TestActivePlanMove migrates a Govna plan to this text.
 		{"migrated example", "# widget Plan\n\n## Ideas To Explore\n\nHighest IE number used: 8\n\n### Deferred\n\n- IE3: Export the list of skipped files.\n\n### Open\n\n- IE8: Show skipped files in the import report.\n", "", ""},
 		{"conforming", head + "- IE1: One.\n  Two.\n", "", ""},

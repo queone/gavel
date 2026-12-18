@@ -216,12 +216,13 @@ func TestProjectCheckAbsent(t *testing.T) {
 			t.Parallel()
 			var dir string
 			var env []string
-			checks, want := scans+plan, ""
+			const blanks = "\n==> Check root files for starter placeholders\n    No starter placeholder found.\n"
+			checks, want := scans+plan+blanks, ""
 			switch stack {
 			case "go":
 				f := newMarkdownFix(t, false)
 				dir, env = f.dir, f.env
-				checks = scans + "    No plan.md; nothing to check.\n"
+				checks = scans + "    No plan.md; nothing to check.\n" + blanks
 				want = "\n==> Skip Go steps: no .go files yet\n\n" + checks
 			case "rust":
 				f := newRustFix(t, "lib")
@@ -262,7 +263,8 @@ func TestProjectCheckAbsent(t *testing.T) {
 	}
 }
 
-// Compare a full compile and install with the output captured from v0.57.0.
+// Compare a full compile and install with the output captured from v0.57.0,
+// plus the starter placeholder step that a later release added.
 func TestProjectCheckAbsentGoUtilities(t *testing.T) {
 	t.Parallel()
 	f := newGoBuildFix(t)

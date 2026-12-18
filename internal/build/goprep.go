@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -26,11 +27,82 @@ Release message must be one table-safe line.
 `
 
 // versionTarget is one file that Go prep bumps: a programVersion constant
-// in cmd/<name>/main.go or the usage line of cmd/<name>/README.md.
-type versionTarget struct{ path, kind string }
+// in cmd/<name>/main.go, the usage line of cmd/<name>/README.md, or the usage
+// line of the root README.md. name is the utility that the target belongs to.
+type versionTarget struct{ path, kind, name string }
 
-// utility is the name of the cmd/<name> folder that holds the target.
-func (t versionTarget) utility() string { return filepath.Base(filepath.Dir(t.path)) }
+// utility is the name of the target's utility.
+func (t versionTarget) utility() string { return t.name }
+
+// usageVersion returns the version on the usage line of a README target, or
+// "". The root README has a reader of its own.
+func (b *builder) usageVersion(t versionTarget) string {
+	if t.path != filepath.Join(b.dir, "README.md") {
+		return b.readmeUsageVersion(t.path, t.name)
+	}
+	data, err := os.ReadFile(t.path)
+	if err != nil {
+		return ""
+	}
+	version, _ := rootUsage(data, t.name)
+	return version
+}
+
+// atxHeading is a Markdown heading line that starts with number signs.
+// underline is a line of only equal signs or only hyphens: right after a line
+// of text it makes that line a heading, and after a blank line it is a rule.
+var (
+	atxHeading = regexp.MustCompile(`^ {0,3}#{1,6}([ \t]|$)`)
+	underline  = regexp.MustCompile(`^ {0,3}(=+|-+)[ \t]*$`)
+)
+
+// rootUsage reads a root README. It returns the version on the first line of
+// the first text block in the "### Usage" section, and that version's offset
+// in data, when the line is "<utility> v<version>"; otherwise "". The section
+// ends at the next heading, so help text that another section shows is no
+// usage line. A heading inside a fenced block is no heading. The text block
+// is the first fenced block marked text, whatever its fence, and a line may
+// end with a carriage return. It reads plain Markdown as the starters and the
+// guides write it, and no rarer form, such as an indented fence, a heading
+// with closing number signs, or a comment.
+func rootUsage(data []byte, utility string) (string, int) {
+	var block fenced
+	usage, text, prose, offset := false, false, false, 0
+	for line := range strings.SplitAfterSeq(string(data), "\n") {
+		start := offset
+		offset += len(line)
+		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		if text {
+			version, ok := strings.CutPrefix(line, utility+" v")
+			if !ok {
+				return "", 0
+			}
+			return version, start + len(utility) + 2
+		}
+		inside := block.mark != 0
+		if block.step(line) {
+			// The label is what follows the fence's own run of marks.
+			_, n, _, _ := fence(line)
+			text = usage && !inside && strings.TrimSpace(strings.TrimLeft(line, " \t")[n:]) == "text"
+			prose = false
+			continue
+		}
+		if inside {
+			continue
+		}
+		ruled := underline.MatchString(line)
+		ends := atxHeading.MatchString(line) || prose && ruled
+		prose = !ends && !ruled && strings.TrimSpace(line) != ""
+		if !ends {
+			continue
+		}
+		if usage {
+			return "", 0
+		}
+		usage = line == "### Usage"
+	}
+	return "", 0
+}
 
 // goPlan is Go prep's part of the checks before any write: the module path
 // fits the version's major, and each version target is a regular file with a
@@ -78,7 +150,7 @@ func (p *prep) goVerify() error {
 				return err
 			}
 		} else {
-			actual = b.readmeUsageVersion(t.path, t.utility())
+			actual = b.usageVersion(t)
 		}
 		if actual != p.stripped || !stableSemver(actual) {
 			return b.fail("prep: resulting %s in %s does not equal strict version %s", t.kind, t.path, p.stripped)
@@ -196,13 +268,13 @@ func (b *builder) goVersionTargets(prefix string) ([]versionTarget, string, erro
 	warning := ""
 	switch {
 	case primary != "":
-		targets = append(targets, versionTarget{primary, "programVersion"})
+		targets = append(targets, versionTarget{primary, "programVersion", base})
 		if len(secondaries) > 0 {
 			warning = fmt.Sprintf("primary cmd/%s/main.go bumped; %d secondary programVersion target(s) skipped (independent versioning, each utility owns its own version per its own AC). Skipped: %s",
 				base, len(secondaries), strings.Join(secondaries, ", "))
 		}
 	case len(mains) == 1:
-		targets = append(targets, versionTarget{mains[0], "programVersion"})
+		targets = append(targets, versionTarget{mains[0], "programVersion", filepath.Base(filepath.Dir(mains[0]))})
 	case len(mains) > 1:
 		hint := "no go.mod-derived primary cmd"
 		if base != "" {
@@ -212,15 +284,17 @@ func (b *builder) goVersionTargets(prefix string) ([]versionTarget, string, erro
 			len(mains), hint, strings.Join(mains, ", "))
 	}
 	// A bumped utility's README usage line moves with it, so the help probe
-	// keeps matching after the bump.
+	// keeps matching after the bump. So does the usage line of a root README
+	// that shows the utility's help.
 	for _, t := range slices.Clone(targets) {
-		readme := filepath.Join(b.dir, "cmd", t.utility(), "README.md")
-		if info, err := os.Stat(readme); err != nil || !info.Mode().IsRegular() {
-			continue
-		}
 		version, _ := b.extractProgramVersion(t.path, "")
-		if b.readmeUsageLine(readme) == t.utility()+" v"+version {
-			targets = append(targets, versionTarget{readme, "readmeUsage"})
+		readme := filepath.Join(b.dir, "cmd", t.name, "README.md")
+		if info, err := os.Stat(readme); err == nil && info.Mode().IsRegular() && b.readmeUsageLine(readme) == t.name+" v"+version {
+			targets = append(targets, versionTarget{readme, "readmeUsage", t.name})
+		}
+		root := versionTarget{filepath.Join(b.dir, "README.md"), "readmeUsage", t.name}
+		if info, err := os.Stat(root.path); err == nil && info.Mode().IsRegular() && version != "" && b.usageVersion(root) == version {
+			targets = append(targets, root)
 		}
 	}
 	slices.SortFunc(targets, func(x, y versionTarget) int {
@@ -278,7 +352,7 @@ func (b *builder) checkVersionPlan(targets []versionTarget, requested string) er
 				return err
 			}
 		} else {
-			current = b.readmeUsageVersion(t.path, t.utility())
+			current = b.usageVersion(t)
 		}
 		if !stableSemver(current) {
 			return b.fail("prep: %s has invalid %s %s; require strict stable SemVer", t.path, t.kind, awkQuote(current))
@@ -327,7 +401,19 @@ func (b *builder) checkReadmeUsage(targets []versionTarget, requested string) er
 // place and returns the reason it fails, or "".
 func (b *builder) bump(t versionTarget, version string) string {
 	var out []byte
-	if t.kind == "readmeUsage" {
+	if t.kind == "readmeUsage" && t.path == filepath.Join(b.dir, "README.md") {
+		// Only the version changes: every other byte of a root README stays.
+		data, err := os.ReadFile(t.path)
+		if err != nil {
+			fmt.Fprintln(b.stderr, err)
+			return "cannot read " + t.path
+		}
+		old, offset := rootUsage(data, t.name)
+		if old == "" {
+			return fmt.Sprintf("no '### Usage' text fence opening with %s v<version> in %s", t.name, t.path)
+		}
+		out = append(append(slices.Clone(data[:offset]), version...), data[offset+len(old):]...)
+	} else if t.kind == "readmeUsage" {
 		name := t.utility()
 		if !strings.HasPrefix(b.readmeUsageLine(t.path), name+" v") {
 			return fmt.Sprintf("no '### Usage' text fence opening with %s v<version> in %s", name, t.path)

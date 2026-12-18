@@ -34,13 +34,6 @@ Highest IE number used: 46
 - IE32: Check whether `swift test` runs tests in parallel by default. If not, decide whether the Swift build
   should require it, as the Go build does in `internal/build/parallel.go`.
 
-- IE45: Close three gaps that one Go project's first release showed. Go prep sets `programVersion` and the
-  usage line in `cmd/<utility>/README.md`, but not a usage block in the root `README.md`. That project kept
-  its usage block there, and its test of that block against the help output failed after the release. The
-  release runs no test on the tree that prep changed, and the last full build ran before prep at the old
-  version, so the failure shipped. The build also does not catch a starter placeholder left unfilled: that
-  project's `plan.md` shipped with the title `# <repository name> Plan`.
-
 - IE46: Give the help probe a time limit, as the version probe has 5 seconds. A utility that ignores `-h`
   and never ends hangs the build today. Decide the limit, and whether the probe then ends the utility's
   whole process group, as the version probe does.

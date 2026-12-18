@@ -26,7 +26,7 @@ func (r *release) goPreparedVersions() error {
 				return err
 			}
 		} else {
-			actual = b.readmeUsageVersion(t.path, t.utility())
+			actual = b.usageVersion(t)
 		}
 		if actual != version {
 			return b.fail("release: prepared %s in %s is %s; require %s", t.kind, t.path, awkQuote(actual), awkQuote(version))

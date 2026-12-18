@@ -406,6 +406,100 @@ func TestGoPrepLinkedTarget(t *testing.T) {
 	}
 }
 
+// TestGoPrepRootReadme bumps the usage line of a root README that shows the
+// bumped utility's help, and changes no other byte of it. Only the first line
+// of the first text block in the "### Usage" section is that line, and a root
+// README that is a link to such text stops prep before any write.
+func TestGoPrepRootReadme(t *testing.T) {
+	t.Parallel()
+	// The file has no final newline, a block of another kind first, and the
+	// same help again under a later heading.
+	const usage = "# widget\n\n### Usage\n\n```sh\n# install\ngo install example.com/widget/cmd/widget@latest\n```\n\n" +
+		"```text\nwidget v0.1.0\nA widget tool\n```\n\n## Notes\n\n```text\nwidget v0.1.0\n```"
+	const later = "# widget\n\n### Usage\n\nRun it.\n\n### Examples\n\n```text\nwidget v0.1.0\n```\n"
+	const verified = "prep: verified README usage line in README.md\n"
+	t.Run("bumped", func(t *testing.T) {
+		t.Parallel()
+		f := newGoFix(t, goModFile, "widget")
+		if filepath.Base(f.dir) == "widget" {
+			t.Fatal("the folder has the utility's name")
+		}
+		writeFiles(t, f.dir, map[string]string{"README.md": usage})
+		f.commitAll(t)
+		out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship")
+		bumps := "version bumps:\n  README.md → 1.0.0 (readmeUsage)\n  cmd/widget/README.md → 1.0.0 (readmeUsage)\n  cmd/widget/main.go → 1.0.0 (programVersion)\n"
+		if code != 0 || errOut != "" || !strings.HasPrefix(afterChecks(t, out), bumps) || f.read(t, "README.md") != usage {
+			t.Fatalf("dry run: exit %d:\n%s%s", code, out, errOut)
+		}
+		out, errOut, code = f.prep(t, nil, "v1.0.0", "ship")
+		want := strings.Replace(usage, "```text\nwidget v0.1.0", "```text\nwidget v1.0.0", 1)
+		if code != 0 || errOut != "" || !strings.Contains(out, verified) || f.read(t, "README.md") != want {
+			t.Fatalf("exit %d:\n%s%s\nREADME.md:\n%s", code, out, errOut, f.read(t, "README.md"))
+		}
+	})
+	t.Run("later heading", func(t *testing.T) {
+		t.Parallel()
+		f := newGoFix(t, goModFile, "widget")
+		writeFiles(t, f.dir, map[string]string{"README.md": later})
+		f.commitAll(t)
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		if code != 0 || errOut != "" || strings.Contains(out, verified) || f.read(t, "README.md") != later {
+			t.Fatalf("exit %d:\n%s%s\nREADME.md:\n%s", code, out, errOut, f.read(t, "README.md"))
+		}
+	})
+	t.Run("link", func(t *testing.T) {
+		t.Parallel()
+		f := newGoFix(t, goModFile, "widget")
+		outside := filepath.Join(t.TempDir(), "README.md")
+		if err := os.WriteFile(outside, []byte(usage), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(f.dir, "README.md")); err != nil {
+			t.Fatal(err)
+		}
+		f.commitAll(t)
+		before := f.state(t)
+		for _, args := range [][]string{{"-n", "v1.0.0", "ship"}, {"v1.0.0", "ship"}} {
+			out, errOut, code := f.prep(t, nil, args...)
+			want := "prep: README.md is a symbolic link or sits under one; use a regular file for README.md\n"
+			if code != 1 || afterChecks(t, out) != "" || errOut != want || f.state(t) != before || readText(outside) != usage {
+				t.Fatalf("%v: exit %d:\n%s%q", args, code, out, errOut)
+			}
+		}
+	})
+}
+
+// TestRootUsage reads the usage line of a root README: the first line of the
+// first block marked text in the "### Usage" section, whatever the fence and
+// the line ends, and nothing after the section's end.
+func TestRootUsage(t *testing.T) {
+	t.Parallel()
+	const block = "```text\nwidget v0.1.0\n```\n"
+	for _, tc := range []struct {
+		name, data string
+		found      bool
+	}{
+		{"plain", "### Usage\n\n" + block, true},
+		{"carriage returns", "# w\r\n\r\n### Usage\r\n\r\n```text\r\nwidget v0.1.0\r\nhelp\r\n```\r\n", true},
+		{"longer fence first", "### Usage\n\n````text\nwidget v0.1.0\n````\n\n" + block, true},
+		{"tilde fence", "### Usage\n\n~~~text\nwidget v0.1.0\n~~~\n", true},
+		{"heading in another block", "### Usage\n\n```sh\n# comment\n```\n\n" + block, true},
+		{"rule after a blank line", "### Usage\n\nRun it.\n\n---\n\n" + block, true},
+		{"label that only ends in text", "### Usage\n\n```~text\nwidget v9.9.9\n```\n\n" + block, true},
+		{"indented heading ends it", "### Usage\n\nRun it.\n\n ## Examples\n\n" + block, false},
+		{"underlined heading ends it", "### Usage\n\nRun it.\n\nExamples\n--------\n\n" + block, false},
+		{"heading with equal signs ends it", "### Usage\n\nRun it.\n\nExamples\n========\n\n" + block, false},
+		{"heading in a block opens none", "```md\n### Usage\n```\n\n" + block, false},
+		{"another utility", "### Usage\n\n```text\ntool v0.1.0\n```\n", false},
+		{"first text block has other text", "### Usage\n\n```text\nUsage: widget\n```\n\n" + block, false},
+	} {
+		version, offset := rootUsage([]byte(tc.data), "widget")
+		if !tc.found && version != "" || tc.found && (version != "0.1.0" || offset != strings.Index(tc.data, "0.1.0")) {
+			t.Errorf("%s: version %q at %d", tc.name, version, offset)
+		}
+	}
+}
+
 // gitObjects lists the files under .git/objects.
 func (f *relFix) gitObjects(t *testing.T) []string {
 	t.Helper()

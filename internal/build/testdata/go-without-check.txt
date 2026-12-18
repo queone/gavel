@@ -9,6 +9,9 @@
 ==> Check plan.md line width and layout
     No plan.md; nothing to check.
 
+==> Check root files for starter placeholders
+    No starter placeholder found.
+
 ==> Pin the Go toolchain from go.mod
     GOTOOLCHAIN=go1.27.0
 

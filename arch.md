@@ -349,6 +349,13 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - The Codex sandbox keeps its throwaway install folder, even for a release commit. Outside the sandbox,
   `staticcheck` still installs into the bin folder. A repository gets this rule when its pin moves to
   v0.37.0; a child on an older pin keeps the old install.
+- A starter leaves a blank for the project to fill: `<repository name>` or `<stack or platform>`. After
+  the `plan.md` check, every stack's build, a `--markdown` run, prep and its dry run fail while the root
+  `README.md`, `arch.md` or `plan.md` holds one outside backticks and outside a fenced block. Each
+  finding names the file, the line and the blank. So a new repository's first build fails until its
+  blanks are filled. No other file is read, and a starter line with no blank is not checked. The check
+  reads plain Markdown as the starters and the guides write it. On a rarer form, such as an HTML
+  comment, it can report a blank that sits in code, or miss one.
 
 ### Project checks
 
@@ -413,6 +420,14 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Go prep and release are steps in the shared path. After the Markdown checks, prep checks the module
   path, the version targets and their links. It bumps each target with the other writes and then
   verifies the README usage line. The dry run lists each bump as `<path> → <version> (<kind>)`.
+- The root `README.md` is a version target too, for a utility that prep bumps, when the first text
+  block of its `### Usage` section, before the next heading, opens with `<utility> v<current version>`.
+  Prep changes only the version on that line. Any other root `README.md` keeps its bytes, and no build
+  compares the root block with the help. The reader knows plain Markdown only. On a rarer form, such as
+  an indented fence or `### Usage ###`, it skips the bump, or bumps another help line that names the
+  current version. Prep runs no test: a later build finds a test that fails only
+  on the files prep wrote. Prep writes each target in place, so a target that is a hard link changes
+  under its other name too, and the restore command names only this one.
 - Prep refuses a version target that is a symbolic link or sits under one, before its first write and
   again just before it writes that file, as it does for `CHANGELOG.md`. Bash wrote through the link.
 - Prep and its dry run refuse a version below a `programVersion` that prep would write, before any
@@ -508,8 +523,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - `prep` first runs prep in `gavel`, and a first argument shaped like a version runs the release, both
   after the manifest check and before the build flags. They take only `vX.Y.Z`. Prep and release check that no
   `.package(path:)` in `Package.swift` and no edited package in `.build/workspace-state.json` resolves
-  into a declared child; prep runs that check between the `plan.md` check and the bare identifier
-  check. The release makes a lightweight tag.
+  into a declared child; prep runs that check between the starter placeholder check and the bare
+  identifier check. The release makes a lightweight tag.
 - After its before tree, prep checks Swift 6 and
   `Package.swift`, then runs `swift package resolve --force-resolved-versions` when `Package.resolved`
   exists, or refuses a package with dependencies and no `Package.resolved`. Prep runs no build.
@@ -518,7 +533,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The DOC build
 
-- The DOC build makes any project check's `before` call, checks bare identifiers and `plan.md`, then
+- The DOC build makes any project check's `before` call, checks bare identifiers, `plan.md` and starter
+  placeholders, then
   makes the `after` call. It has no children
   and no `Next:` line. The built-in checks write nothing. The script can write with the caller's permissions.
 - Its one flag is the tier, `-c TIER` or `--check=TIER`. One help flag alone prints the DOC usage; any other argument exits 2 with

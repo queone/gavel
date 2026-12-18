@@ -4,6 +4,38 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.74.0
+
+Decisions:
+- Go prep bumps the usage line of the root `README.md` when the first text block of its `### Usage`
+  section opens with `<utility> v<current version>`, for a utility that prep bumps. One Go project kept
+  its help there, and its own test of that block failed after its first release (the Director,
+  2026-12-18).
+- No build compares the root usage block with the help. A root `### Usage` section may hold other text,
+  and a project that keeps the help there owns that test.
+- Nothing runs the tests on the files prep wrote. A test run in prep would make every prep as long as
+  the project's tests, and would reopen the decision that no prep runs a build. The Director chose to
+  leave both as they are (2026-12-18).
+- Every stack's Markdown checks refuse a starter blank, `<repository name>` or `<stack or platform>`,
+  left in the root `README.md`, `arch.md` or `plan.md`. One project shipped with the starter title in
+  its `plan.md`. So a new repository's first build fails until its blanks are filled.
+- The root README reader and the blank check read plain Markdown as the starters and the guides write
+  it. Two review rounds found thirteen rarer forms, and no fix could cover every form without a
+  Markdown parser, which would be a new dependency. The Director put rarer forms out of scope
+  (2026-12-18).
+
+Risks:
+- A test that fails only on the files prep wrote, for a cause other than the root usage line, still
+  ships. A later build finds it. The Director accepted this risk (2026-12-18).
+- A project with a starter blank left fails its next build after the update. The message names the
+  file, the line and the blank. The Director accepted this risk (2026-12-18).
+- A root `README.md` that is a hard link changes under its other name too when prep writes it, and the
+  restore command names only this one. The same holds for every file prep writes. The Director accepted
+  this risk (2026-12-18).
+- On a rarer Markdown form, such as `### Usage ###`, an indented fence or an HTML comment, the reader
+  skips a bump or bumps another help line that names the current version, and the blank check reports
+  a blank that sits in code or misses one. The Director accepted this risk (2026-12-18).
+
 ## v0.73.0
 
 Decisions:

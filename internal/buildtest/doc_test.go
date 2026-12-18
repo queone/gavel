@@ -1,6 +1,7 @@
 package buildtest
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -23,7 +24,9 @@ func docFixture(t *testing.T) string {
 		"gavel/editing-guidelines.md": "doc/gavel/editing-guidelines.md",
 		"gavel/ac-template.md":        "gavel/ac-template.md",
 	} {
-		writeBuildFixture(t, filepath.Join(dir, name), mustRead(t, canonPath(master)), 0o644)
+		// A project fills the name in its starters; the build refuses the blank.
+		text := bytes.ReplaceAll(mustRead(t, canonPath(master)), []byte("<repository name>"), []byte("Doc project"))
+		writeBuildFixture(t, filepath.Join(dir, name), text, 0o644)
 	}
 	writeBuildFixture(t, filepath.Join(dir, "build.sh"), masterScript(t), 0o755)
 	gitCommitAll(t, dir)

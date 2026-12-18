@@ -59,6 +59,7 @@ waits for you.
   and starters, including `.gitignore`. It leaves child repositories alone, and it refuses if any
   destination exists. A new DOC project has no manifest, so start it with `gavel init doc`.
   `gavel init go`, `gavel init rust` and `gavel init swift` do the same install by name.
+  The build fails until you fill each `<...>` blank in the new `README.md`, `arch.md` and `plan.md`.
 - A root with a `gavel` agreement gets its shared files updated, as the paragraphs below say.
 - A root with an entry named `govna` is refused first, whatever else it holds. For a project on
   Govna, follow the [hand steps at v0.71.0](https://github.com/queone/gavel/blob/v0.71.0/README.md#moving-from-govna),

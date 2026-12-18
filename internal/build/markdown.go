@@ -80,6 +80,9 @@ func (b *builder) markdownChecks() error {
 	if err := b.planCheck(); err != nil {
 		return err
 	}
+	if err := b.starterCheck(); err != nil {
+		return err
+	}
 	if b.stack != "go" {
 		return nil
 	}
@@ -347,6 +350,130 @@ func (b *builder) planCheck() error {
 	}
 	fmt.Fprintf(b.stdout, "    %s\n", "plan.md lines fit and its IE items sit under ### Deferred or ### Open.")
 	return nil
+}
+
+// --- starter placeholder check ---
+
+// starterFiles are the root files that a starter makes, and
+// starterPlaceholders the blanks that a starter leaves for the project to fill.
+var (
+	starterFiles        = []string{"README.md", "arch.md", "plan.md"}
+	starterPlaceholders = []string{"<repository name>", "<stack or platform>"}
+)
+
+// starterCheck fails when a root file still holds a starter's placeholder.
+func (b *builder) starterCheck() error {
+	b.step("==> Check root files for starter placeholders")
+	var findings []string
+	for _, name := range starterFiles {
+		path := filepath.Join(b.dir, name)
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("starter placeholder check: reading %s failed; make %s readable and retry", name, name)
+		}
+		findings = append(findings, starterScan(name, data)...)
+	}
+	if len(findings) > 0 {
+		for _, finding := range findings {
+			fmt.Fprintf(b.stdout, "    %s\n", finding)
+		}
+		return fmt.Errorf("starter placeholder check found %d issue(s)", len(findings))
+	}
+	fmt.Fprintf(b.stdout, "    %s\n", "No starter placeholder found.")
+	return nil
+}
+
+// listStart is the first line of a list item.
+var listStart = regexp.MustCompile(`^[ \t]*([-*+]|[0-9]{1,9}[.)])([ \t]|$)`)
+
+// starterScan returns a finding for each placeholder on each line of one
+// file, outside a fenced block and outside backticks. A code span may run
+// over the lines of one paragraph, so the scan reads a paragraph at a time; a
+// blank line, a fence line, a heading and a new list item each end one. It
+// reads plain Markdown as the starters and the guides write it, and no rarer
+// form.
+func starterScan(rel string, data []byte) []string {
+	var findings, para []string
+	var block fenced
+	first := 0
+	flush := func() {
+		for i, prose := range strings.Split(outsideCode(strings.Join(para, "\n")), "\n") {
+			for _, placeholder := range starterPlaceholders {
+				if strings.Contains(prose, placeholder) {
+					findings = append(findings, fmt.Sprintf("%s:%d: starter placeholder %s; replace it with this project's own text", rel, first+i+1, placeholder))
+				}
+			}
+		}
+		para = nil
+	}
+	for n, line := range lines(data) {
+		if block.step(line) || block.mark != 0 || strings.TrimSpace(line) == "" {
+			flush()
+			continue
+		}
+		heading := atxHeading.MatchString(line)
+		if heading || listStart.MatchString(line) {
+			flush()
+		}
+		if len(para) == 0 {
+			first = n
+		}
+		if para = append(para, line); heading {
+			flush()
+		}
+	}
+	flush()
+	return findings
+}
+
+// outsideCode returns text without its code spans. A run of backticks opens
+// a span that the next run of the same length closes; a run with no such
+// partner stays as text. A backslash outside a span takes the next character
+// with it, so a backtick after one backslash is text and after two it opens a
+// span. One backtick stands for each span, with the span's line ends, so the
+// text on its two sides does not join and each line keeps its number.
+func outsideCode(text string) string {
+	run := func(i int) int {
+		n := 0
+		for i+n < len(text) && text[i+n] == '`' {
+			n++
+		}
+		return n
+	}
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		if text[i] == '\\' && i+1 < len(text) && (text[i+1] == '`' || text[i+1] == '\\') {
+			out.WriteString(text[i : i+2])
+			i += 2
+			continue
+		}
+		n := run(i)
+		if n == 0 {
+			out.WriteByte(text[i])
+			i++
+			continue
+		}
+		end := -1
+		for j := i + n; j < len(text) && end < 0; j++ {
+			if m := run(j); m == n {
+				end = j + m
+			} else if m > 0 {
+				j += m - 1
+			}
+		}
+		if end < 0 {
+			out.WriteString(text[i : i+n])
+			i += n
+			continue
+		}
+		out.WriteByte('`')
+		out.WriteString(strings.Repeat("\n", strings.Count(text[i:end], "\n")))
+		i = end
+	}
+	return out.String()
 }
 
 var (

@@ -99,7 +99,7 @@ func TestGoBump(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"cmd/none/main.go": "package main\n", "cmd/locked/main.go": goMain("0.1.0")})
 	b := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{})
-	if got := b.bump(versionTarget{filepath.Join(dir, "cmd/none/main.go"), "programVersion"}, "1.0.0"); got != "cannot locate the version literal" {
+	if got := b.bump(versionTarget{filepath.Join(dir, "cmd/none/main.go"), "programVersion", "none"}, "1.0.0"); got != "cannot locate the version literal" {
 		t.Fatalf("no literal: %q", got)
 	}
 	if os.Geteuid() == 0 {
@@ -109,13 +109,13 @@ func TestGoBump(t *testing.T) {
 	if err := os.Chmod(locked, 0o444); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.bump(versionTarget{locked, "programVersion"}, "1.0.0"); got != "write failed: "+locked {
+	if got := b.bump(versionTarget{locked, "programVersion", "locked"}, "1.0.0"); got != "write failed: "+locked {
 		t.Fatalf("read-only: %q", got)
 	}
 	if err := os.Chmod(locked, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.bump(versionTarget{locked, "programVersion"}, "1.0.0"); got != "" {
+	if got := b.bump(versionTarget{locked, "programVersion", "locked"}, "1.0.0"); got != "" {
 		t.Fatalf("writable: %q", got)
 	}
 	if data, _ := os.ReadFile(locked); string(data) != goMain("1.0.0") {
