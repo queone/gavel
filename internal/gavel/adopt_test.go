@@ -3,6 +3,7 @@ package gavel
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -86,12 +87,129 @@ func TestUpdateInstalls(t *testing.T) {
 	if status != 2 || out != "" {
 		t.Fatal(status, out)
 	}
-	for _, want := range []string{"go mod init <module-path>", "cargo init --lib --vcs none", "swift package init --type empty", "gavel init doc"} {
+	for _, want := range []string{"for a Go project run gavel init go <module-path>;", "cargo init --lib --vcs none", "swift package init --type empty", "gavel init doc"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("missing %q in %q", want, stderr)
 		}
 	}
 	unchanged(t, dir, before)
+}
+
+// toolPath sets PATH to a folder that holds git and, when script is not
+// empty, a go that runs it. With no script, no go is found.
+func toolPath(t *testing.T, git, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	must(t, os.Symlink(git, filepath.Join(bin, "git")))
+	if script != "" {
+		must(t, os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"+script+"\n"), 0755))
+	}
+	t.Setenv("PATH", bin)
+}
+
+// TestInitGoModule checks init go MODULE-PATH: with the real Go it creates
+// go.mod and then writes what init go writes beside a go.mod. Each refusal
+// gives its own reason and leaves the root as it was, since Go runs only
+// after every check has passed.
+//
+//gavel:serial it changes the working folder and the environment
+func TestInitGoModule(t *testing.T) {
+	plain := relative(t, fresh(t, t.TempDir(), "go"))
+	dir := repo(t, t.TempDir())
+	t.Chdir(dir)
+	if status, out, stderr := runOut(t, "init", "go", "example.com/widget"); status != 0 || out != "" || stderr != "" {
+		t.Fatalf("%d %q %q", status, out, stderr)
+	}
+	got := relative(t, dir)
+	if first, _, _ := strings.Cut(get(t, dir, "go.mod"), "\n"); first != "module example.com/widget" {
+		t.Fatalf("go.mod opens with %q", first)
+	}
+	if len(got) != len(plain) {
+		t.Fatalf("init wrote %d paths beside a go.mod, %d with a module path", len(plain), len(got))
+	}
+	for path, state := range plain {
+		if path != "go.mod" && got[path] != state {
+			t.Errorf("%s differs from init go's", path)
+		}
+	}
+
+	git, err := exec.LookPath("git")
+	must(t, err)
+	// Go's own words for a path that it refuses, which init must pass on whole.
+	refuse := exec.Command("go", "mod", "init", "a b")
+	refuse.Dir = t.TempDir()
+	refused, err := refuse.CombinedOutput()
+	if err == nil || len(refused) == 0 {
+		t.Fatalf("go mod init accepted a path with a space: %q", refused)
+	}
+	const module, usage = "example.com/widget", "expected init go [MODULE-PATH], init rust, init swift or init doc\n"
+	link := func(dir string) { must(t, os.Symlink("missing", filepath.Join(dir, "go.mod"))) }
+	for _, tc := range []struct {
+		name  string
+		setup func(dir string)
+		args  []string
+		want  string
+	}{
+		{"go.mod exists", func(dir string) { put(t, dir, "go.mod", "module example.com/mine\n") },
+			[]string{"go", module}, "ROOT/go.mod already exists; run gavel init go with no module path\n"},
+		{"go.mod is a folder", func(dir string) { must(t, os.Mkdir(filepath.Join(dir, "go.mod"), 0755)) },
+			[]string{"go", module}, "ROOT: go.mod is not a regular file; remove it, then in that folder run gavel init go <module-path>\n"},
+		{"go.mod is a dangling link", link,
+			[]string{"go", module}, "ROOT: go.mod is not a regular file; remove it, then in that folder run gavel init go <module-path>\n"},
+		{"another stack", func(dir string) { put(t, dir, "Cargo.toml", "") },
+			[]string{"go", module}, "ROOT: found Cargo.toml, which names rust; run gavel init rust\n"},
+		{"two other stacks", func(dir string) { put(t, dir, "Cargo.toml", ""); put(t, dir, "Package.swift", "") },
+			[]string{"go", module}, "ROOT: found Cargo.toml and Package.swift; keep the manifest of one stack\n"},
+		{"a destination exists", func(dir string) { put(t, dir, ".gitignore", "mine\n") },
+			[]string{"go", module}, "ROOT/.gitignore already exists\n"},
+		{"an agreement exists", func(dir string) { put(t, dir, contract, "mine\n") },
+			[]string{"go", module}, "ROOT/AGENTS.md already exists\n"},
+		{"an earlier guide folder", func(dir string) { must(t, os.Mkdir(filepath.Join(dir, "govna"), 0755)) },
+			[]string{"go", module}, "ROOT/govna: gavel reads no govna folder; "},
+		{"no Git root", func(dir string) { must(t, os.RemoveAll(filepath.Join(dir, ".git"))) },
+			[]string{"go", module}, "ROOT: expected Git root\n"},
+		{"empty path", func(string) {}, []string{"go", ""}, "invalid module path \"\"\n"},
+		{"option as path", func(string) {}, []string{"go", "-modfile=x.mod"}, "invalid module path \"-modfile=x.mod\"\n"},
+		{"Go refuses the path", func(string) {}, []string{"go", "a b"},
+			"ROOT: go mod init a b: exit status 1\n" + strings.TrimRight(string(refused), "\n") + "\n"},
+		// Rust, Swift and DOC take no second argument, and init creates no manifest for them.
+		{"rust with an argument", func(string) {}, []string{"rust", "widget"}, usage},
+		{"swift with an argument", func(string) {}, []string{"swift", "widget"}, usage},
+		{"doc with an argument", func(string) {}, []string{"doc", "widget"}, usage},
+		{"three arguments", func(string) {}, []string{"go", module, "more"}, usage},
+		// The last two change PATH, which stays for the rest of the test.
+		{"Go writes no go.mod", func(string) { toolPath(t, git, "exit 0") }, []string{"go", module},
+			"ROOT: go mod init example.com/widget left no regular go.mod\n"},
+		{"no go on PATH", func(string) { toolPath(t, git, "") }, []string{"go", module},
+			"ROOT: gavel cannot create go.mod: exec: \"go\": executable file not found in $PATH\n"},
+	} {
+		dir := repo(t, t.TempDir())
+		put(t, dir, "notes.txt", "keep")
+		tc.setup(dir)
+		before := snapshot(t, dir)
+		t.Chdir(dir)
+		wd, err := os.Getwd()
+		must(t, err)
+		status, out, stderr := runOut(t, append([]string{"init"}, tc.args...)...)
+		if stderr = strings.ReplaceAll(stderr, wd, "ROOT"); status != 2 || out != "" || !strings.HasPrefix(stderr, tc.want) {
+			t.Errorf("%s: %d %q %q", tc.name, status, out, stderr)
+		}
+		unchanged(t, dir, before)
+	}
+
+	// When Go leaves a second manifest, init names both and writes none of its own files.
+	toolPath(t, git, ": > go.mod; : > Cargo.toml")
+	dir = repo(t, t.TempDir())
+	t.Chdir(dir)
+	wd, err := os.Getwd()
+	must(t, err)
+	if status, out, stderr := runOut(t, "init", "go", module); status != 2 || out != "" ||
+		stderr != wd+": found go.mod and Cargo.toml; keep the manifest of one stack\n" {
+		t.Fatalf("%d %q %q", status, out, stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, contract)); err == nil {
+		t.Fatal("init wrote the agreement after Go left two manifests")
+	}
 }
 
 // TestRuleNamesHeading ties the agreement's rule on a request to run gavel

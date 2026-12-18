@@ -93,7 +93,8 @@ func TestScriptFromV047(t *testing.T) {
 func TestInitNeedsManifest(t *testing.T) {
 	v := current(t)
 	for _, tc := range []struct{ stack, file, want string }{
-		{"go", "", "no go.mod; in that folder, run go mod init <module-path>, then rerun gavel init go\n"},
+		{"go", "", "no go.mod; in that folder, run gavel init go <module-path>\n"},
+		{"go", "go.mod/", "go.mod is not a regular file; remove it, then in that folder run gavel init go <module-path>\n"},
 		{"rust", "", "no Cargo.toml; in that folder, run cargo init --lib --vcs none, then rerun gavel init rust\n"},
 		{"swift", "", "no Package.swift; in that folder, run swift package init --type empty, then rerun gavel init swift\n"},
 		{"rust", "Cargo.toml/", "Cargo.toml is not a regular file; remove it, then in that folder run cargo init --lib --vcs none and rerun gavel init rust\n"},

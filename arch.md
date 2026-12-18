@@ -290,11 +290,21 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   finds it before it routes help, prep, the release or the build. More than one stops every command with
   exit 1 and names them. A manifest is a regular file, links followed, so a dangling link or a folder
   with a manifest's name is none. Drift and update count manifests with the same function and also
-  refuse more than one. `gavel init` refuses a Go, Rust or Swift project until its manifest exists and
-  prints the command that creates it: `go mod init <module-path>`, `cargo init --lib --vcs none` or
-  `swift package init --type empty`, which write no `.gitignore`. It also refuses a manifest of another
-  stack, and `gavel init doc` refuses any manifest. `gavel update` refuses a Go, Rust or Swift project
-  from before v0.48.0 that has no manifest, in the same way.
+  refuse more than one. `gavel init rust` and `gavel init swift` refuse a root with no manifest and print
+  the command that creates it: `cargo init --lib --vcs none` or `swift package init --type empty`, which
+  write no `.gitignore`. `gavel init go` with no module path refuses a root with no `go.mod` and names
+  `gavel init go <module-path>`. Each also refuses a manifest of another stack, and `gavel init doc`
+  refuses any manifest. `gavel update` refuses a Go, Rust or Swift project from before v0.48.0 that has
+  no manifest, and prints the command that creates it. For Go that is `go mod init <module-path>`, since
+  init refuses a root with an agreement.
+- `gavel init go MODULE-PATH` creates `go.mod` itself. It makes every check of `gavel init go`, except
+  that the root must hold no entry named `go.mod`, of any type. For a `go.mod` that is a manifest it
+  names `gavel init go` with no module path. It refuses an empty module path and one that starts with
+  `-`. Each of these refusals exits 2 and writes nothing. Then it runs
+  `go mod init MODULE-PATH` in the root, so Go picks the `go` line and judges the path. With no `go` on
+  `PATH`, or when Go fails, it exits 2 with the reason and writes none of its own files. After Go, it
+  checks that `go.mod` is a regular file and writes its files; a write that fails then leaves `go.mod`.
+  Only `go` takes a module path, since the Rust and Swift commands need no input and choose a project shape.
 - The pin moves only in a release that changes the code under `internal/build`. When `gavel`
   builds itself, the step "Check the launcher's gavel pin" reads the pin from `canon/build.sh`. If
   that tag exists, the non-test files under `internal/build`, untracked and ignored ones too,
@@ -531,8 +541,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - `gavel update` reads the state of each root, and checks every root before it writes to any.
 - A root with no `AGENTS.md` is a new repository. Update writes there what `gavel init` writes for the
   stack that the root manifest names, with each refusal of init. A file that it creates skips the Git
-  checks. With no manifest it exits 2 and names the commands that create one and `gavel init doc`, since
-  only that command starts a DOC project.
+  checks. With no manifest it exits 2 and names `gavel init go <module-path>`, the commands that create a
+  Rust or Swift manifest, and `gavel init doc`, since only that command starts a DOC project.
 - A root with an entry named `govna`, of any type, holds the earlier guide folder: Govna's, or that of a
   `gavel` release before v0.16.0. The check follows no link. It comes after the checks of the root's
   path (a folder, a Git root, one role in the run) and before every check of its files. `gavel update` and `gavel init` exit 2 there with one line that names the hand steps in

@@ -39,8 +39,9 @@ waits for you.
 
 `gavel update` reads the state of the Git root:
 
-- A root with no `AGENTS.md` is a new repository. For Go, Rust or Swift, create the manifest first:
-  `go mod init <module-path>`, `cargo init --lib --vcs none` or `swift package init --type empty`.
+- A root with no `AGENTS.md` is a new repository. Start a Go project that has no `go.mod` with
+  `gavel init go <module-path>`, which creates `go.mod` and then installs. For Rust or Swift, create the manifest first:
+  `cargo init --lib --vcs none` or `swift package init --type empty`.
   The manifest names the stack. Update installs the agreement, guides, executable Bash build script
   and starters, including `.gitignore`. It leaves child repositories alone, and it refuses if any
   destination exists. A new DOC project has no manifest, so start it with `gavel init doc`.

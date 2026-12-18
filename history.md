@@ -4,6 +4,29 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.69.0
+
+Decisions:
+- `gavel init go MODULE-PATH` creates `go.mod` and then installs. In a new, empty repository,
+  `gavel init go` refused until an agent ran `go mod init` by hand, so a new Go project took two
+  commands (the Director, 2026-12-18).
+- Init runs `go mod init` itself, after every check has passed and before its own writes. Go writes
+  the file, so Go picks the `go` line and judges the module path. Init refuses only an empty path and
+  one that starts with `-`.
+- With a module path, init refuses a root that holds an entry named `go.mod`, as it refuses each
+  file that it would create.
+- Rust and Swift keep the refusal that prints the command. Those commands need no input, and they
+  choose a project shape, a library or an empty package (the Director, 2026-12-18).
+- In a new repository, the refusals of `gavel init go` and `gavel update` name
+  `gavel init go <module-path>`. `gavel update` takes no module path. Its refusal of an older Go
+  project with no `go.mod` still names `go mod init <module-path>`, since init refuses a root with an
+  agreement.
+
+Risks:
+- A write that fails after `go mod init` leaves `go.mod` and the files already written.
+- A Go setting that sends `go mod init` elsewhere, such as `-modfile` in `GOFLAGS`, is not checked
+  first. Init stops when the root has no regular `go.mod` afterwards, and leaves what Go wrote.
+
 ## v0.68.0
 
 Decisions:

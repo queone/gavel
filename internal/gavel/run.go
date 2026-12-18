@@ -68,12 +68,14 @@ type steps struct {
 
 type run struct {
 	version, command string
-	index            catalog
-	out, errOut      io.Writer
-	status           int
-	pending          []destination
-	seen             map[string]string
-	byHand           []steps
+	// module is the module path of init go MODULE-PATH, which creates go.mod.
+	module      string
+	index       catalog
+	out, errOut io.Writer
+	status      int
+	pending     []destination
+	seen        map[string]string
+	byHand      []steps
 }
 
 func (r *run) fail(err error) {
@@ -222,7 +224,13 @@ func (r *run) project(dir, stack string) {
 		}
 	}
 	if r.command == "init" || r.command == "update" {
-		if err := checkManifest(dir, stack, r.command); err != nil {
+		// With a module path, init creates the manifest that it otherwise requires.
+		if r.module != "" {
+			err = checkNoModule(dir)
+		} else {
+			err = checkManifest(dir, stack, r.command)
+		}
+		if err != nil {
 			r.fail(err)
 			return
 		}
@@ -291,8 +299,15 @@ func (r *run) execute(args []string) {
 	}
 	switch r.command {
 	case "init":
-		if len(args) != 1 || !slices.Contains(stacks, args[0]) {
-			r.fail(errors.New("expected init go, init rust, init swift or init doc"))
+		switch {
+		case len(args) == 2 && args[0] == "go":
+			if args[1] == "" || strings.HasPrefix(args[1], "-") {
+				r.fail(fmt.Errorf("invalid module path %q", args[1]))
+				return
+			}
+			r.module = args[1]
+		case len(args) != 1 || !slices.Contains(stacks, args[0]):
+			r.fail(errors.New("expected init go [MODULE-PATH], init rust, init swift or init doc"))
 			return
 		}
 		r.project(root, args[0])
@@ -336,6 +351,12 @@ func (r *run) execute(args []string) {
 			}
 		}
 		if r.status != 0 {
+			return
+		}
+	}
+	if r.module != "" {
+		if err := modInit(root, r.module); err != nil {
+			r.fail(err)
 			return
 		}
 	}

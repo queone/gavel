@@ -78,10 +78,59 @@ func newStack(dir string) (string, error) {
 	}
 	var create []string
 	for _, m := range manifest.Files {
-		create = append(create, m.Create)
+		if m.Stack != "go" {
+			create = append(create, m.Create)
+		}
 	}
-	return "", fmt.Errorf("%s: no AGENTS.md and no manifest; for a code project run %s or %s in that folder, then rerun gavel update; for a documentation-only project run gavel init doc there",
-		dir, strings.Join(create[:len(create)-1], ", "), create[len(create)-1])
+	return "", fmt.Errorf("%s: no AGENTS.md and no manifest; in that folder, for a Go project run %s; for Rust or Swift run %s, then rerun gavel update; for a documentation-only project run gavel init doc",
+		dir, initGo, strings.Join(create, " or "))
+}
+
+// initGo is the one command that starts a Go project: init creates go.mod.
+const initGo = "gavel init go <module-path>"
+
+// checkNoModule refuses init go MODULE-PATH unless the root holds no entry
+// named go.mod, of any type, and no manifest of another stack: Go creates
+// the file, as init creates each of its own.
+func checkNoModule(dir string) error {
+	found, err := manifest.Stack(dir)
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	path := filepath.Join(dir, "go.mod")
+	_, err = os.Lstat(path)
+	switch {
+	case found == "go":
+		return fmt.Errorf("%s already exists; run gavel init go with no module path", path)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	case err == nil || found != doc:
+		// An entry that is no manifest, or the manifest of another stack.
+		return checkManifest(dir, "go", "init")
+	}
+	return nil
+}
+
+// modInit creates go.mod with Go itself, which picks the go line and judges
+// the module path. It runs after every check of the run and before any write.
+func modInit(dir, module string) error {
+	tool, err := exec.LookPath("go")
+	if err != nil {
+		return fmt.Errorf("%s: gavel cannot create go.mod: %w", dir, err)
+	}
+	cmd := exec.Command(tool, "mod", "init", module)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s: go mod init %s: %w\n%s", dir, module, err, strings.TrimRight(string(out), "\n"))
+	}
+	stack, err := manifest.Stack(dir)
+	if err == nil && stack != "go" {
+		err = fmt.Errorf("go mod init %s left no regular go.mod", module)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	return nil
 }
 
 func children(dir string) ([]string, error) {
@@ -111,7 +160,8 @@ func children(dir string) ([]string, error) {
 
 // checkManifest refuses init or update unless the manifests at dir's root
 // name stack, so the manifest alone names a project's stack. For a missing
-// manifest it names the command that creates it.
+// manifest it names the command that creates it, which for init go is init
+// itself with a module path.
 func checkManifest(dir, stack, command string) error {
 	found, err := manifest.Stack(dir)
 	if err != nil {
@@ -120,6 +170,7 @@ func checkManifest(dir, stack, command string) error {
 	if found == stack {
 		return nil
 	}
+	byInit := command == "init" && stack == "go"
 	if command == "init" {
 		command += " " + stack
 	}
@@ -128,8 +179,14 @@ func checkManifest(dir, stack, command string) error {
 			if m.Stack != stack {
 				continue
 			}
-			if _, err := os.Lstat(filepath.Join(dir, m.File)); err == nil {
+			_, err := os.Lstat(filepath.Join(dir, m.File))
+			switch {
+			case err == nil && byInit:
+				return fmt.Errorf("%s: %s is not a regular file; remove it, then in that folder run %s", dir, m.File, initGo)
+			case err == nil:
 				return fmt.Errorf("%s: %s is not a regular file; remove it, then in that folder run %s and rerun gavel %s", dir, m.File, m.Create, command)
+			case byInit:
+				return fmt.Errorf("%s: no %s; in that folder, run %s", dir, m.File, initGo)
 			}
 			return fmt.Errorf("%s: no %s; in that folder, run %s, then rerun gavel %s", dir, m.File, m.Create, command)
 		}

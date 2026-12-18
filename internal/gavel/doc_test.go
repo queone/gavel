@@ -87,7 +87,7 @@ Highest IE number used: 0
 		t.Fatalf("check after init: %v\n%s", err, out)
 	}
 	invoke(t, 2, "init", doc)
-	if out := invoke(t, 2, "init", "perl"); !strings.Contains(out, "init go, init rust, init swift or init doc") {
+	if out := invoke(t, 2, "init", "perl"); !strings.Contains(out, "init go [MODULE-PATH], init rust, init swift or init doc") {
 		t.Fatal(out)
 	}
 	unchanged(t, dir, clean)
