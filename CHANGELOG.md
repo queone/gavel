@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.76.0 | The agreement keeps direction for several changes in a tracked file (AC75) |
 | 0.75.0 | The agreement keeps each rule's parts when instructions are shortened (AC74) |
 | 0.74.0 | Prep bumps the root usage line; the build refuses a starter blank (AC73) |
 | 0.73.0 | Probes run each utility in an empty folder and environment (AC72); plan ideas |

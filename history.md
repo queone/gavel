@@ -4,6 +4,29 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.76.0
+
+Decisions:
+- The agreement gains one rule in `## Plan`: write the Director's direction for more than one change's
+  plan in `arch.md` itself. The DOC master says `plan.md`, since a DOC project has no `arch.md`. In one
+  project, a document set the direction for twelve changes in a row. It sat in the root folder, in a
+  file of its own, and git did not track it. It was lost, and later work drifted from it (the Director,
+  2026-12-18).
+- The rule has 12 words. A wording of 33 words kept a file of its own, with a link from `arch.md` and a
+  read before each plan; the Director found it too long. The short rule gives up such a file as the
+  only home of direction. Git tracks `arch.md`, and the agent searches it before each plan, so the rule
+  needs no link and no git command.
+- The rule is in the agreement, not in the plan template. The template shapes one plan, and direction
+  is not a plan.
+- Govna keeps roadmap decisions in `plan.md` and has no rule for a document of its own. A review by a
+  session with no project contract loaded left no Medium or High on either form of the rule.
+
+Risks:
+- A search of `arch.md` for a change's terms can miss a recorded point. The Director accepted this risk
+  (2026-12-18).
+- No rule shows a point that no plan has started. An idea in `plan.md` for each point shows it, when
+  the Director asks for one. The Director accepted this risk (2026-12-18).
+
 ## v0.75.0
 
 Decisions:

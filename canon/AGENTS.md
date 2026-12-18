@@ -30,6 +30,7 @@ Edit local sections below those headings here.
 - Treat a request for a change that needs an AC as approval to write that AC.
 - Work on one AC at a time: start the next only after the Director has reviewed the result of the current one.
 - When a request needs more than one AC, write the first and name the others for the Director, one line each.
+- Write the Director's direction for more than one AC in `arch.md` itself.
 - Search `arch.md`, `history.md`, and `plan.md` for the paths, commands, and terms the change touches before
   you write the AC.
 - Treat each decision recorded in `history.md` as settled until the Director reopens it.
