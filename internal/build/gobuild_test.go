@@ -108,8 +108,15 @@ build)
     : >"$FAKE_TRACE.ran"
     bash -c "$FAKE_BUILD_RUN"
   fi
-  cat >"$output" <<EOF
-#!/bin/bash
+  # A probe passes the utility no variable of the build, so the fake build
+  # writes those that the utility reads into it.
+  {
+    printf '#!/bin/bash\n'
+    for v in PATH FAKE_TRACE VERSION_FIXTURE FAKE_HELP_SIGNAL PROBE_PIDS FINISH_PROBE; do
+      [ -z "${!v+x}" ] || printf 'export %s=%q\n' "$v" "${!v}"
+    done
+  } >"$output"
+  cat >>"$output" <<EOF
 if [ "\${1:-}" = --version ]; then
   if [ -n "\${VERSION_FIXTURE:-}" ]; then exec "\$VERSION_FIXTURE" '$target'; fi
   printf 'version $target\n' >>"\$FAKE_TRACE"

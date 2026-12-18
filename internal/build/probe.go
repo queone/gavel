@@ -28,14 +28,29 @@ func (b *builder) probeDir(kind string) (string, error) {
 	return os.MkdirTemp(root, "gavel-"+kind+".")
 }
 
-// probeCwd returns the folder a probe runs in: the probe's own folder for a
-// Swift product, as the Swift build always did, and the package root for the
-// other stacks.
-func (b *builder) probeCwd(probe string) string {
-	if b.stack == "swift" {
-		return probe
+// probeNote ends the message of a probe whose utility did not run cleanly.
+const probeNote = "; the probe runs in an empty folder with only HOME, TMPDIR and PATH set, each to that folder"
+
+// probeRoom makes the empty folder name in the probe workspace dir for one
+// run of a utility, and returns it with that run's whole environment. The run
+// works in the folder, so a utility that acts in place of answering writes
+// its home, temporary and working files there, and finds no other variable
+// and no program by name. The files that capture its output stay outside it.
+// kind names the probe in the error, which is the whole message after the
+// utility's name. PATH cannot hold a folder whose path has its separator: the
+// entry would split into folders that are not empty, so no run starts there.
+func probeRoom(dir, name, kind string) (string, []string, error) {
+	room, err := filepath.Abs(filepath.Join(dir, name))
+	if err == nil && strings.ContainsRune(room, os.PathListSeparator) {
+		return "", nil, fmt.Errorf("cannot run the %s probe: its folder %s holds a colon, which PATH cannot carry; set TMPDIR to a path with no colon and rerun ./build.sh", kind, goQuote(room))
 	}
-	return b.dir
+	if err == nil {
+		err = os.Mkdir(room, 0o700)
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("create %s probe workspace: check temporary-directory permissions and retry", kind)
+	}
+	return room, []string{"HOME=" + room, "TMPDIR=" + room, "PATH=" + room}, nil
 }
 
 // versionMatches reports whether out is exactly want and a newline. For the
@@ -69,8 +84,12 @@ func (b *builder) validateVersion(binary, utility, declared string) error {
 	if outErr != nil || errErr != nil {
 		return fmt.Errorf("utility %s: --version probe failed to report its status", utility)
 	}
+	room, env, err := probeRoom(dir, "run", "version")
+	if err != nil {
+		return fmt.Errorf("utility %s: %v", utility, err)
+	}
 	cmd := exec.Command(binary, "--version")
-	cmd.Dir, cmd.Env = b.probeCwd(dir), b.env
+	cmd.Dir, cmd.Env = room, env
 	cmd.Stdout, cmd.Stderr = outFile, errFile
 	cmd.SysProcAttr = ownGroup()
 	b.mu.Lock()
@@ -102,21 +121,21 @@ func (b *builder) validateVersion(binary, utility, declared string) error {
 		b.mu.Unlock()
 		if timedOut {
 			<-done
-			return fmt.Errorf("utility %s: --version timed out after 5 seconds", utility)
+			return fmt.Errorf("utility %s: --version timed out after 5 seconds%s", utility, probeNote)
 		}
 		code = b.exitCode(cmd, err, true)
 	}
 	want := utility + " v" + declared
 	if code != 0 {
-		return fmt.Errorf("utility %s: --version failed with exit status %d; implement --version to print %s", utility, code, want)
+		return fmt.Errorf("utility %s: --version failed with exit status %d; implement --version to print %s%s", utility, code, want, probeNote)
 	}
 	out, _ := os.ReadFile(stdout)
 	if !versionMatches(string(out), utility, want, b.worktree) {
-		return fmt.Errorf("utility %s: --version output %s; expected exactly %s on stdout; print the v form and rebuild",
-			utility, goQuote(strings.ReplaceAll(string(out), "\n", " ")), goQuote(want))
+		return fmt.Errorf("utility %s: --version output %s; expected exactly %s on stdout; print the v form and rebuild%s",
+			utility, goQuote(strings.ReplaceAll(string(out), "\n", " ")), goQuote(want), probeNote)
 	}
 	if info, err := os.Stat(stderr); err != nil || info.Size() > 0 {
-		return fmt.Errorf("utility %s: --version wrote diagnostics to stderr; write only %s to stdout", utility, want)
+		return fmt.Errorf("utility %s: --version wrote diagnostics to stderr; write only %s to stdout%s", utility, want, probeNote)
 	}
 	return nil
 }
@@ -132,22 +151,30 @@ var bareURL = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Z
 // module is the URL that line 3 names, without a scheme; an empty module, for
 // Swift, checks only the form of line 3.
 func (b *builder) validateHelp(binary, utility, declared, module, readme string, onlyRegular bool) error {
-	fail := func(msg string) error { return fmt.Errorf("utility %s: %s", utility, msg) }
+	// A fault in what the utility did or printed ends with the note, since the
+	// folder and the three variables can be its cause. A fault of the build's
+	// own files does not.
+	plain := func(msg string) error { return fmt.Errorf("utility %s: %s", utility, msg) }
+	fail := func(msg string) error { return plain(msg + probeNote) }
 	dir, err := b.probeDir("help")
 	if err != nil {
-		return fail("create help probe workspace: check temporary-directory permissions and retry")
+		return plain("create help probe workspace: check temporary-directory permissions and retry")
 	}
 	defer os.RemoveAll(dir)
 	var outputs [][]byte
 	for i, flag := range []string{"-h", "-?", "--help"} {
+		room, env, err := probeRoom(dir, fmt.Sprint("run", i), "help")
+		if err != nil {
+			return plain(err.Error())
+		}
 		out, errOut := filepath.Join(dir, fmt.Sprint("out", i)), filepath.Join(dir, fmt.Sprint("err", i))
 		outFile, err1 := os.Create(out)
 		errFile, err2 := os.Create(errOut)
 		if err1 != nil || err2 != nil {
-			return fail("create help probe workspace: check temporary-directory permissions and retry")
+			return plain("create help probe workspace: check temporary-directory permissions and retry")
 		}
 		cmd := b.command(binary, flag)
-		cmd.Dir = b.probeCwd(dir)
+		cmd.Dir, cmd.Env = room, env
 		cmd.Stdout, cmd.Stderr = outFile, errFile
 		runErr := b.run(cmd)
 		outFile.Close()
@@ -248,7 +275,7 @@ func (b *builder) validateHelp(binary, utility, declared, module, readme string,
 	}
 	data, err := readRegular(path)
 	if err != nil {
-		return fail(readme + " must be a readable regular file; fix or remove it and retry")
+		return plain(readme + " must be a readable regular file; fix or remove it and retry")
 	}
 	if !bytes.Equal(usageBlock(data), help) {
 		return fail(readme + " '### Usage' text block differs from the help; paste the plain help output there")

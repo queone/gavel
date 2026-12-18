@@ -45,6 +45,11 @@ if [[ $1 == build && -f src/main.rs ]]; then
   done
   cp "$compiled" "$CARGO_TARGET_DIR/release/sample"
   chmod +x "$CARGO_TARGET_DIR/release/sample"
+  # A probe passes the utility no variable of the build, so the fake build
+  # saves those that the utility reads beside it.
+  for v in PATH HELP HELP_Q BEHAVIOR BREAK_DECL PROBE_PIDS PROBE_VERSION FEATURED_VERSION FEATURED_HELP; do
+    [ -z "${!v+x}" ] || printf 'export %s=%q\n' "$v" "${!v}"
+  done > "$CARGO_TARGET_DIR/release/sample.env"
 fi
 if [[ $1 == install ]]; then
   root='' bin='' prev='' featured=''
@@ -63,8 +68,10 @@ fi
 
 // sampleBin answers --version as BEHAVIOR says, -? with HELP_Q when set, and
 // prints HELP for any other argument. A hang leaves a child that ignores TERM
-// and writes its PID to PROBE_PIDS. --help empties BREAK_DECL when set.
-const sampleBin = `#!/bin/sh
+// and writes its PID to PROBE_PIDS. --help empties BREAK_DECL when set. It
+// reads each variable from the file that the fake cargo saved beside it.
+const sampleBin = `#!/bin/bash
+[ ! -f "$0.env" ] || . "$0.env"
 if [ "$1" = --help ] && [ -n "${BREAK_DECL:-}" ]; then
   printf 'fn main() {}\n' > "$BREAK_DECL"
 fi
@@ -541,7 +548,8 @@ func TestRustVersionProbe(t *testing.T) {
 
 // featuredBin stands in for a utility compiled with every feature: it prints
 // FEATURED_VERSION and FEATURED_HELP in place of the sample's.
-const featuredBin = `#!/bin/sh
+const featuredBin = `#!/bin/bash
+[ ! -f "$0.env" ] || . "$0.env"
 if [ "$1" = --version ]; then
   echo "${FEATURED_VERSION:-sample v1.2.3}"
   exit 0

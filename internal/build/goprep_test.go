@@ -21,7 +21,7 @@ import (
 // each in brackets, to GO_LOG.args. GO_BAD_VERSION, GO_DIRTY and
 // GO_REVISION inject faults. With GO_BLOCK, a build makes that file, then
 // waits for GO_BLOCK.go.
-const goFake = `#!/bin/sh
+const goFake = `#!/bin/bash
 printf '%s|%s\n' "${GOTOOLCHAIN:-}" "$*" >>"$GO_LOG"
 case "$1" in
 mod) exec "$REAL_GO" "$@" ;;
@@ -49,7 +49,15 @@ build)
   revision=${GO_REVISION:-$(git rev-parse HEAD)}
   modified=false
   [ -z "${GO_DIRTY:-}" ] || modified=true
-  printf '#!/bin/sh\n# vcs.revision=%s\n# vcs.modified=%s\nname=%s version=%s\n. "$FAKE_UTILITY"\n' "$revision" "$modified" "$name" "$version" >"$out"
+  # A probe passes the utility no variable of the build, so the fake build
+  # writes those that the utility reads into it.
+  {
+    printf '#!/bin/bash\n# vcs.revision=%s\n# vcs.modified=%s\n' "$revision" "$modified"
+    for v in PATH FAKE_UTILITY GO_HANG HELP_README HELP_FAIL; do
+      [ -z "${!v+x}" ] || printf 'export %s=%q\n' "$v" "${!v}"
+    done
+    printf 'name=%s version=%s\n. "$FAKE_UTILITY"\n' "$name" "$version"
+  } >"$out"
   chmod +x "$out" ;;
 version)
   [ "$2" = -m ] || exit 2
@@ -577,8 +585,8 @@ func TestGoReleaseUtilities(t *testing.T) {
 	for _, tc := range []struct{ name, want string }{
 		{"readme dangling link", ""},
 		{"readme folder", ""},
-		{"readme differs", "utility extra: cmd/extra/README.md '### Usage' text block differs from the help; paste the plain help output there\n"},
-		{"readme made by the probe", "utility extra: cmd/extra/README.md '### Usage' text block differs from the help; paste the plain help output there\n"},
+		{"readme differs", "utility extra: cmd/extra/README.md '### Usage' text block differs from the help; paste the plain help output there" + emptyNote + "\n"},
+		{"readme made by the probe", "utility extra: cmd/extra/README.md '### Usage' text block differs from the help; paste the plain help output there" + emptyNote + "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -630,8 +638,8 @@ func TestGoReleaseRefusals(t *testing.T) {
 		{"prepared version", "release: prepared programVersion in DIR/cmd/widget/main.go is \"1.0.1\"; require \"1.0.0\"\n"},
 		{"declined", "release aborted\n"},
 		{"changed after approval", "release: candidate tree changed after approval; nothing was staged\n"},
-		{"utility hang", "utility widget: --version timed out after 5 seconds\n" + after},
-		{"utility version", "utility widget: --version output \"widget v9.9.9 \"; expected exactly \"widget v1.0.0\" on stdout; print the v form and rebuild\n" + after},
+		{"utility hang", "utility widget: --version timed out after 5 seconds" + emptyNote + "\n" + after},
+		{"utility version", "utility widget: --version output \"widget v9.9.9 \"; expected exactly \"widget v1.0.0\" on stdout; print the v form and rebuild" + emptyNote + "\n" + after},
 		{"dirty tree", "release: require clean committed HEAD before compilation\n" + after},
 		{"dirty record", "release: compiled widget build information is dirty\n" + after},
 		{"other commit", "release: compiled widget does not identify committed HEAD\n" + after},
@@ -670,7 +678,7 @@ func TestGoReleaseRefusals(t *testing.T) {
 			}
 			head, index := f.git(t, "rev-parse", "HEAD"), f.git(t, "ls-files", "--stage")
 			out, errOut, code := f.release(t, input, approved, extra, append([]string{"v1.0.0", "ship", "--tree=" + tree}, args...)...)
-			if code != 1 || !strings.HasSuffix(errOut, strings.ReplaceAll(tc.want, "DIR", f.dir)) {
+			if code != 1 || !strings.HasSuffix(errOut, strings.ReplaceAll(tc.want, "DIR/", f.dir+"/")) {
 				t.Fatalf("exit %d:\n%s%q", code, out, errOut)
 			}
 			committed := strings.HasSuffix(tc.want, after)

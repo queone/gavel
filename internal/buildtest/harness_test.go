@@ -505,8 +505,13 @@ build)
     reported_version=9.9.9
   fi
   mkdir -p "$(dirname "$output")"
-  cat >"$output" <<EOF
-#!/bin/bash
+  # A probe passes the utility no variable of the build, so the fake build
+  # writes the one that the utility reads into it.
+  {
+    printf '#!/bin/bash\n'
+    [ -z "${FAKE_TRACE+x}" ] || printf 'export FAKE_TRACE=%q\n' "$FAKE_TRACE"
+  } >"$output"
+  cat >>"$output" <<EOF
 if [ "\${1:-}" = --version ]; then
   if [ -n "\${FAKE_TRACE:-}" ]; then printf 'version $utility\n' >>"\${FAKE_TRACE}"; fi
   printf '$utility v$reported_version\n'

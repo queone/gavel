@@ -51,6 +51,11 @@ release)
   mkdir -p "$scratch/release"
   for name in $PRODUCTS; do
     cp "$SAMPLE_BIN" "$scratch/release/$name"
+    # A probe passes the product no variable of the build, so the fake build
+    # saves those that the product reads beside it.
+    for v in PATH HELP PROBES VERSIONS BREAK_ARTIFACT BEHAVIOR PROBE_PIDS BAD_HELP; do
+      [ -z "${!v+x}" ] || printf 'export %s=%q\n' "$v" "${!v}"
+    done > "$scratch/release/$name.env"
     chmod "${PRODUCT_MODE:-0755}" "$scratch/release/$name"
   done
   ;;
@@ -65,7 +70,8 @@ esac
 // PID to PROBE_PIDS. Any other flag prints HELP with NAME replaced by the
 // product's name, with a trailing period on line 2 for BAD_HELP. --help
 // makes the product BREAK_ARTIFACT names unreadable as an executable.
-const swiftProductBin = `#!/bin/sh
+const swiftProductBin = `#!/bin/bash
+[ ! -f "$0.env" ] || . "$0.env"
 name=${0##*/}
 echo "$name $1 $(pwd -P)" >> "$PROBES"
 [ ! -f Package.swift ] || exit 8
@@ -639,18 +645,25 @@ func TestSwiftHelpCheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Each probe runs in its own folder inside the build's scratch folder.
+			// Each run of a probe has its own folder, inside the probe's folder in
+			// the build's scratch folder.
+			seen := map[string]bool{}
 			for line := range strings.Lines(f.read(t, f.probes)) {
 				fields := strings.SplitN(strings.TrimSuffix(line, "\n"), " ", 3)
 				kind := "gavel-help."
 				if len(fields) == 3 && fields[1] == "--version" {
 					kind = "gavel-version."
 				}
-				if len(fields) != 3 || fields[2] == root || filepath.Dir(filepath.Dir(fields[2])) != tmp ||
-					!strings.HasPrefix(filepath.Base(filepath.Dir(fields[2])), "gavel-swift-build.") ||
-					!strings.HasPrefix(filepath.Base(fields[2]), kind) {
-					t.Fatalf("a probe ran outside its probe folder: %q", line)
+				if len(fields) != 3 {
+					t.Fatalf("a probe left no record: %q", line)
 				}
+				probe := filepath.Dir(fields[2])
+				if fields[2] == root || seen[fields[2]] || filepath.Dir(filepath.Dir(probe)) != tmp ||
+					!strings.HasPrefix(filepath.Base(filepath.Dir(probe)), "gavel-swift-build.") ||
+					!strings.HasPrefix(filepath.Base(probe), kind) || !strings.HasPrefix(filepath.Base(fields[2]), "run") {
+					t.Fatalf("a probe ran outside its own folder: %q", line)
+				}
+				seen[fields[2]] = true
 			}
 		})
 	}

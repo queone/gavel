@@ -4,6 +4,45 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.73.0
+
+Decisions:
+- Each run of a utility probe, `--version`, `-h`, `-?` and `--help`, gets a new empty folder as its
+  working folder, in every stack and in the Go release. A utility that ignored `-h` acted for real on
+  the Director's Mac with the build's whole environment (the Director, 2026-12-18).
+- A probe run gets only `HOME`, `TMPDIR` and `PATH`. If the other variables stayed, a moved `HOME` would
+  not move a set `XDG_CONFIG_HOME`, and a token in the environment would stay in reach.
+- `PATH` is the run's empty folder. A compiled utility needs no `PATH` to print help. With `/usr/bin:/bin`
+  a utility that acts still finds `git`, `rm` and `curl`, and an unset or empty `PATH` makes the system
+  search a default path or the working folder.
+- Go and Rust probes run in that folder, not in the package root, so a utility that acts on its working
+  folder does not change the repository.
+- A probe refuses, before it starts the utility, when the path of its run folder holds a colon. `PATH`
+  would split that path into folders that are not empty. The message names the folder and says to set
+  `TMPDIR` to a path with no colon. The other choice, a `PATH` of `/dev/null` in that case, would break
+  the rule that the three variables name the run's folder (the Director, 2026-12-18).
+- A build in a temporary folder with a colon now stops at the first probe, so the refusal of the
+  `after` call for the same reason is no longer reached through a build with a utility. That check stays.
+- A probe that fails for what the utility did or printed ends its message with a note on the empty
+  folder and the three variables, since they can be the cause.
+- No canon rule changes: the build now does the job, so no guide tells a utility to print help first.
+- The idea on a Go project's first release is a separate, later change. A time limit for the help probe
+  is a new plan idea.
+
+Risks:
+- This is no sandbox. A utility that calls a program by its full path, writes to a full path or to one
+  with `..`, reads the home folder from the user database, or uses the network still acts. The Director
+  accepted this risk (2026-12-18).
+- A utility that acts only inside the run's folder, prints correct help and exits 0 passes its probe.
+  The Director accepted this risk (2026-12-18).
+- The help probe has no time limit. A utility that ignores `-h` and never ends still hangs the build.
+  The Director accepted this risk (2026-12-18).
+- A utility whose help needs a variable, a file in the home folder or the package root, or a program on
+  `PATH` fails its first build after the update. Its project fixes it to print help first. The Director
+  accepted this risk (2026-12-18).
+- A build of a project with a utility is refused while `TMPDIR` holds a colon. It is hard to fix only
+  where the one writable temporary path holds a colon. The Director accepted this cost (2026-12-18).
+
 ## v0.72.0
 
 Decisions:

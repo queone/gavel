@@ -317,6 +317,17 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   the caller's `GOTOOLCHAIN`.
 - When the help check covers a utility's README, it skips it only when it is absent. A README that is
   not a readable regular file, such as a folder, a pipe or a broken link, fails the build and is named.
+- The version and help probes give a utility nothing of the build's, in every stack and in the Go
+  release. Each of the four runs, `--version`, `-h`, `-?` and `--help`, works in a new empty folder of
+  its own, with only `HOME`, `TMPDIR` and `PATH` set, each to that folder. A utility that acts in place
+  of answering then writes its home and working files there, and finds no other variable, and no
+  program by name while the folder is empty. The files that capture its output are outside the folder,
+  and the build tries to remove it with them. A run that exits nonzero or writes to standard error fails
+  with a message that names the empty folder and the three variables. This is no sandbox: a full path,
+  a path with `..`, the user database and the network stay in reach, and a utility that acts only in
+  the folder and still prints correct help passes. The help probe has no time limit. When the path of
+  a run's folder holds a colon, `PATH` would split it into folders that are not empty. The probe then
+  fails before it starts the utility, names the folder, and says to set `TMPDIR` to a path with no colon.
 - Install writes each utility to a temporary file beside its destination, then renames it.
 - The Go build's format step runs `go fmt ./...`, lists each file it rewrote under `Formatted files:` and
   goes on, as the `go fix` step does. It prints the messages `go fmt` writes to standard error, which
@@ -375,7 +386,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   the binary that the build validated. In Rust it is the release build's, compiled with every
   feature, which `cargo install` copies. That
   folder is first on `PATH` in that call. When its path holds a colon, which `PATH` cannot carry,
-  the build refuses the `after` call with exit 1 and names `TMPDIR`. Every other call has no such variable and the
+  the build refuses the `after` call with exit 1 and names `TMPDIR`. A build with such a temporary
+  folder stops earlier, at the first probe, for the same reason. Every other call has no such variable and the
   caller's `PATH`, where a command may be an older version. The build drops an inherited
   `GAVEL_CHECK_BIN`, so no step and no child sees one. The `after` call runs after any install and
   before any `Next:` line, so a failed check leaves permanent installs in place.
@@ -432,7 +444,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   a utility and no `repository` fails. The build checks `src/bin/<utility>/README.md` by the
   utility's name, when that file exists, wherever the utility is declared.
 - In a project with a utility, the release build compiles with every feature, as `cargo install`
-  does, and the version and help probes run that binary. A README `### Usage` block must then show
+  does, and the version and help probes run that binary, each run in its own empty folder as in the Go
+  build. A README `### Usage` block must then show
   the help with every feature on. `cargo install` has the same features, profile and target folder,
   so it compiles nothing and copies that binary while its inputs stay the same. The build records a digest of each binary it
   probes. When the binary in its target folder differs after the install, the build exits 1, names
@@ -482,7 +495,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   only for its form: a host with a dot, no scheme, and an optional `/<path>`.
   `<executable target path>/README.md` is checked when it exists and that target builds one product.
   Products that share a target print different names on line 1, so their README is not checked; each
-  product's help still is. The version and help probes run in the probe folder, not the package root.
+  product's help still is. As in every stack, each probe run works in its own empty folder, not the
+  package root.
 - The build checks for a release commit, as the Go build does, after the format check and again just
   before install. A release commit installs into `SWIFT_BIN_HOME`, or `~/.local/bin`. Any other build
   installs into the Go build's private folder. Install first makes a name-collision probe in the

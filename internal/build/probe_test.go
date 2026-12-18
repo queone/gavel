@@ -2,11 +2,236 @@ package build
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
+
+// emptyNote is how a probe's message ends when its utility did not run cleanly.
+const emptyNote = "; the probe runs in an empty folder with only HOME, TMPDIR and PATH set, each to that folder"
+
+// recorderName is the name of a link to the test binary. Run through that
+// link, the binary is a utility that records what each probe run gives it. A
+// shell script cannot stand in: a shell adds variables of its own.
+const recorderName = "probe-recorder"
+
+func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == recorderName {
+		recordProbe()
+	}
+	os.Exit(m.Run())
+}
+
+// recordProbe adds one line to the file beside the link: the flag, the
+// working folder, the number of entries in it, whether HOME, TMPDIR and PATH
+// each name that folder, and the name of every variable. It then answers as
+// widget v1.2.3 does. It ends without the exit hooks of a test binary, which
+// can write to standard error.
+func recordProbe() {
+	cwd, _ := os.Getwd()
+	entries, err := os.ReadDir(".")
+	here, _ := os.Stat(".")
+	same := err == nil
+	var names []string
+	for _, entry := range os.Environ() {
+		name, value, _ := strings.Cut(entry, "=")
+		names = append(names, name)
+		if info, err := os.Stat(value); err != nil || !os.SameFile(info, here) {
+			same = false
+		}
+	}
+	slices.Sort(names)
+	line := fmt.Sprintf("%s\t%s\t%d\t%t\t%s\n", os.Args[1], cwd, len(entries), same, strings.Join(names, ","))
+	file, err := os.OpenFile(os.Args[0]+".log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err == nil {
+		_, err = file.WriteString(line)
+		file.Close()
+	}
+	if err != nil {
+		syscall.Exit(3)
+	}
+	if os.Args[1] == "--version" {
+		os.Stdout.WriteString("widget v1.2.3\n")
+	} else {
+		os.Stdout.WriteString(conformingHelp)
+	}
+	syscall.Exit(0)
+}
+
+// TestProbeRoom checks what a utility gets in each of the four runs of the
+// probes: a folder of its own that is empty and is no part of the package,
+// and the variables HOME, TMPDIR and PATH alone, each naming that folder. The
+// build removes the folders.
+func TestProbeRoom(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stack := range []string{"go", "swift"} {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			dir, tool, tmp := t.TempDir(), t.TempDir(), t.TempDir()
+			recorder := filepath.Join(tool, recorderName)
+			if err := os.Symlink(exe, recorder); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			b := fixtureBuilder(dir, []string{"TMPDIR=" + tmp, "PATH=/usr/bin:/bin", "HOME=" + dir, "XDG_CONFIG_HOME=" + dir,
+				"PROBE_TOKEN=secret"}, &stdout, &stderr)
+			b.stack = stack
+			module := "example.com/widget"
+			if stack == "swift" {
+				module = ""
+			}
+			if err := b.validateVersion(recorder, "widget", "1.2.3"); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.validateHelp(recorder, "widget", "1.2.3", module, "", false); err != nil {
+				t.Fatal(err)
+			}
+			root, err := physical(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			log, err := os.ReadFile(recorder + ".log")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var flags []string
+			seen := map[string]bool{}
+			for line := range strings.Lines(string(log)) {
+				fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+				if len(fields) != 5 {
+					t.Fatalf("record %q", line)
+				}
+				flag, cwd := fields[0], fields[1]
+				flags = append(flags, flag)
+				if fields[2] != "0" || fields[3] != "true" || fields[4] != "HOME,PATH,TMPDIR" {
+					t.Errorf("%s: %s entries, the three name the folder: %s, variables %s", flag, fields[2], fields[3], fields[4])
+				}
+				if seen[cwd] || cwd == root || strings.HasPrefix(cwd, root+"/") {
+					t.Errorf("%s ran in %s, which is the package's or another run's", flag, cwd)
+				}
+				seen[cwd] = true
+				if _, err := os.Lstat(cwd); !os.IsNotExist(err) {
+					t.Errorf("%s: the folder %s remains", flag, cwd)
+				}
+			}
+			if !slices.Equal(flags, []string{"--version", "-h", "-?", "--help"}) {
+				t.Fatalf("runs %q", flags)
+			}
+			if left, _ := filepath.Glob(filepath.Join(tmp, "*")); len(left) != 0 || stdout.Len()+stderr.Len() != 0 {
+				t.Fatalf("left %v, output %q%q", left, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+// TestProbeActs runs the help probe on a utility that ignores -h and acts: it
+// writes in its home, in its working folder and in the config folder that its
+// environment names, then runs git. The caller's home, config folder and
+// package stay as they were, the utility sees neither the config variable nor
+// a token, and finds no git, so the probe fails and says where it ran.
+func TestProbeActs(t *testing.T) {
+	t.Parallel()
+	const acting = "#!/bin/sh\nd=${0%/*}\n[ \"${1:-}\" != --version ] || { echo widget v1.2.3; exit 0; }\n" +
+		"printf '%s|%s' \"${XDG_CONFIG_HOME-unset}\" \"${PROBE_TOKEN-unset}\" >\"$d/seen\"\n" +
+		": >\"$HOME/home-marker\"\n: >work-marker\n" +
+		"[ -z \"${XDG_CONFIG_HOME-}\" ] || : >\"$XDG_CONFIG_HOME/config-marker\"\n" +
+		"git --version >/dev/null\nstatus=$?\nprintf '%s' \"$status\" >\"$d/status\"\nexit \"$status\"\n"
+	home, config, dir, tool, tmp := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	binary := filepath.Join(tool, "widget")
+	if err := os.WriteFile(binary, []byte(acting), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The build's PATH holds a git that runs, so only the probe's PATH hides it.
+	programs := t.TempDir()
+	if err := os.WriteFile(filepath.Join(programs, "git"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	b := fixtureBuilder(dir, []string{"TMPDIR=" + tmp, "PATH=" + programs, "HOME=" + home, "XDG_CONFIG_HOME=" + config,
+		"PROBE_TOKEN=secret"}, &stdout, &stderr)
+	if err := b.validateVersion(binary, "widget", "1.2.3"); err != nil {
+		t.Fatal(err)
+	}
+	err := b.validateHelp(binary, "widget", "1.2.3", "example.com/widget", "", false)
+	if want := "utility widget: -h exited 127 or wrote to stderr; print the help on stdout and exit 0" + emptyNote; err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+	if seen, status := readText(filepath.Join(tool, "seen")), readText(filepath.Join(tool, "status")); seen != "unset|unset" || status != "127" {
+		t.Fatalf("the utility saw %q and git ended with %q", seen, status)
+	}
+	for _, folder := range []string{home, config, dir, tmp} {
+		if left := folderNames(t, folder); len(left) != 0 {
+			t.Errorf("the run left %v", left)
+		}
+	}
+}
+
+// folderNames returns the name of each entry in dir. It reads the folder
+// itself, so no character in its path is taken as a pattern.
+func folderNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// TestProbeColon gives each probe a temporary folder whose path holds a
+// colon. PATH would split that path into folders that are not empty, so
+// neither probe starts the utility, each names the folder and TMPDIR, and
+// nothing remains. The same utility passes both probes in a folder with no colon.
+func TestProbeColon(t *testing.T) {
+	t.Parallel()
+	dir, tool := t.TempDir(), t.TempDir()
+	marker := filepath.Join(tool, "ran")
+	binary := filepath.Join(tool, "widget")
+	const script = "#!/bin/sh\nprintf '%s\\n' \"$1\" >>\"${0%/*}/ran\"\n[ \"$1\" != --version ] || { echo widget v1.2.3; exit 0; }\n" +
+		"/bin/cat <<'EOF'\n" + conformingHelp + "EOF\n"
+	if err := os.WriteFile(binary, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(t.TempDir(), "tmp:dir")
+	if err := os.Mkdir(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	probes := func(tmp string) (output string, version, help error) {
+		var stdout, stderr bytes.Buffer
+		b := fixtureBuilder(dir, []string{"TMPDIR=" + tmp, "PATH=/usr/bin:/bin"}, &stdout, &stderr)
+		version = b.validateVersion(binary, "widget", "1.2.3")
+		help = b.validateHelp(binary, "widget", "1.2.3", "example.com/widget", "", false)
+		return stdout.String() + stderr.String(), version, help
+	}
+	output, version, help := probes(tmp)
+	const remedy = `" holds a colon, which PATH cannot carry; set TMPDIR to a path with no colon and rerun ./build.sh`
+	for _, tc := range []struct {
+		err          error
+		kind, folder string
+	}{{version, "version", "run"}, {help, "help", "run0"}} {
+		start := "utility widget: cannot run the " + tc.kind + ` probe: its folder "` + tmp + "/gavel-" + tc.kind + "."
+		if tc.err == nil || !strings.HasPrefix(tc.err.Error(), start) || !strings.HasSuffix(tc.err.Error(), "/"+tc.folder+remedy) {
+			t.Errorf("%s probe: got %v", tc.kind, tc.err)
+		}
+	}
+	if left := folderNames(t, tmp); exists(marker) || len(left) != 0 || output != "" {
+		t.Fatalf("the utility ran %q, left %v, output %q", readText(marker), left, output)
+	}
+	if _, version, help := probes(t.TempDir()); version != nil || help != nil || readText(marker) != "--version\n-h\n-?\n--help\n" {
+		t.Fatalf("a folder with no colon: %v, %v, ran %q", version, help, readText(marker))
+	}
+}
 
 // Only the gavel utility in gavel's own build accepts the +dirty label that a
 // changed checkout prints.
@@ -44,9 +269,10 @@ func TestHelpDefects(t *testing.T) {
 	t.Parallel()
 	// The stub prints the file help for -h, -? and --help, and help-q in
 	// place of it for -? when that file exists.
-	const helpStub = "#!/bin/sh\nd=$(dirname \"$0\")\ncase \"${1:-}\" in\n" +
-		"'-?') [ -f \"$d/help-q\" ] && exec cat \"$d/help-q\"; exec cat \"$d/help\" ;;\n" +
-		"-h|--help) exec cat \"$d/help\" ;;\nesac\nexit 2\n"
+	// A probe gives the stub no PATH with a program on it, so it names cat in full.
+	const helpStub = "#!/bin/sh\nd=${0%/*}\ncase \"${1:-}\" in\n" +
+		"'-?') [ -f \"$d/help-q\" ] && exec /bin/cat \"$d/help-q\"; exec /bin/cat \"$d/help\" ;;\n" +
+		"-h|--help) exec /bin/cat \"$d/help\" ;;\nesac\nexit 2\n"
 	swap := func(old, new string) string { return strings.Replace(conformingHelp, old, new, 1) }
 	for _, tc := range []struct {
 		name, module, help, helpQ, readme, stub, want string
@@ -123,10 +349,11 @@ func TestVersionProbeStatus(t *testing.T) {
 		mode         os.FileMode
 		want         string
 	}{
-		{"missing", "", 0, "utility widget: --version failed with exit status 127; implement --version to print widget v1.2.3"},
-		{"not executable", "#!/bin/sh\necho widget v1.2.3\n", 0o644, "utility widget: --version failed with exit status 126; implement --version to print widget v1.2.3"},
-		{"signal", "#!/bin/sh\nkill -TERM $$\n", 0o755, "utility widget: --version failed with exit status 143; implement --version to print widget v1.2.3"},
-		{"exit status", "#!/bin/sh\nexit 7\n", 0o755, "utility widget: --version failed with exit status 7; implement --version to print widget v1.2.3"},
+		{"missing", "", 0, "utility widget: --version failed with exit status 127; implement --version to print widget v1.2.3" + emptyNote},
+		{"not executable", "#!/bin/sh\necho widget v1.2.3\n", 0o644, "utility widget: --version failed with exit status 126; implement --version to print widget v1.2.3" + emptyNote},
+		{"signal", "#!/bin/sh\nkill -TERM $$\n", 0o755, "utility widget: --version failed with exit status 143; implement --version to print widget v1.2.3" + emptyNote},
+		{"exit status", "#!/bin/sh\nexit 7\n", 0o755, "utility widget: --version failed with exit status 7; implement --version to print widget v1.2.3" + emptyNote},
+		{"stderr", "#!/bin/sh\necho widget v1.2.3\necho noise >&2\n", 0o755, "utility widget: --version wrote diagnostics to stderr; write only widget v1.2.3 to stdout" + emptyNote},
 		{"no input", "#!/bin/sh\nread line && exit 9\necho widget v1.2.3\n", 0o755, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -652,8 +652,10 @@ func TestProjectCheckBinName(t *testing.T) {
 	}
 }
 
-// PATH cannot hold a folder whose path has a colon, so the build refuses the
-// after call with one message, after the install, and removes its folders.
+// PATH cannot hold a folder whose path has a colon. A build in such a
+// temporary folder stops at the first probe with one message: it installs
+// nothing, makes no after call, and removes its folders. The after call has
+// the same refusal of its own for the folder of this run's utilities.
 func TestProjectCheckBinColon(t *testing.T) {
 	t.Parallel()
 	f := newGoBuildFix(t)
@@ -665,11 +667,16 @@ func TestProjectCheckBinColon(t *testing.T) {
 	putCheck(t, f.dir, "#!/bin/sh\n[ \"$1\" = after ] || exit 0\n: >\"$CHECK_MARKER\"\n", 0o755)
 	out, errOut, code := f.build(t, []string{"TMPDIR=" + tmp, "CHECK_MARKER=" + marker})
 	left, _ := filepath.Glob(filepath.Join(tmp, "*"))
-	if code != 1 || exists(marker) || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "holds a colon; set TMPDIR") ||
+	if code != 1 || exists(marker) || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "cannot run the version probe: its folder ") ||
+		!strings.Contains(errOut, "holds a colon, which PATH cannot carry; set TMPDIR") ||
 		!strings.Contains(errOut, filepath.Join(tmp, "gavel-go-build.")) || len(left) != 0 ||
-		!exists(filepath.Join(f.private(t), "alpha")) || strings.Contains(out, "Next:") ||
-		!regexp.MustCompile(`\n    check after +[0-9]+\.[0-9]s  failed\n`).MatchString(out) {
+		exists(filepath.Join(f.private(t), "alpha")) || strings.Contains(out, "Next:") {
 		t.Fatalf("exit %d, left %v:\n%s%s", code, left, out, errOut)
+	}
+	b := fixtureBuilder(f.dir, f.env, &bytes.Buffer{}, &bytes.Buffer{})
+	b.checkBin = filepath.Join(tmp, checkBinName)
+	if _, err := b.checkEnv("after"); err == nil || !strings.Contains(err.Error(), goQuote(b.checkBin)+" holds a colon; set TMPDIR") {
+		t.Fatalf("the after call's environment: %v", err)
 	}
 	if out, errOut, code := f.build(t, []string{"CHECK_MARKER=" + marker}); code != 0 || !exists(marker) {
 		t.Fatalf("a folder with no colon: exit %d:\n%s%s", code, out, errOut)

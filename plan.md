@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 44
+Highest IE number used: 46
 
 ### Deferred
 
@@ -17,9 +17,6 @@ Highest IE number used: 44
   as a standalone trial on one direct batch, and measure Director turns, rework, and added rules and commands
   (moved from Govna's plan, the Director, 2026-12-14).
 
-- IE32: Check whether `swift test` runs tests in parallel by default. If not, decide whether the Swift build
-  should require it, as the Go build does in `internal/build/parallel.go`.
-
 - IE39: Add build checks that probe `TOOL CMD --help` for each command, and that match the options in
   `Usage` with the `Options` rows. First settle a command inventory, single-command utilities, a
   `help` command, stdin and option shorthand. Deferred until a later catch: a named mistake that
@@ -32,9 +29,18 @@ Highest IE number used: 44
   run alone, and would accept a call that the run never reaches. Deferred until a project's check
   tests run one at a time by mistake.
 
-- IE40: Run the help and version probes with `HOME` and `TMPDIR` set to the probe folder and a bare `PATH`,
-  so a utility that ignores `-h` fails instead of acting. One adopter's first build ran a utility that
-  treated `-h` as a normal run, and the probe made real changes on the Director's Mac. Decide what `PATH`
-  a utility needs only to print help. Deferred until the adopter round ends.
-
 ### Open
+
+- IE32: Check whether `swift test` runs tests in parallel by default. If not, decide whether the Swift build
+  should require it, as the Go build does in `internal/build/parallel.go`.
+
+- IE45: Close three gaps that one Go project's first release showed. Go prep sets `programVersion` and the
+  usage line in `cmd/<utility>/README.md`, but not a usage block in the root `README.md`. That project kept
+  its usage block there, and its test of that block against the help output failed after the release. The
+  release runs no test on the tree that prep changed, and the last full build ran before prep at the old
+  version, so the failure shipped. The build also does not catch a starter placeholder left unfilled: that
+  project's `plan.md` shipped with the title `# <repository name> Plan`.
+
+- IE46: Give the help probe a time limit, as the version probe has 5 seconds. A utility that ignores `-h`
+  and never ends hangs the build today. Decide the limit, and whether the probe then ends the utility's
+  whole process group, as the version probe does.

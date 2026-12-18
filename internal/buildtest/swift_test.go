@@ -84,8 +84,10 @@ describe)
 release)
   mkdir -p "$scratch/release"
   for name in $PRODUCTS; do
-    cat > "$scratch/release/$name" <<'PRODUCT'
-#!/bin/sh
+    # A probe passes the product no variable of the build, so the fake build
+    # writes the one that the product reads into it.
+    printf '#!/bin/bash\nexport TRACE=%q\n' "$TRACE" > "$scratch/release/$name"
+    cat >> "$scratch/release/$name" <<'PRODUCT'
 name=${0##*/}
 echo "$name $*" >> "$TRACE"
 [ "$#" = 1 ] || exit 7

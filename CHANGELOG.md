@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.73.0 | Probes run each utility in an empty folder and environment (AC72); plan ideas |
 | 0.72.0 | Update drops the history step; README drops the Govna move guide (AC71) |
 | 0.71.0 | Install prints a step to read the agreement and get reviews (AC70) |
 | 0.70.0 | Prep refuses a version below the declared one (AC69); fix README step |
