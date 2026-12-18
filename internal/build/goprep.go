@@ -267,7 +267,8 @@ func (b *builder) readmeUsageVersion(path, utility string) string {
 }
 
 // checkVersionPlan is _prep_validate_version_plan: each target holds a strict
-// version that differs from the requested one.
+// version that differs from the requested one. A programVersion above the
+// requested version also stops prep, which would write the lower one over it.
 func (b *builder) checkVersionPlan(targets []versionTarget, requested string) error {
 	for _, t := range targets {
 		current := ""
@@ -284,6 +285,17 @@ func (b *builder) checkVersionPlan(targets []versionTarget, requested string) er
 		}
 		if current == requested {
 			return b.fail("prep: %s %s already equals requested version %s", t.path, t.kind, requested)
+		}
+		if t.kind == "programVersion" && lowerVersion(requested, current) {
+			// A lower programVersion alone fails the README usage check, and one
+			// equal to the requested version fails the check above.
+			lower := "first lower programVersion there"
+			readme := filepath.Join(filepath.Dir(t.path), "README.md")
+			if info, err := os.Stat(readme); err == nil && info.Mode().IsRegular() {
+				lower += ", and the usage line in " + b.rel(readme) + ","
+			}
+			return b.fail("prep: v%s is below programVersion %s in %s; use a version above v%s, or %s below %s",
+				requested, current, b.rel(t.path), current, lower, requested)
 		}
 	}
 	return nil

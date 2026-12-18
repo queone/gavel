@@ -260,6 +260,89 @@ func TestRustPrepEqual(t *testing.T) {
 	})
 }
 
+// TestLowerVersion checks that versions compare part by part as numbers, of
+// any length.
+func TestLowerVersion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"0.9.0", "0.10.0", true},
+		{"0.10.0", "0.9.0", false},
+		{"0.4.0", "0.4.0", false},
+		{"0.4.0", "0.4.1", true},
+		{"1.0.0", "0.99.99", false},
+		{"0.99.99", "1.0.0", true},
+		{"0.9.0", "0.010.0", true},
+		{"0.9.0", "0.008.0", false},
+		{"0.0.18446744073709551616", "0.0.18446744073709551617", true},
+		{"0.0.18446744073709551617", "0.0.18446744073709551616", false},
+	} {
+		if got := lowerVersion(tc.a, tc.b); got != tc.want {
+			t.Errorf("lowerVersion(%q, %q) = %v", tc.a, tc.b, got)
+		}
+	}
+}
+
+// TestRustPrepLower checks that prep and its dry run refuse a version below
+// the one in Cargo.toml before any write and any cargo call, and that each
+// way out in the refusal works: the declared version, or a lower manifest.
+func TestRustPrepLower(t *testing.T) {
+	t.Parallel()
+	const refusal = "prep: v0.9.0 is below the version 0.10.0 in Cargo.toml; use v0.10.0 or a higher version, or first lower the version there to 0.9.0 or below\n"
+	declare := func(t *testing.T, version string) *relFix {
+		f := newRustPrepFix(t, "lib")
+		writeFiles(t, f.dir, map[string]string{"Cargo.toml": strings.Replace(rustPrepManifest, "0.1.0", version, 1)})
+		f.commitAll(t)
+		return f
+	}
+	fixture := func(t *testing.T) *relFix { return declare(t, "0.10.0") }
+	passes := func(t *testing.T, f *relFix, version string) {
+		t.Helper()
+		if out, errOut, code := f.prep(t, nil, "v"+version, "ship"); code != 0 || errOut != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		if got := f.read(t, "Cargo.toml"); got != strings.Replace(rustPrepManifest, "0.1.0", version, 1) {
+			t.Fatalf("Cargo.toml:\n%s", got)
+		}
+	}
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		f := fixture(t)
+		before := f.state(t)
+		for _, args := range [][]string{{"v0.9.0", "ship"}, {"-n", "v0.9.0", "ship"}} {
+			out, errOut, code := f.prep(t, nil, args...)
+			if _, rest, _ := strings.Cut(out, markdownPassed); code != 1 || rest != "" || errOut != refusal || f.state(t) != before || f.calls(t) != "" {
+				t.Fatalf("%v: exit %d:\n%s%s", args, code, out, errOut)
+			}
+		}
+	})
+	// The line names the version to ask for with no padded part, since prep
+	// takes no other form.
+	t.Run("padded", func(t *testing.T) {
+		t.Parallel()
+		f := declare(t, "0.010.0")
+		before := f.state(t)
+		_, errOut, code := f.prep(t, nil, "v0.9.0", "ship")
+		want := strings.Replace(refusal, "the version 0.10.0", "the version 0.010.0", 1)
+		if code != 1 || errOut != want || f.state(t) != before || f.calls(t) != "" {
+			t.Fatalf("exit %d:\n%s", code, errOut)
+		}
+	})
+	t.Run("the declared version", func(t *testing.T) {
+		t.Parallel()
+		passes(t, fixture(t), "0.10.0")
+	})
+	t.Run("a lower manifest", func(t *testing.T) {
+		t.Parallel()
+		f := fixture(t)
+		writeFiles(t, f.dir, map[string]string{"Cargo.toml": strings.Replace(rustPrepManifest, "0.1.0", "0.8.0", 1)})
+		f.commitAll(t)
+		passes(t, f, "0.9.0")
+	})
+}
+
 // TestRustPrepManifestKinds is AT3: prep stops before any write and any cargo
 // call, for the version in Cargo.toml and for another, when the saved tree
 // would not hold the manifest as a regular file.

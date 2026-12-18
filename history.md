@@ -4,6 +4,26 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.70.0
+
+Decisions:
+- Rust and Go prep refuse a version below the declared one, in prep and in its dry run, before any
+  write. The declared version is `[package].version` in `Cargo.toml`, or the `programVersion` that
+  prep would write. Before, prep wrote the lower version over it. A check in the tool needs no new
+  rule, so the agreement keeps "Use a version above the latest tag" (the Director, 2026-12-18).
+- No option allows the lower version. A project that wants it lowers the declared version by hand
+  first, and the refusal says how far (the Director, 2026-12-18).
+- Prep compares the three numbers of each version, of any length. Go does not compare a utility that
+  prep skips. An equal version keeps its result: Rust accepts it, and Go refuses it.
+- Prep still accepts a version below the highest tag, as for a fix to an older line. Swift prep
+  writes no version, so it does not change.
+- `README.md` no longer tells an agent to record a bug in `plan.md` when a parallel test run exposes
+  one. The agreement says to name it in the report, and the Director decides.
+
+Risks:
+- A project whose source declares a version above the one it means to release now fails prep until
+  someone edits the declaration.
+
 ## v0.69.0
 
 Decisions:

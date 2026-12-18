@@ -230,6 +230,11 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 		if p.current, ok = b.cargoVersion(filepath.Join(b.dir, "Cargo.toml")); !ok {
 			return b.fail("prep: %s", p.current)
 		}
+		// Prep would write the lower version over the declared one.
+		if lowerVersion(p.stripped, p.current) {
+			return b.fail("prep: %s is below the version %s in Cargo.toml; use v%s or a higher version, or first lower the version there to %s or below",
+				version, p.current, plainVersion(p.current), p.stripped)
+		}
 	case "go":
 		if err := p.goPlan(); err != nil {
 			return err
@@ -281,6 +286,34 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	b.signalNote = nil
 	b.mu.Unlock()
 	return err
+}
+
+// lowerVersion reports whether the MAJOR.MINOR.PATCH version a is below b.
+// It compares each part as a number of any length, so 0.9.0 is below 0.10.0.
+func lowerVersion(a, b string) bool {
+	x, y := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range min(len(x), len(y)) {
+		p, q := strings.TrimLeft(x[i], "0"), strings.TrimLeft(y[i], "0")
+		if len(p) != len(q) {
+			return len(p) < len(q)
+		}
+		if p != q {
+			return p < q
+		}
+	}
+	return false
+}
+
+// plainVersion is version with no leading zero in a part, as prep requires of
+// the version it is given. Cargo.toml may pad a part.
+func plainVersion(version string) string {
+	parts := strings.Split(version, ".")
+	for i, part := range parts {
+		if parts[i] = strings.TrimLeft(part, "0"); parts[i] == "" {
+			parts[i] = "0"
+		}
+	}
+	return strings.Join(parts, ".")
 }
 
 // dryRun is what a dry run prints: the stack's version bumps, the changelog

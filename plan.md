@@ -47,7 +47,3 @@ Highest IE number used: 43
   a utility needs only to print help. Deferred until the adopter round ends.
 
 ### Open
-
-- IE42: Rust and Go prep still write a version below the declared one: `Cargo.toml` in Rust,
-  `programVersion` in Go. The agreement tells an agent to pick a version above the latest tag, not
-  above the declared one. Decide whether prep refuses such a version before any write.

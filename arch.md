@@ -403,6 +403,12 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   verifies the README usage line. The dry run lists each bump as `<path> → <version> (<kind>)`.
 - Prep refuses a version target that is a symbolic link or sits under one, before its first write and
   again just before it writes that file, as it does for `CHANGELOG.md`. Bash wrote through the link.
+- Prep and its dry run refuse a version below a `programVersion` that prep would write, before any
+  write. They compare each of the three numbers, so 0.9.0 is below 0.10.0. The one line on standard
+  error names both versions, the utility's `main.go`, and the two ways out: a version above the
+  declared one, or a `programVersion` below the requested version, with the usage line of the
+  utility's `README.md` when that file exists. A utility that prep skips refuses nothing. A version equal to `programVersion`
+  keeps its own refusal. No option allows the lower version.
 - `gavel` pins `GOTOOLCHAIN` from `go.mod` with `GOTOOLCHAIN=local go mod edit -json`, for the build
   and the release, so a trailing comment is not part of the version. Go prep in `gavel` runs no `go`
   command. A `toolchain` line sets the pin when it starts with `go` and a digit; any other `toolchain`
@@ -451,6 +457,10 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - Prep leaves a `Cargo.toml` that already holds the version. It says so, and then requires that the
   file did not change; the restore command still names the file. Before any write it refuses a `Cargo.toml` that is a symbolic link, and one
   that the saved tree does not hold as a regular file, with Git mode 100644 or 100755.
+- Prep and its dry run refuse a version below the one in `Cargo.toml`, before any write and any Cargo
+  command, comparing as Go prep does. The line names both versions, `Cargo.toml`, and the two ways
+  out: the declared version or a higher one, or a version in `Cargo.toml` at or below the requested
+  one. It names the declared version without a padded part, the only form that prep takes.
 - Before its first write, prep saves `Cargo.lock`'s bytes as a Git blob, ignored or not. After a
   failure, the restore command brings that blob back, or removes a new lockfile.
 - A Rust release does not build or install. After release, `./build.sh` on the tagged commit installs

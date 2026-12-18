@@ -140,7 +140,8 @@ tests in the change that updates a Go project:
 3. When a test of a package starts failing at random, run `go test -race` on that package.
    A race run over a whole large module can take more than an hour.
 4. When a parallel run exposes a real bug, mark that test serial and name the bug as its reason.
-   Record the bug in the project's `plan.md`, and fix it later.
+   Name the bug in the report as a follow-up idea. It goes into the project's `plan.md` only when
+   the Director says so, as the agreement requires.
 
 ## Former children
 

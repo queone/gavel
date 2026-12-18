@@ -285,6 +285,78 @@ func TestGoPrepRefusals(t *testing.T) {
 	}
 }
 
+// TestGoPrepLower checks that prep and its dry run refuse a version below the
+// programVersion that prep would write, before any write, and name its
+// main.go, though the README target comes first. A utility that prep skips
+// refuses nothing, at 0.20.0. Each way out in the refusal works: a version
+// above, or a lower programVersion with its usage line.
+func TestGoPrepLower(t *testing.T) {
+	t.Parallel()
+	const (
+		warning = "primary cmd/widget/main.go bumped; 1 secondary programVersion target(s) skipped (independent versioning, each utility owns its own version per its own AC). Skipped: DIR/cmd/extra/main.go\n"
+		refusal = "prep: v0.9.0 is below programVersion 0.10.0 in cmd/widget/main.go; use a version above v0.10.0, or first lower programVersion there, and the usage line in cmd/widget/README.md, below 0.9.0\n"
+	)
+	set := func(t *testing.T, f *relFix, name, version string) {
+		t.Helper()
+		writeFiles(t, f.dir, map[string]string{"cmd/" + name + "/main.go": goMain(version), "cmd/" + name + "/README.md": goReadme(name, version)})
+	}
+	fixture := func(t *testing.T) *relFix {
+		f := newGoFix(t, goModFile, "extra", "widget")
+		set(t, f, "widget", "0.10.0")
+		set(t, f, "extra", "0.20.0")
+		f.commitAll(t)
+		return f
+	}
+	passes := func(t *testing.T, f *relFix, version string) {
+		t.Helper()
+		if out, errOut, code := f.prep(t, nil, "v"+version, "ship"); code != 0 || errOut != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		if f.read(t, "cmd/widget/main.go") != goMain(version) || f.read(t, "cmd/widget/README.md") != goReadme("widget", version) ||
+			f.read(t, "cmd/extra/main.go") != goMain("0.20.0") {
+			t.Fatalf("files:\n%s", f.files(t))
+		}
+	}
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		f := fixture(t)
+		before := f.state(t)
+		for _, args := range [][]string{{"v0.9.0", "ship"}, {"-n", "v0.9.0", "ship"}} {
+			out, errOut, code := f.prep(t, nil, args...)
+			if code != 1 || afterChecks(t, out) != strings.ReplaceAll(warning, "DIR", f.dir) || errOut != refusal || f.state(t) != before {
+				t.Fatalf("%v: exit %d:\n%s%q", args, code, out, errOut)
+			}
+		}
+	})
+	// Without a README the refusal names no usage line.
+	t.Run("no README", func(t *testing.T) {
+		t.Parallel()
+		f := newGoFix(t, goModFile, "tool")
+		writeFiles(t, f.dir, map[string]string{"cmd/tool/main.go": goMain("0.10.0")})
+		if err := os.Remove(filepath.Join(f.dir, "cmd/tool/README.md")); err != nil {
+			t.Fatal(err)
+		}
+		f.commitAll(t)
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "v0.9.0", "ship")
+		want := "prep: v0.9.0 is below programVersion 0.10.0 in cmd/tool/main.go; use a version above v0.10.0, or first lower programVersion there below 0.9.0\n"
+		if code != 1 || afterChecks(t, out) != "" || errOut != want || f.state(t) != before {
+			t.Fatalf("exit %d:\n%s%q", code, out, errOut)
+		}
+	})
+	t.Run("a version above", func(t *testing.T) {
+		t.Parallel()
+		passes(t, fixture(t), "0.10.1")
+	})
+	t.Run("a lower declaration", func(t *testing.T) {
+		t.Parallel()
+		f := fixture(t)
+		set(t, f, "widget", "0.8.0")
+		f.commitAll(t)
+		passes(t, f, "0.9.0")
+	})
+}
+
 // TestGoPrepLinkedTarget refuses, before any write, a version target that is
 // a symbolic link or sits under one, and leaves the file it points at alone.
 func TestGoPrepLinkedTarget(t *testing.T) {
