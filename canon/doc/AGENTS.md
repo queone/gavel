@@ -56,6 +56,8 @@ Edit local sections below those headings here.
 - Include tests in the same pass as every code change.
 - Write each test of a fix so that it fails without the fix.
 - Update affected docs in the same pass.
+- When you shorten instructions, keep each rule's requirements, scope, exceptions, limits,
+  required fields and recovery steps.
 - Use repository-relative paths in committed files, never a path under a home folder.
 - After completing each change, run `./build.sh` if there is any entry at `gavel/check.sh`, even a
   broken link. Run each check that `## Project Rules` requires for this change unless the build ran it.

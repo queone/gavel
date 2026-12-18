@@ -4,6 +4,24 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.75.0
+
+Decisions:
+- The agreement gains one rule in `## Changes`, in the code master and the DOC master: when you shorten
+  instructions, keep each rule's requirements, scope, exceptions, limits, required fields and recovery
+  steps. In one project, a trim of an agent guide that meant to remove repeats only lost five things: a
+  privacy rule for a whole request, a case for a missing tool, a promise that a step stops before any
+  charge, the fields of a report, and a recovery step (the Director, 2026-12-18).
+- The rule ships under the v0.60.0 decision on the draft guide: its catch is from after the trial's
+  first audit. The draft guide's other rules have no catch yet, so they stay out.
+- The rule is in the agreement, not in a guide. Every session reads the agreement, and a session reads
+  a guide only when the work calls for it.
+- The rule has 16 words. A wording of 38 words also named evidence to check and where each rule
+  applies, and no loss showed a need for either. Govna's nearest lines keep each section's meaning and
+  name no kind of text to keep. A review by a session with no project contract loaded left no Medium or
+  High on the wording.
+- The rule covers instructions for any reader, not only for agents (the Director, 2026-12-18).
+
 ## v0.74.0
 
 Decisions:
