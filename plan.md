@@ -6,15 +6,6 @@ Highest IE number used: 44
 
 ### Deferred
 
-- IE5: Move each repository that uses Govna to `gavel` at the Director's pace. Govna is frozen (the Director,
-  2026-12-14). Its canon, scripts and binary take no change, and its known script faults stay unfixed. Govna
-  stays usable, and serves as the reference when judging whether `gavel` should grow. Govna sessions update
-  its docs and keep its benchmark able to compare Plain, Short (`gavel`) and Long (Govna). The
-  proof checks, [twenty gap decisions](history.md#v080) and
-  [binary decision](history.md#v0100) are done. Revisit `suspend` if the Director wants trials inside working
-  repositories. When the last repository has moved and each project's `history.md` is trimmed, remove the
-  history step from `gavel update`, with its test.
-
 - IE2: When an agent next stops needlessly for a safety-only fix, or for a mechanical edit in a file the AC
   omits, decide whether such a change may go ahead without a stop when the report names it: a fix that only
   makes approved behavior safer, with no new capability, or an edit an approved change forces with one

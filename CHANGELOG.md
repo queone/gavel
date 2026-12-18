@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.72.0 | Update drops the history step; README drops the Govna move guide (AC71) |
 | 0.71.0 | Install prints a step to read the agreement and get reviews (AC70) |
 | 0.70.0 | Prep refuses a version below the declared one (AC69); fix README step |
 | 0.69.0 | Init go takes a module path and creates go.mod (AC68) |

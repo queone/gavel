@@ -4,6 +4,33 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.72.0
+
+Decisions:
+- `gavel update` and `gavel init` no longer print the request to trim an older `history.md`, and update
+  no longer reads that file. The last project on Govna has moved, and a check of each known project's
+  `history.md` found no old label (the Director, 2026-12-18). The request's text stays in
+  `git show v0.71.0:internal/gavel/steps.go`.
+- The plan idea on moving each Govna repository is closed. Its note on `suspend` left with it, since no
+  trial asked for it (the Director, 2026-12-18).
+- `README.md` presents `gavel` as its own project. It opens with the Director's sentence, has a short
+  `## Why` section, and names Govna in one bullet. The Director approved the opening and the Why text,
+  with no closing line on Ordenador (2026-12-18).
+- The move guide, `## Moving from Govna`, left `README.md`, since no minimum of Govna mentions was
+  reachable with it in place. It stays in `git show v0.71.0:README.md`. The refusal of a `govna` folder
+  stays, and its line now names the `README.md` of `gavel` v0.71.0 (the Director, 2026-12-18).
+- The v0.71.0 paragraph that put the agreement's review rules before step 1 of the move left with the
+  guide. The tagged guide still holds it.
+- The kept tests of the guide's text went with the guide. The test of a hand move stays, since it proves
+  the refusal and that a hand move leaves no drift.
+- Govna stays the reference for a canon rule, by the project rule in `AGENTS.md`.
+
+Risks:
+- A repository that nobody checked, with an old label in `history.md`, gets no request from this release
+  on. Its Director asks for the trim by hand. The Director accepted this risk (2026-12-18).
+- The guide at v0.71.0 is frozen, and no test follows it with a later binary. A later mover uses that
+  tag in its steps and then runs `gavel update`. The Director accepted this risk (2026-12-18).
+
 ## v0.71.0
 
 Decisions:
@@ -20,6 +47,7 @@ Decisions:
 - `gavel init` prints the heading and the steps that an update prints for an install, the step on
   project rules too. The output grants no approval, as in v0.65.0 (the Director, 2026-12-18).
 - By the same rule, init also prints the request to trim an older `history.md` where one exists.
+  (replaced in v0.72.0)
 - The agreement does not change. Its rule on `gavel update` still names that command alone.
 
 Risks:
@@ -144,6 +172,7 @@ Decisions:
   remain. The idea of doing the move in update leaves `plan.md`.
 - `README.md` ends the move with a run of `gavel update`, which prints the request to trim an older
   `history.md`. It also warns that the first build may fail on a check that Govna's build lacks.
+  (replaced in v0.72.0)
 
 ## v0.65.0
 
@@ -153,7 +182,7 @@ Decisions:
   so the Director says "run gavel update" and no more. Before, `README.md` gave a longer request
   for it. Release and publication still wait for the Director.
 - What stays from v0.56.0: update prints the request to trim an older `history.md`, `README.md` does
-  not hold it, and update never writes that file.
+  not hold it, and update never writes that file. (replaced in v0.72.0)
 - Update's output does not change. The rule names the heading that update prints, and a test keeps
   the two equal. An output line that granted approval would be a claim, which the agreement treats
   as information.
@@ -357,6 +386,7 @@ Decisions:
   project's own agreement decides (the Director, 2026-12-17). (replaced in v0.65.0)
 - When update cannot read a root's `history.md` as a regular file, it prints no history step and exits 0,
   with no refusal. The file is the project's own, and update never writes it (the Director, 2026-12-17).
+  (replaced in v0.72.0)
 - The Govna move stays manual. When update refuses a project that may be on Govna, it adds a line that
   names the hand steps. The binary holds no Govna fingerprints, so it cannot say more (the Director,
   2026-12-17). (replaced in v0.57.0)
@@ -807,7 +837,7 @@ Risks:
 ## v0.16.0
 
 Decisions:
-- This release ends Govna compatibility. [Moving from Govna](README.md#moving-from-govna)
+- This release ends Govna compatibility. Moving from Govna, a `README.md` section up to v0.71.0,
   remains a manual process. The binary recognizes earlier gavel releases only. (replaced in v0.57.0)
 - Keep the former child notice under gavel. It points to [standalone adoption](README.md#former-children).
 

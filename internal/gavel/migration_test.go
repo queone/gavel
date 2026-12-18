@@ -52,7 +52,8 @@ func checkProject(t *testing.T, dir string, cmd string, want int) {
 	}
 }
 
-// Follow the README file map by hand. Do not use init to construct the expected result.
+// Follow the file map of the move guide, in README.md at v0.71.0, by hand. Do
+// not use init to construct the expected result.
 func installGuides(t *testing.T, dir, stack string) {
 	t.Helper()
 	data := bytes.Replace(mustRead(t, canonPath("AGENTS.md")), []byte("vX.Y.Z"), []byte(shippingVersion(t)), 1)

@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -45,11 +44,6 @@ func printed(root string, items ...string) string {
 		fmt.Fprintf(&s, "%d. %s\n", i+1, strings.ReplaceAll(item, "\n", "\n   "))
 	}
 	return s.String()
-}
-
-// printedRequest is the history step as update prints it under root.
-func printedRequest(root string, number string) string {
-	return root + ": finish by hand:\n" + number + ". " + strings.ReplaceAll(strings.TrimSpace(trimRequest), "\n", "\n   ") + "\n"
 }
 
 //gavel:serial it changes the working folder
@@ -129,18 +123,6 @@ func TestInitSteps(t *testing.T) {
 		if status, out, stderr := runOut(t, "update"); status != 0 || stderr != "" || out != "" {
 			t.Fatalf("%s: update after init: %d %q %q", stack, status, out, stderr)
 		}
-	}
-	// Init in a root with an older history.md also prints the request to trim
-	// it, as an update that installs there does.
-	old := repo(t, t.TempDir())
-	put(t, old, "go.mod", "")
-	put(t, old, "history.md", "Added:\n- A thing.\n")
-	t.Chdir(old)
-	root, err := os.Getwd()
-	must(t, err)
-	if status, out, stderr := runOut(t, "init", "go"); status != 0 || stderr != "" ||
-		out != printed(root, append(slices.Clone(installSteps), trimRequest)...) {
-		t.Fatalf("init beside an older history.md: %d %q %q", status, out, stderr)
 	}
 	// An update that installed prints no step in its next run either.
 	dir := repo(t, t.TempDir())
@@ -380,61 +362,36 @@ func TestUpdateBatch(t *testing.T) {
 	}
 }
 
+// TestNoHistoryStep checks that an older history.md, one with a label that
+// the release history format dropped, brings no step: update prints nothing
+// for it, and an install beside it prints its own two steps only.
+//
 //gavel:serial it changes the working folder
-func TestHistoryStep(t *testing.T) {
-	dir := fresh(t, t.TempDir(), "go")
-	for _, tc := range []struct {
-		history string
-		due     bool
-	}{
-		{"# History\n\n## v0.2.0\n\nChanged:\n- A change.\n", true},
-		{"# History\n\n## v0.2.0\n\nDecisions:\n- One.\n\nDeferred:\r\n- Later.\n", true},
-		{"# History\n\n## v0.2.0\n\nDecisions:\n- Changed: the name.\n\nRisks:\n- Added:\tnone.\n", false},
-	} {
-		put(t, dir, "history.md", tc.history)
-		want := ""
-		if tc.due {
-			want = printedRequest(dir, "1")
-		}
-		// Each run prints the step while the file holds the label.
-		for range 2 {
-			before := snapshot(t, dir)
-			if status, out, stderr := runOut(t, "update", dir); status != 0 || stderr != "" || out != want {
-				t.Fatalf("%q: %d %q %q", tc.history, status, out, stderr)
-			}
-			unchanged(t, dir, before)
-		}
-		// Drift prints no step.
-		if out := invoke(t, 0, "drift", dir); strings.Contains(out, "by hand") {
-			t.Fatal(out)
-		}
+func TestNoHistoryStep(t *testing.T) {
+	const older = "# History\n\n## v0.2.0\n\nChanged:\n- A change.\n"
+	adopted := fresh(t, t.TempDir(), "go")
+	put(t, adopted, "history.md", older)
+	before := snapshot(t, adopted)
+	if status, out, stderr := runOut(t, "update", adopted); status != 0 || out != "" || stderr != "" {
+		t.Fatalf("update: %d %q %q", status, out, stderr)
 	}
-	// The file is the project's own, so one that is no regular file, or that
-	// update cannot read, gets no step and no refusal.
-	labels := filepath.Join(t.TempDir(), "labels.md")
-	put(t, filepath.Dir(labels), "labels.md", "Changed:\n- A change.\n")
-	for _, replace := range []func(path string) error{
-		func(string) error { return nil },
-		func(path string) error { return os.Symlink(labels, path) },
-		func(path string) error { return os.Mkdir(path, 0755) },
-		func(path string) error { return os.WriteFile(path, []byte("Changed:\n"), 0) },
-	} {
-		path := filepath.Join(dir, "history.md")
-		must(t, os.RemoveAll(path))
-		must(t, replace(path))
-		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && os.Geteuid() == 0 {
-			continue
-		}
-		if status, out, stderr := runOut(t, "update", dir); status != 0 || out != "" || stderr != "" {
-			t.Fatal(status, out, stderr)
-		}
+	unchanged(t, adopted, before)
+	// An update that installs prints the two install steps, and no third.
+	installed := repo(t, t.TempDir())
+	put(t, installed, "go.mod", "")
+	put(t, installed, "history.md", older)
+	if status, out, stderr := runOut(t, "update", installed); status != 0 || stderr != "" || out != printed(installed, installSteps...) {
+		t.Fatalf("installing update: %d %q %q", status, out, stderr)
 	}
-	must(t, os.RemoveAll(filepath.Join(dir, "history.md")))
-	// A DOC project has no history format, so it gets no step.
-	docs := fresh(t, t.TempDir(), doc)
-	put(t, docs, "history.md", "Changed:\n- A change.\n")
-	if status, out, stderr := runOut(t, "update", docs); status != 0 || out != "" || stderr != "" {
-		t.Fatal(status, out, stderr)
+	// Init prints the same.
+	started := repo(t, t.TempDir())
+	put(t, started, "go.mod", "")
+	put(t, started, "history.md", older)
+	t.Chdir(started)
+	root, err := os.Getwd()
+	must(t, err)
+	if status, out, stderr := runOut(t, "init", "go"); status != 0 || stderr != "" || out != printed(root, installSteps...) {
+		t.Fatalf("init: %d %q %q", status, out, stderr)
 	}
 }
 
@@ -444,26 +401,21 @@ func TestStepsByRoot(t *testing.T) {
 	newRoot := repo(t, filepath.Join(root, "new"))
 	put(t, newRoot, "Cargo.toml", "")
 	old := fresh(t, filepath.Join(root, "old"), "go")
-	put(t, old, "history.md", "Removed:\n- A thing.\n")
 	for _, heading := range []string{"`## Project Rules`", "`## Project Practices`"} {
 		if !strings.Contains(rulesStep, heading) {
 			t.Fatal(heading)
 		}
 	}
-	first := printed(newRoot, installSteps...)
-	if status, out, stderr := runOut(t, "update", newRoot, old); status != 0 || stderr != "" || out != first+printedRequest(old, "1") {
+	second := repo(t, filepath.Join(root, "second"))
+	put(t, second, "go.mod", "")
+	// Each root that update installs has its own heading and its own list from
+	// 1, and a root with nothing left has neither.
+	want := printed(newRoot, installSteps...) + printed(second, installSteps...)
+	if status, out, stderr := runOut(t, "update", newRoot, old, second); status != 0 || stderr != "" || out != want {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
-	// The rules step prints only in the run that installs.
-	if status, out, stderr := runOut(t, "update", newRoot, old); status != 0 || stderr != "" || out != printedRequest(old, "1") {
-		t.Fatalf("%d %q %q", status, out, stderr)
-	}
-	// A new root that holds an older history.md gets both steps, numbered.
-	both := repo(t, filepath.Join(root, "both"))
-	put(t, both, "go.mod", "")
-	put(t, both, "history.md", "Added:\n- A thing.\n")
-	want := printed(both, append(slices.Clone(installSteps), trimRequest)...)
-	if status, out, stderr := runOut(t, "update", both); status != 0 || stderr != "" || out != want {
+	// The steps print only in the run that installs.
+	if status, out, stderr := runOut(t, "update", newRoot, old, second); status != 0 || stderr != "" || out != "" {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
 }

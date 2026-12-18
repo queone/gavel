@@ -11,7 +11,7 @@ import (
 // formerLine is the one line that init and update write for a root with an
 // entry named after the earlier guide folder.
 func formerLine(root string) string {
-	return filepath.Join(root, formerFolder) + ": gavel reads no govna folder; for a project on Govna follow \"Moving from Govna\" in the README.md of gavel\n"
+	return filepath.Join(root, formerFolder) + ": gavel reads no govna folder; for a project on Govna follow \"Moving from Govna\" in the README.md of gavel v0.71.0\n"
 }
 
 // putFormer gives root an entry named after the earlier guide folder.

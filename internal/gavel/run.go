@@ -198,7 +198,7 @@ func (r *run) project(dir, stack string) {
 		r.status = max(r.status, 1)
 		return
 	case found:
-		r.fail(fmt.Errorf("%s: gavel reads no govna folder; for a project on Govna follow \"Moving from Govna\" in the README.md of gavel", old))
+		r.fail(fmt.Errorf("%s: gavel reads no govna folder; for a project on Govna follow \"Moving from Govna\" in the README.md of gavel v0.71.0", old))
 		return
 	}
 	if err := guideFolder(dir); err != nil {
@@ -247,17 +247,8 @@ func (r *run) project(dir, stack string) {
 		p.check(dir, stack, ".gitignore", "")
 	}
 	// Init and an update that installs make the same install, and print the same steps.
-	if r.command == "init" || r.command == "update" {
-		var items []string
-		if install {
-			items = append(items, agreementStep, rulesStep)
-		}
-		if stack != doc && droppedLabel(filepath.Join(dir, "history.md")) {
-			items = append(items, trimRequest)
-		}
-		if len(items) > 0 {
-			r.byHand = append(r.byHand, steps{dir, items})
-		}
+	if install {
+		r.byHand = append(r.byHand, steps{dir, []string{agreementStep, rulesStep}})
 	}
 	// A documentation repository has no children, so its list is not read.
 	var dirs []string

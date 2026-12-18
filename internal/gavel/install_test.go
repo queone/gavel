@@ -195,7 +195,7 @@ func TestUpdateRules(t *testing.T) {
 			return err
 		}))
 	}
-	// The private list and the trim request left the docs: update prints the request.
+	// The private list and the trim request left the docs.
 	for _, path := range []string{"README.md", "arch.md"} {
 		doc := text(path)
 		if !strings.Contains(doc, "finish by hand") {

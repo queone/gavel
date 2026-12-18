@@ -1,11 +1,24 @@
 # gavel
 
-`gavel` gives coding agents a project agreement (`AGENTS.md`), guides, starters and a
-`build.sh` that checks, prepares and releases a repository. It no longer shares a file layout
-or command settings with Govna. `gavel` is the lighter, faster form of Govna.
-Govna is frozen. Each repository that uses Govna will move to `gavel`.
-Govna stays usable, and it is the reference for judging whether `gavel` should grow.
-See [Moving from Govna](#moving-from-govna) for the manual move.
+`gavel` is a lightweight framework that standardizes project rules, development practices, and build
+and release workflows for AI coding agents. It gives a repository a project agreement (`AGENTS.md`),
+guides, starters and a `build.sh` that checks, prepares and releases it.
+
+## Why
+
+A coding agent starts each session without the project's habits. `gavel` writes them down once, in an
+agreement that the agent reads at startup and in short guides, and backs them with a build that checks
+the work.
+
+- You keep the decisions: direction, scope, approval and release. The agent has clear authority for
+  the settled work between them.
+- Each larger change starts as a short written plan with tests, so you agree on its scope first.
+- A reviewer checks each plan and each change before you see it.
+- Every project has the same `build.sh`, which checks, prepares and releases it.
+- The rules are plain files in your repository. You review each update as a Git diff before its release.
+
+The agreement guides the agent; it enforces nothing. Your harness permissions, your sandbox and your
+review of each commit remain the real controls.
 
 ## Layout
 
@@ -48,16 +61,15 @@ waits for you.
   `gavel init go`, `gavel init rust` and `gavel init swift` do the same install by name.
 - A root with a `gavel` agreement gets its shared files updated, as the paragraphs below say.
 - A root with an entry named `govna` is refused first, whatever else it holds. For a project on
-  Govna, use the [hand steps](#moving-from-govna).
+  Govna, follow the [hand steps at v0.71.0](https://github.com/queone/gavel/blob/v0.71.0/README.md#moving-from-govna),
+  with that tag in each step, then run `gavel update`.
 
 After a successful run, update prints `PATH: finish by hand:` and a numbered list for each root with a
 step left. After an install, the first step tells the agent to read the root's new `AGENTS.md` at once,
 since a session loads it only at startup, and to finish the review of a plan or a change before it
 shows you that work. The next step
 says to add local rules under `## Project Rules` and local guide text under `## Project Practices`.
-`gavel init` prints the same steps. In a code project, while `history.md` holds an `Added:`, `Changed:`,
-`Removed:` or `Deferred:` label, the step is the request to trim that file. Update prints the request
-on each run until the trim is done.
+`gavel init` prints the same steps. An update that installs nothing prints no step.
 
 In every project, `./build.sh` runs `gavel build`, which holds the build. The script pins one
 `gavel` release in its `_build_pin` line, which it installs once into a cache that only you can write.
@@ -154,109 +166,6 @@ Save local work. Replace the former child notice with the tagged `canon/AGENTS.m
 version and restore any project rules held by the parent. Copy the stack's executable script,
 template and guides into place. Keep existing starters, adding only those missing. Check
 `gavel drift` and run the full build. Reserve `gavel init` for new projects.
-
-## Moving from Govna
-
-These steps cover Go, Rust, Swift and DOC. Skip the final Govna sync. Use the tag printed by `gavel version`.
-Complete these hand steps first. The binary has no Govna fingerprints.
-Read each original with `git show <tag>:<path>` from the framework root. For example,
-`git show <tag>:canon/AGENTS.md` prints the released agreement.
-
-The first build may fail: `gavel`'s build runs checks that Govna's did not, such as the Go check in
-[Making Go tests parallel](#making-go-tests-parallel). Plan the fixes in the move's AC.
-
-`gavel`'s agreement governs the move from its start, not Govna's. Before step 1, read the agreement
-that step 1 installs: `canon/doc/AGENTS.md` for DOC or `canon/AGENTS.md` for code, at the tag. Finish
-the review of the move's AC before the Director first sees the AC. Finish the review of the change
-before the Director first sees the change.
-
-1. Save local sections, ACs and child paths. If `gavel/` is occupied, stop and resolve the
-   collision with the owner. Move the existing `govna/` directory to `gavel/` by hand.
-   Keep plans and local files. Copy `canon/doc/AGENTS.md` for DOC or `canon/AGENTS.md` for code
-   to the project root and replace the identity placeholder `vX.Y.Z` with that tag.
-   Restore the project's rules under `## Project Rules`. Update rules that refer to Govna's
-   layout. If `CLAUDE.md` is a symlink to `AGENTS.md`, delete the symlink.
-2. Copy `canon/gavel/ac-template.md` to `gavel/`. For DOC, copy `canon/doc/gavel/editing-guidelines.md`
-   there too. For code, copy `build-release.md` and
-   `development-guidelines.md` into that folder from `canon/gavel/` for Go, or from
-   `canon/stacks/<stack>/gavel/` for Rust and Swift. Restore each guide's local text under
-   `## Project Practices`. The template has no local section.
-   If a code project has children, install the complete `canon/gavel/children.md` guide. Change only
-   the header of `gavel/children.txt` to `gavel-children-v1`. Put `canon/child/AGENTS.md` and
-   the executable parent script in each child after preserving any local rules in the parent.
-3. Copy `canon/build.sh` to the project root as `build.sh`; every stack uses the same script.
-   Run `chmod +x build.sh` there. Delete the project's tests of Govna's old `build.sh`.
-4. Remove the following files if present, plus any other Govna-only files left in `gavel/`
-   by older versions. Check the old release or project history to identify them. Stop and ask
-   before removing a file if it holds local text or its ownership is unclear. Keep all other
-   local files, including the root `README.md`.
-
-   - `gavel/audit.md`
-   - `gavel/canon-baseline.txt`
-   - `gavel/development-cycle.md`
-   - `gavel/editing-cycle.md`
-   - `gavel/metadata.txt`
-   - `gavel/preserve.txt`
-   - `gavel/README.md`
-   - `gavel/release.md`
-   - `gavel/roles.md`
-
-5. Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.
-6. Remove old AC pointers from `plan.md` by hand once, including any pointer to the active AC.
-   Keep each idea in its original section with its number and wording. Remove the arrow or Markdown
-   link and any link definition it alone uses. Keep descriptive link text as plain words.
-   If the pointer is the whole entry, read the moved AC or its Git history and write the idea in
-   its place. If the meaning is unclear, ask the owner before removing the pointer.
-
-   Before the hand edit:
-
-   ```markdown
-   ### Deferred
-
-   - IE<A>: Export the [list of skipped files][export].
-
-   [export]: govna/ac3-export.md
-
-   ### Open
-
-   - IE<B>: → govna/ac7-report.md
-   ```
-
-   After the hand edit, using the summary in `gavel/ac7-report.md`:
-
-   ```markdown
-   ### Deferred
-
-   - IE<A>: Export the list of skipped files.
-
-   ### Open
-
-   - IE<B>: Show skipped files in the import report.
-   ```
-
-   Before building, check other local docs and settings for old paths.
-   Check ignore rules for the new directory and scratch names. Replace `GOVNA_FORCE_TTY`
-   with `GAVEL_FORCE_TTY`, and remove `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR`,
-   wherever configured.
-   Fix references to removed files in the root `arch.md` and `README.md`. The build rejects bare
-   change plan (AC) numbers in these docs. Replace old AC references with the release numbers
-   that shipped the work.
-7. For DOC, keep Content Direction in `plan.md` and follow `canon/doc/starters/plan.md`.
-   For code, move Product Direction from `plan.md` to `arch.md` and follow `canon/starters/plan.md`.
-   Keep ideas under Deferred or Open with their numbers. Use `git log -p plan.md`
-   to set Highest IE number used to the largest idea number ever used, including removed ideas.
-   Older Govna versions allowed 120 characters per line. Current Govna and `gavel` use 110,
-   so you may need to rewrap `plan.md`. Stop and ask before dropping any section without a
-   clear destination.
-8. If the Unreleased row in `CHANGELOG.md` lists work, check the release history. Clear the row's
-   summary only after confirming that all the listed work shipped. Run `./build.sh` in the project.
-   Fix project tests that pin Govna's document layout and rerun the build. Report unrelated failures.
-9. Check the diff for lost rules and practices. Run `gavel drift` in the project. If the hand
-   copies match, `gavel update` has nothing to write. Finish the migration through its own release
-   before asking update to overwrite any file changed during the move.
-10. For code, once `gavel drift` exits 0, run `gavel update` and finish what it prints. It writes no
-    file then. While `history.md` holds an `Added:`, `Changed:`, `Removed:` or `Deferred:` label, it
-    prints the request to trim that file to the format in `gavel/build-release.md`.
 
 ## Checking for drift
 

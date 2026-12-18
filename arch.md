@@ -256,7 +256,7 @@ Drift checks offline and writes nothing. Update is the one command for a project
 [One command for a project](#one-command-for-a-project) holds its states.
 
 `README.md` holds the steps: [Adopting](README.md#adopting), [Former children](README.md#former-children),
-[Moving from Govna](README.md#moving-from-govna), [Checking for drift](README.md#checking-for-drift)
+[Checking for drift](README.md#checking-for-drift)
 and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ## Behavior
@@ -556,7 +556,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - A root with an entry named `govna`, of any type, holds the earlier guide folder: Govna's, or that of a
   `gavel` release before v0.16.0. The check follows no link. It comes after the checks of the root's
   path (a folder, a Git root, one role in the run) and before every check of its files. `gavel update` and `gavel init` exit 2 there with one line that names the hand steps in
-  `README.md`, and the run writes nothing in any root. `gavel drift` prints `drift ROOT/govna`, counts
+  `README.md` at v0.71.0, the last release that holds them, and the run writes nothing in any root. `gavel drift` prints `drift ROOT/govna`, counts
   exit 1, and checks nothing else in that root. The binary holds no Govna fingerprints, so it cannot
   say more. A project on a release before v0.16.0 first updates with `gavel` v0.56.0, the last release
   that moves the folder to `gavel/`.
@@ -570,16 +570,13 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   work already done included, and to finish the review of a plan or a change before it shows that work
   to the Director. A session loads its agreement only at startup, so nothing else tells a running one. The second is the step to
   add local rules. `gavel init` makes the same install and prints the same heading and steps, on
-  standard output. A move from Govna installs by hand, so `README.md` says the same before its step 1. The request to trim `history.md` prints in each run while that file, in a Go, Rust or Swift
-  project, holds a line that is exactly `Added:`, `Changed:`, `Removed:` or `Deferred:`. This output
-  is the one home of that request.
+  standard output. An update that installs nothing prints no step.
 - A request to run `gavel update` approves the run and, after it exits 0, each step under
   `finish by hand`, in project-owned text only, by a rule in the agreement's `## Approvals And Git`.
   The output grants no approval. A session that has not loaded the rule, in a new repository or in
   the one update that brings the rule, may stop after the run and ask. A test keeps the rule's
   quoted heading equal to the one that update prints.
-- `history.md` is the project's own file, and update never writes it. When update cannot read it as a
-  regular file, it prints no history step and still exits 0. It follows no link to that file.
+- `history.md` is the project's own file, and update never reads or writes it.
 - `gavel drift` prints no step. Each released build since v0.35.0 runs it for the drift notice, so its
   output and exit status stay as they are. It refuses `--all` and `-a` with one line and exit 2, and
   nothing reads a list of projects.

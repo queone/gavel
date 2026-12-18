@@ -57,14 +57,6 @@ func TestCurrentNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if path == "README.md" {
-			start := bytes.Index(b, []byte("## Moving from Govna"))
-			end := bytes.Index(b, []byte("## Checking for drift"))
-			if start < 0 || end <= start {
-				t.Fatal("missing migration guides")
-			}
-			b = append(b[:start], b[end:]...)
-		}
 		if stale.MatchString(path) || stale.Match(b) {
 			t.Error("stale project reference", path)
 		}
@@ -246,52 +238,19 @@ const migratedIdeas = `### Deferred
 - IE8: Show skipped files in the import report.
 `
 
+// The move guide left README.md after v0.71.0; the fixtures above still follow
+// its worked example.
 func TestMigrationExamples(t *testing.T) {
 	t.Parallel()
-	doc := string(mustRead(t, "../../README.md"))
-	step := func(heading, start, end string) string {
-		_, route, _ := strings.Cut(doc, "\n## "+heading+"\n")
-		route, _, _ = strings.Cut(route, "\n## ")
-		_, body, _ := strings.Cut(route, "\n"+start+". ")
-		body, _, _ = strings.Cut(body, "\n"+end+". ")
-		return strings.ReplaceAll(body, "\n   ", "\n")
-	}
-	update := step("Moving from Govna", "6", "7")
-	const handStep = "Remove old AC pointers from `plan.md` by hand"
-	if !strings.Contains(update, handStep) || strings.Contains(update, "→ gavel/") || strings.Contains(update, "gavel/ac<N>") {
-		t.Fatal("README step 6 must tell the owner to remove old plan pointers by hand")
-	}
-	prose := strings.Join(strings.Fields(update), " ")
-	for _, want := range []string{
-		"read the moved AC or its Git history and write the idea in its place",
-		"ask the owner before removing the pointer",
-		"check other local docs and settings for old paths",
-		"Check ignore rules for the new directory and scratch names",
-		"Replace `GOVNA_FORCE_TTY` with `GAVEL_FORCE_TTY`",
-		"remove `GOVNA_PREP_VALIDATION_TOKEN` and `GOVNA_PREP_CARGO_TARGET_DIR`",
-	} {
-		if !strings.Contains(prose, want) {
-			t.Errorf("README step 6 lost %q", want)
-		}
-	}
 	for _, name := range []string{"README.md", "arch.md"} {
 		text := strings.ToLower(string(mustRead(t, "../../"+name)))
 		if strings.Contains(text, "updating an earlier gavel project") || strings.Contains(text, "updating-an-earlier-gavel-project") {
 			t.Errorf("%s still names the retired section", name)
 		}
 	}
-	numbers := strings.NewReplacer("IE<A>", "IE3", "IE<B>", "IE8")
-	remaining := numbers.Replace(update)
-	for _, ideas := range []string{oldMigrationIdeas, migratedIdeas} {
-		var found bool
-		_, remaining, found = strings.Cut(remaining, "```markdown\n"+ideas+"```")
-		if !found {
-			t.Fatalf("missing or incorrect README example:\n%s", ideas)
-		}
-	}
 }
 
-// Make the two hand edits in the worked example, using the AC that actually moved.
+// Make the two hand edits of the guide's worked example, using the AC that actually moved.
 func applyMigrationExample(t *testing.T, dir string) {
 	t.Helper()
 	ac := string(mustRead(t, filepath.Join(dir, "gavel", migrationAC)))
@@ -393,35 +352,16 @@ func TestProjectCheckDocs(t *testing.T) {
 func TestDocDocs(t *testing.T) {
 	t.Parallel()
 	readme := string(mustRead(t, "../../README.md"))
-	_, move, found := strings.Cut(readme, "\n## Moving from Govna\n")
-	move, _, _ = strings.Cut(move, "\n## ")
-	if !found || !strings.Contains(readme, "`gavel init doc`") || strings.Contains(readme, "DOC still needs") {
+	if !strings.Contains(readme, "`gavel init doc`") || strings.Contains(readme, "DOC still needs") {
 		t.Fatal("README does not cover DOC adoption")
-	}
-	for _, want := range []string{"`canon/doc/AGENTS.md`", "`canon/doc/gavel/editing-guidelines.md`", "`canon/gavel/ac-template.md`", "`canon/build.sh`", "`gavel/editing-cycle.md`", "`gavel/release.md`"} {
-		if !strings.Contains(move, want) {
-			t.Fatalf("Moving from Govna lacks %s", want)
-		}
 	}
 }
 
 func TestSwiftDocs(t *testing.T) {
 	t.Parallel()
 	readme := string(mustRead(t, "../../README.md"))
-	_, move, found := strings.Cut(readme, "\n## Moving from Govna\n")
-	move, _, _ = strings.Cut(move, "\n## ")
-	if !found || !strings.Contains(readme, "`gavel init swift`") || !strings.Contains(readme, "Swift from a root\n`Package.swift`") {
+	if !strings.Contains(readme, "`gavel init swift`") || !strings.Contains(readme, "Swift from a root\n`Package.swift`") {
 		t.Fatal("README does not cover Swift adoption or selection")
-	}
-	for _, want := range []string{
-		"These steps cover Go, Rust, Swift and DOC.",
-		"`canon/stacks/<stack>/gavel/` for Rust and Swift",
-		"`canon/build.sh`",
-		"Add `.env` to `.gitignore` if it is missing. If Git already tracks a `.env` file, stop and ask the owner.\n",
-	} {
-		if !strings.Contains(move, want) {
-			t.Fatalf("Moving from Govna lacks %q", want)
-		}
 	}
 	for _, old := range []string{"Swift and DOC still need", "Swift still needs"} {
 		if strings.Contains(readme, old) {
