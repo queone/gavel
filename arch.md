@@ -559,6 +559,19 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   print once in build order. When compiler messages arrive, quiet mode holds later reports until
   all outcomes are known so that shared messages keep their order. A failed run ends with one overall `FAIL`.
   With `-v` the build prints each output event as it arrives. The check runs after the tests pass.
+- When the Go test step fails, the build also saves what the step printed, from the line that names
+  the `go test` command, on standard output and standard error in the order printed, in quiet mode or
+  with `-v`, to the path that
+  `git rev-parse --git-path gavel-test-output.txt` prints: `.git/gavel-test-output.txt` in a plain
+  checkout. Its last line of output then ends with `; its output is in <path>`. Open that
+  file when a long build's output is cut. The file holds the last failure that was saved, so a later
+  passing build leaves it, and its own time shows its age. Each save writes a new file beside it, with
+  mode 0600 before any text, and renames it over the old one; a save that fails leaves the old file whole,
+  and of two saves at once the later wins. When the build cannot save, as with no Git folder or in a
+  sandbox that keeps that folder closed, it prints `test output not saved: <reason>` and fails as
+  before. While the step runs, the copy is a file in the build's temporary folder, so a run needs room
+  there for its output. A secret that a test printed stays in the saved file until the next failure
+  replaces it. The Rust and Swift builds save nothing.
 - Every execution of a top-level test must pause, skip, or carry `//gavel:serial <reason>` on the line
   right above its `func` declaration. Go emits a `pause` event when the test or a helper calls
   `Parallel()`. Each repeated run needs its own pause, skip or mark. A subtest's pause counts only

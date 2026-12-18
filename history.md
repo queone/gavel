@@ -4,6 +4,35 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.78.0
+
+Decisions:
+- A Go build whose test step fails saves that step's output to one file, and its failure message names
+  the path. One full build failed here with its output cut before any failed test's name, and the next
+  run passed, so the name was lost (the Director, 2026-12-18).
+- The file is at the path that `git rev-parse --git-path gavel-test-output.txt` prints. One fixed
+  command finds it in every repository, and Git never tracks a file there. The private folder for
+  development utilities has a hash in its name that a reader cannot work out from the checkout.
+- A later build that passes keeps the file. A rare failure then keeps its record through a rerun, and
+  the file's time shows its age.
+- Only the Go build saves. The Rust and Swift builds hold none of their tools' output.
+- The file holds both of the step's streams, in the order printed, from the `go test` line. A `go` that
+  cannot start is saved too.
+- The file's mode is never wider than 0600, and is 0600 before any text is written. No call makes a
+  file with a mode that ignores the umask, so the build sets the mode on the empty file.
+- The build removes no access list. An account that an access list on the Git folder lets in can read
+  the file, and so can a reader on the same account (the Director, 2026-12-18).
+
+Risks:
+- A secret that a test printed stays in the file until the next failed test step replaces it.
+- The step's two streams share one lock, to keep the order. A reader that waits for a line on standard
+  error and does not drain standard output can block the build.
+- The copy of standard error needs a pipe. A `go` wrapper whose helper keeps standard error open after
+  the wrapper exits makes the build wait for that helper.
+- A passing run writes its output once to the build's temporary folder, and needs the room for it.
+- A kill that no program can catch can leave the new file beside the saved one.
+- The Director accepted these five risks (2026-12-18).
+
 ## v0.77.0
 
 Decisions:

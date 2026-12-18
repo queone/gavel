@@ -38,7 +38,9 @@ exit 0
 // GOTOOLCHAIN in FAKE_TRACE.toolchain and its cache and bin variables in
 // FAKE_TRACE.env. FAKE_FIX_REWRITE names a file that go fix appends to; the
 // first go build runs the Bash command FAKE_BUILD_RUN. FAKE_FIX_FAIL injects
-// a go fix failure, and go fmt prints FAKE_FMT_FILE as a file it rewrote. A
+// a go fix failure, and go fmt prints FAKE_FMT_FILE as a file it rewrote. go
+// test exits 1 when FAKE_TEST_EVENTS or FAKE_TEST_ERROR is set, after it
+// prints the first on standard output and the second on standard error. A
 // built utility runs VERSION_FIXTURE for --version when
 // set, and its help sends TERM to the build when FAKE_HELP_SIGNAL is set.
 const goBuildFake = `#!/bin/bash
@@ -79,6 +81,11 @@ test)
   for arg in "$@"; do
     case "$arg" in -coverprofile=*) printf '%s\n' 'mode: set' >"${arg#-coverprofile=}" ;; esac
   done
+  if [ -n "${FAKE_TEST_ERROR:-}" ]; then printf '%s\n' "$FAKE_TEST_ERROR" >&2; fi
+  if [ -n "${FAKE_TEST_EVENTS:-}${FAKE_TEST_ERROR:-}" ]; then
+    printf '%s' "${FAKE_TEST_EVENTS:-}"
+    exit 1
+  fi
   ;;
 tool)
   [ "$2" = cover ]

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -451,6 +453,23 @@ func (b *builder) parallelCheck(run *testRun) error {
 func (b *builder) runTests(verbose bool, cover string) (*testRun, error) {
 	args := []string{"test", "-json", "-coverprofile=" + cover, "./..."}
 	line := "go " + strings.Join(args, " ")
+	// printed keeps what the step prints, for the file of a failed step. It is
+	// a file beside the coverage output, in the build's own folder, so a long
+	// run holds no second copy in memory.
+	printed := &stepCapture{}
+	if printed.file, printed.err = os.CreateTemp(filepath.Dir(cover), "test-output."); printed.err == nil {
+		defer func() {
+			printed.file.Close()
+			os.Remove(printed.file.Name())
+		}()
+	}
+	// From the command's line to the end of the step, the build's two streams
+	// are the capture's writers. So the copy holds every byte the step prints,
+	// its own lines and both streams of each child, in the order printed.
+	b.mu.Lock()
+	stdout, stderr := b.stdout, b.stderr
+	b.stdout, b.stderr = captured{stdout, printed}, captured{stderr, printed}
+	b.mu.Unlock()
 	fmt.Fprintf(b.stdout, "    %s\n", b.grn3(line))
 	run := newTestRun(b.stdout, verbose)
 	run.inputs, run.inputErr = b.testInputs()
@@ -458,11 +477,114 @@ func (b *builder) runTests(verbose bool, cover string) (*testRun, error) {
 	cmd.Stdout, cmd.Stderr = run, b.stderr
 	err := b.run(cmd)
 	run.flush()
+	if err != nil && cmd.Err != nil {
+		fmt.Fprintln(b.stderr, cmd.Err)
+	}
+	b.mu.Lock()
+	b.stdout, b.stderr = stdout, stderr
+	b.mu.Unlock()
+	run.out = stdout
 	if err != nil {
-		if cmd.Err != nil {
-			fmt.Fprintln(b.stderr, cmd.Err)
+		failure := fmt.Sprintf("%s failed: exit status %d", line, exitStatus(err))
+		path, saveErr := "", printed.err
+		if saveErr == nil {
+			path, saveErr = b.testOutputPath()
 		}
-		return nil, fmt.Errorf("%s failed: exit status %d", line, exitStatus(err))
+		if saveErr == nil {
+			saveErr = b.saveTestOutput(path, printed.file)
+		}
+		if saveErr != nil {
+			reason := strings.NewReplacer("\n", " ", "\r", " ").Replace(saveErr.Error())
+			fmt.Fprintf(b.stderr, "test output not saved: %s\n", reason)
+			return nil, errors.New(failure)
+		}
+		return nil, fmt.Errorf("%s; its output is in %s", failure, path)
 	}
 	return run, nil
+}
+
+// stepCapture is the copy of what a step prints. Its first failed write stays
+// in err, and never fails the step.
+type stepCapture struct {
+	mu   sync.Mutex
+	file *os.File
+	err  error
+}
+
+// captured prints on one stream of a step and copies what it printed. The
+// writers of both streams share the capture's lock for the print and the
+// copy together, so the copy has the order of the terminal.
+type captured struct {
+	to   io.Writer
+	copy *stepCapture
+}
+
+func (w captured) Write(p []byte) (int, error) {
+	w.copy.mu.Lock()
+	defer w.copy.mu.Unlock()
+	n, err := w.to.Write(p)
+	if w.copy.err == nil {
+		_, w.copy.err = w.copy.file.Write(p[:n])
+	}
+	return n, err
+}
+
+// testOutputName names the file that holds the output of the last failed test
+// step that was saved.
+const testOutputName = "gavel-test-output.txt"
+
+// testOutputPath asks Git where that file is: in .git for a plain checkout,
+// and in the checkout's own Git folder for a linked worktree.
+func (b *builder) testOutputPath() (string, error) {
+	cmd := b.command("git", "rev-parse", "--git-path", testOutputName)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	path := ""
+	if err := b.run(cmd); err == nil {
+		path = strings.TrimSuffix(out.String(), "\n")
+	}
+	if path == "" {
+		return "", errors.New("the project has no Git folder to hold it")
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(b.dir, path)
+	}
+	return path, nil
+}
+
+// saveTestOutput replaces the file at path with the text of the file text,
+// read from its start. It writes a new file of its own beside path, which
+// only this user can read, and renames it over the old one, so the old file
+// stays whole until the new one is complete. A signal that ends the build
+// first removes the new file with the build's other staging files.
+func (b *builder) saveTestOutput(path string, text io.ReadSeeker) error {
+	if _, err := text.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	// A signal takes the lock before it removes the staging files, so it
+	// cannot fall between the new file's creation and its place in the list.
+	b.mu.Lock()
+	f, err := os.CreateTemp(filepath.Dir(path), testOutputName+".*")
+	if err == nil {
+		b.temps = append(b.temps, f.Name())
+	}
+	b.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	// CreateTemp asks for mode 0600, and the umask can only take bits from
+	// it. One that takes the owner's would leave a file its owner cannot read.
+	if err = f.Chmod(0o600); err == nil {
+		_, err = io.Copy(f, text)
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }

@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.78.0 | A failed Go test step saves its output to a file (AC77) |
 | 0.77.0 | Install fills the starter blanks (AC76); two ideas deferred; a test names paths |
 | 0.76.0 | The agreement keeps direction for several changes in a tracked file (AC75) |
 | 0.75.0 | The agreement keeps each rule's parts when instructions are shortened (AC74) |
