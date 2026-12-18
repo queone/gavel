@@ -34,13 +34,14 @@ Highest IE number used: 40
   `help` command, stdin and option shorthand. Deferred until a later catch: a named mistake that
   such a check would have found.
 
-- IE37: Enforce the direction for project checks that v0.59.0 states as text: `gavel/check.sh` is a
-  thin launcher, its logic is in Go tests under `gavel/check/`, and independent tests run in parallel.
-  Tiers, fixtures, the reuse of a pass, timing and evidence are each project's own work.
-  - Set a size limit on `gavel/check.sh`. Add a build step that runs the module under
-    `gavel/check/`, so the build can check its tests for `t.Parallel()`.
+- IE37: In code projects, enforce the direction for project checks that the build guides state as text:
+  `gavel/check.sh` is a thin launcher, its logic is in Go tests under `gavel/check/`, and independent
+  tests run in parallel. A DOC project has no such direction. Tiers, fixtures, the reuse of a pass,
+  timing and evidence are each project's own work.
+  - In a code project, set a size limit on `gavel/check.sh`. Add a build step that runs the module
+    under `gavel/check/`, so the build can check its tests for `t.Parallel()`.
 
-  Deferred until a project's check breaks this direction.
+  Deferred until a code project's check breaks this direction.
 
 - IE40: Run the help and version probes with `HOME` and `TMPDIR` set to the probe folder and a bare `PATH`,
   so a utility that ignores `-h` fails instead of acting. One adopter's first build ran a utility that

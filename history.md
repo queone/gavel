@@ -4,6 +4,23 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.66.0
+
+Decisions:
+- The DOC agreement no longer says how a project writes the logic of its check script. It loses the
+  rule that made the script a thin launcher with its logic in Go tests, and gains none. Its rules on
+  the two calls, the tier and the exit status stay. A DOC project's checks need no Go, and one whose
+  check logic is a shell script needed a project rule to set the canon rule aside. The rule before
+  it already puts the checks in `gavel/check.sh`, and a line that only permits a script would
+  prevent no mistake.
+- What stays from v0.59.0: the three code build guides keep the direction, a `.go` file under
+  `gavel/check/` does not count as a Go project's code, and no size limit is set.
+- The idea of enforcing the direction stays deferred in `plan.md`, for code projects only.
+
+Risks:
+- A DOC project that keeps Go tests under `gavel/check/` no longer has a rule that asks for them, or
+  for parallel tests. They still run.
+
 ## v0.65.1
 
 Decisions:
@@ -149,7 +166,7 @@ Decisions:
 - State the direction for a project's checks in the build guides and the DOC agreement: a thin
   launcher, logic in Go tests under `gavel/check/`, independent tests in parallel. It answers check
   logic that grew into a long shell wrapper around a build. Set no size limit yet. A `.go` file under
-  `gavel/check/` does not count as the project's Go code.
+  `gavel/check/` does not count as the project's Go code. (replaced in v0.66.0)
 
 Risks:
 - A failed `after` call leaves permanent installs in place because the script runs after installation.

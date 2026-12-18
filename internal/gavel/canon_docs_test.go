@@ -363,11 +363,15 @@ func TestProjectCheckDocs(t *testing.T) {
 		"build runs `gavel/check.sh before TIER` ahead of its first step and `gavel/check.sh after TIER`\n  after its last.",
 		"TIER is `default`, or the word after `-c` or `--check=`. The script chooses what\n  each TIER runs.",
 		"Exit nonzero for a TIER the script does not know, and when a check chosen for the\n  call fails or cannot run.",
-		"\n- Keep the script a thin launcher. Put its logic in Go tests in a module under `gavel/check/`, run\n" +
-			"  them from that folder, and call `t.Parallel()` in each test that shares no state with another.\n",
 	} {
 		if !strings.Contains(changes, want) {
 			t.Errorf("DOC agreement lacks %q", want)
+		}
+	}
+	// A DOC project's checks need no Go, so its agreement does not say how to write their logic.
+	for _, old := range []string{"thin launcher", "gavel/check/", "t.Parallel()"} {
+		if strings.Contains(changes, old) {
+			t.Errorf("DOC agreement still holds %q", old)
 		}
 	}
 	if strings.Contains(changes, "GAVEL_CHECK_BIN") || strings.Contains(changes, "--markdown") {

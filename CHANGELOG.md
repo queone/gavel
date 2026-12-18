@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.66.0 | DOC agreement drops the Go direction for project checks (AC65) |
 | 0.65.1 | Keep the Govna move manual; add trim step and build warning to move guide |
 | 0.65.0 | Request to run gavel update approves its printed steps (AC64); defer plan idea |
 | 0.64.0 | Prep and release refuse a project below its Git root (AC63); trim plan idea |
