@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 40
+Highest IE number used: 41
 
 ### Deferred
 
@@ -34,14 +34,12 @@ Highest IE number used: 40
   `help` command, stdin and option shorthand. Deferred until a later catch: a named mistake that
   such a check would have found.
 
-- IE37: In code projects, enforce the direction for project checks that the build guides state as text:
-  `gavel/check.sh` is a thin launcher, its logic is in Go tests under `gavel/check/`, and independent
-  tests run in parallel. A DOC project has no such direction. Tiers, fixtures, the reuse of a pass,
-  timing and evidence are each project's own work.
-  - In a code project, set a size limit on `gavel/check.sh`. Add a build step that runs the module
-    under `gavel/check/`, so the build can check its tests for `t.Parallel()`.
-
-  Deferred until a code project's check breaks this direction.
+- IE37: In code projects, check that independent Go tests under `gavel/check/` run in parallel, as the
+  build guides ask. No build step checks that yet. Two other checks shipped in v0.67.0: the script's
+  size, and a Go test file in that folder. A step that runs the module would ignore the script's tiers
+  and start a project's long entry test. A scan of the source would force a mark on a test that must
+  run alone, and would accept a call that the run never reaches. Deferred until a project's check
+  tests run one at a time by mistake.
 
 - IE40: Run the help and version probes with `HOME` and `TMPDIR` set to the probe folder and a bare `PATH`,
   so a utility that ignores `-h` fails instead of acting. One adopter's first build ran a utility that
@@ -49,3 +47,9 @@ Highest IE number used: 40
   a utility needs only to print help. Deferred until the adopter round ends.
 
 ### Open
+
+- IE41: On Rust and Swift, name the project's declared version in the build's
+  `Next: ./build.sh prep vX.Y.Z` line when that version is above the latest tag. Today `nextPatchTag` in
+  `internal/build/rustbuild.go` reads only Git tags. With a declared version of 0.4.0 and a latest tag
+  of v0.3.1, the line suggests v0.3.2, and prep with that version writes the declared version down to
+  0.3.2. One move from Govna showed it.

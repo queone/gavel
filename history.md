@@ -4,6 +4,33 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.67.0
+
+Decisions:
+- In a Go, Rust or Swift project, the build refuses a `gavel/check.sh` with more than 40 lines of
+  code, where a blank line and a line that starts with `#` do not count, so a comment costs nothing.
+  The build guides state the direction as text, and one project's short launcher called a long
+  shell script. A launcher that only picks its tests by call and tier needs far fewer lines.
+- The build also refuses a script with no Go test file under `gavel/check/`: a regular file named
+  `*_test.go`, at any depth, found without following a link. The build opens no such file, so the
+  check needs no Go and no parser. A script that only runs one tool now needs a Go test for it.
+- Both checks run before the script's first call, in every build that calls it, `--markdown`
+  included. The size check comes first. Help, prep, dry prep and release skip both, as they skip
+  the script. A DOC project gets neither, by the v0.66.0 decision.
+- The build does not check that the tests under `gavel/check/` run in parallel. A step that ran the
+  module would ignore the script's tiers and start a project's long entry test. A scan of the
+  source would force a mark on a test that must run alone and accept a call that the run never
+  reaches. That part of the idea stays deferred in `plan.md`, and the guide rule stays as it is.
+- What stays from v0.59.0 and v0.66.0: the three code build guides keep the direction, and a `.go`
+  file under `gavel/check/` does not count as a Go project's code.
+
+Risks:
+- A launcher can have Go tests and still call a long shell script. The build does not check that
+  the script launches the tests.
+- The second check counts any file of that name, such as one in a `testdata` or `vendor` folder,
+  one that a build tag excludes, or one with no test function.
+- The first build after an update fails in a code project that breaks either rule.
+
 ## v0.66.0
 
 Decisions:
@@ -14,8 +41,8 @@ Decisions:
   it already puts the checks in `gavel/check.sh`, and a line that only permits a script would
   prevent no mistake.
 - What stays from v0.59.0: the three code build guides keep the direction, a `.go` file under
-  `gavel/check/` does not count as a Go project's code, and no size limit is set.
-- The idea of enforcing the direction stays deferred in `plan.md`, for code projects only.
+  `gavel/check/` does not count as a Go project's code, and no size limit is set. (replaced in v0.67.0)
+- The idea of enforcing the direction stays deferred in `plan.md`, for code projects only. (replaced in v0.67.0)
 
 Risks:
 - A DOC project that keeps Go tests under `gavel/check/` no longer has a rule that asks for them, or

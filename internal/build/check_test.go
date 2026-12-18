@@ -14,7 +14,9 @@ import (
 	"time"
 )
 
-func putCheck(t *testing.T, dir, body string, mode os.FileMode) {
+// putScript writes the script alone. In a code project the build refuses it
+// until the project has a Go test file.
+func putScript(t *testing.T, dir, body string, mode os.FileMode) {
 	t.Helper()
 	writeFiles(t, dir, map[string]string{"gavel/check.sh": body})
 	if err := os.Chmod(filepath.Join(dir, "gavel/check.sh"), mode); err != nil {
@@ -22,11 +24,31 @@ func putCheck(t *testing.T, dir, body string, mode os.FileMode) {
 	}
 }
 
-// commitCheck commits the script and tags the commit, so a later Markdown
-// change is the only change.
+// checkModule is the smallest module of Go tests under gavel/check/.
+var checkModule = map[string]string{"gavel/check/go.mod": "module example.com/widget/check\n\ngo 1.24\n",
+	"gavel/check/check_test.go": "package check\n"}
+
+// putCheck writes the script and, in a code project, the Go test file that
+// the build requires beside it. A DOC project gets the script alone.
+func putCheck(t *testing.T, dir, body string, mode os.FileMode) {
+	t.Helper()
+	putScript(t, dir, body, mode)
+	for _, manifest := range []string{"go.mod", "Cargo.toml", "Package.swift"} {
+		if exists(filepath.Join(dir, manifest)) {
+			writeFiles(t, dir, checkModule)
+			return
+		}
+	}
+}
+
+// commitCheck commits the script and its tests and tags the commit, so a
+// later Markdown change is the only change.
 func commitCheck(t *testing.T, dir string) {
 	t.Helper()
 	git(t, dir, "add", "gavel/check.sh")
+	if exists(filepath.Join(dir, "gavel/check")) {
+		git(t, dir, "add", "gavel/check")
+	}
 	git(t, dir, "commit", "-qm", "project check")
 	git(t, dir, "tag", "v2.0.0")
 }
@@ -309,6 +331,7 @@ func TestProjectCheckRefusal(t *testing.T) {
 func TestProjectCheckLink(t *testing.T) {
 	t.Parallel()
 	f := newMarkdownFix(t, false)
+	writeFiles(t, f.dir, checkModule)
 	writeFiles(t, f.dir, map[string]string{"gavel/actual": "#!/bin/sh\necho \"linked $*\"\n"})
 	if err := os.Chmod(filepath.Join(f.dir, "gavel/actual"), 0o755); err != nil {
 		t.Fatal(err)
@@ -1092,8 +1115,13 @@ func TestProjectCheckGoModule(t *testing.T) {
 	}
 }
 
+// Help, prep, dry prep and the release skip the script, and with it the
+// checks of its size and of its Go tests: this script breaks both.
 func TestProjectCheckSkipsRelease(t *testing.T) {
 	t.Parallel()
+	// Each mode prints this only when it gets past the place of the two checks.
+	reached := map[string]string{"--help": "-c, --check=TIER", "prep -n": "  CHANGELOG.md: | 1.0.0 | ship |",
+		"prep v1.0.0": "Package complete", "v1.0.0 ship": "Candidate tree files:"}
 	for _, stack := range []string{"go", "rust", "swift", "doc"} {
 		for _, mode := range []os.FileMode{0o755, 0o644} {
 			t.Run(fmt.Sprintf("%s/%o", stack, mode), func(t *testing.T) {
@@ -1111,7 +1139,7 @@ func TestProjectCheckSkipsRelease(t *testing.T) {
 				}
 				marker := filepath.Join(t.TempDir(), "ran")
 				f.env = append(f.env, "CHECK_MARKER="+marker)
-				putCheck(t, f.dir, "#!/bin/sh\n: >\"$CHECK_MARKER\"\nexit 3\n", mode)
+				putScript(t, f.dir, "#!/bin/sh\n: >\"$CHECK_MARKER\"\n"+strings.Repeat(":\n", 40)+"exit 3\n", mode)
 				f.commitAll(t)
 				for _, args := range [][]string{
 					{"--help"}, {"prep", "-n", "v1.0.0", "ship"}, {"prep", "v1.0.0", "ship"},
@@ -1121,7 +1149,8 @@ func TestProjectCheckSkipsRelease(t *testing.T) {
 						args = append(args, "--tree="+f.tree(t))
 					}
 					out, errOut, code := f.release(t, "", nil, nil, args...)
-					if code != 0 || exists(marker) {
+					want := reached[strings.Join(args[:min(2, len(args))], " ")]
+					if code != 0 || exists(marker) || want == "" || !strings.Contains(out, want) {
 						t.Fatalf("%v: marker %v, exit %d:\n%s%s", args, exists(marker), code, out, errOut)
 					}
 				}
@@ -1130,5 +1159,208 @@ func TestProjectCheckSkipsRelease(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// sizedScript records each call and holds n lines of code, with blank lines
+// and comments that do not count.
+func sizedScript(n int) string {
+	return "#!/bin/sh\n\n\t # an indented comment\n  \necho \"$*\" >>\"$CHECK_MARKER\"\n" + strings.Repeat(":\n", n-1) + "# the end\n"
+}
+
+// directionFix returns a code project with a marker file for the script's
+// calls, and a build that reports what the script recorded.
+func directionFix(t *testing.T, stack string) (dir string, marker string, build func(args ...string) (string, int)) {
+	t.Helper()
+	dir, env := checkStack(t, stack, false)
+	marker = filepath.Join(t.TempDir(), "calls")
+	env = append(env, "CHECK_MARKER="+marker)
+	return dir, marker, func(args ...string) (string, int) {
+		out, errOut, code := checkBuild(dir, env, args...)
+		return out + errOut, code
+	}
+}
+
+// A code project's script holds at most 40 lines of code. A longer one stops
+// the build before any call, and hides a missing test file. Only a space or a
+// tab before # makes a line a comment.
+func TestCheckSize(t *testing.T) {
+	t.Parallel()
+	for _, stack := range []string{"go", "rust", "swift"} {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			dir, marker, build := directionFix(t, stack)
+			putCheck(t, dir, sizedScript(40), 0o755)
+			commitCheck(t, dir)
+			if text, code := build(); code != 0 || readText(marker) != "before default\nafter default\n" {
+				t.Fatalf("a script at the limit: exit %d, calls %q:\n%s", code, readText(marker), text)
+			}
+			if text, code := build("--markdown"); code != 0 || readText(marker) != "before default\nafter default\nafter markdown\n" {
+				t.Fatalf("a script at the limit, --markdown: exit %d, calls %q:\n%s", code, readText(marker), text)
+			}
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			refused := func(name string) {
+				t.Helper()
+				for _, args := range [][]string{nil, {"--markdown"}} {
+					text, code := build(args...)
+					const want = "build: gavel/check.sh has 41 lines of code, and the limit is 40; put its logic in Go tests under gavel/check/\n"
+					if code != 1 || text != want || exists(marker) {
+						t.Fatalf("%s %v: exit %d, called %v:\n%s", name, args, code, exists(marker), text)
+					}
+				}
+			}
+			putScript(t, dir, sizedScript(41), 0o755)
+			refused("a script over the limit")
+			// A no-break space is no space to a shell, so the line after it is code.
+			putScript(t, dir, sizedScript(40)+"\u00a0# a command, not a comment\n", 0o755)
+			refused("a no-break space before #")
+			putScript(t, dir, sizedScript(41), 0o755)
+			// The build counts the file that the name leads to.
+			path := filepath.Join(dir, "gavel/check.sh")
+			if err := os.Rename(path, filepath.Join(dir, "gavel/actual")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("actual", path); err != nil {
+				t.Fatal(err)
+			}
+			refused("a linked script")
+			if err := os.RemoveAll(filepath.Join(dir, "gavel/check")); err != nil {
+				t.Fatal(err)
+			}
+			refused("a long script with no test file")
+		})
+	}
+}
+
+// A code project with a script needs a Go test file under gavel/check/: a
+// regular file named *_test.go at any depth, found without following a link.
+func TestCheckTestFile(t *testing.T) {
+	t.Parallel()
+	const none = "build: gavel/check.sh needs a Go test file, named *_test.go, under gavel/check/; put the script's logic in Go tests there\n"
+	for _, stack := range []string{"go", "rust", "swift"} {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			dir, marker, build := directionFix(t, stack)
+			putScript(t, dir, sizedScript(1), 0o755)
+			refused := func(name string) {
+				t.Helper()
+				for _, args := range [][]string{nil, {"--markdown"}} {
+					if text, code := build(args...); code != 1 || text != none || exists(marker) {
+						t.Fatalf("%s %v: exit %d, called %v:\n%s", name, args, code, exists(marker), text)
+					}
+				}
+			}
+			refused("no folder")
+			// None of these is a regular file named *_test.go below the folder.
+			writeFiles(t, dir, map[string]string{"gavel/check/go.mod": checkModule["gavel/check/go.mod"],
+				"gavel/check/helper.go": "package check\n", "gavel/real.txt": "package check\n"})
+			if err := os.Mkdir(filepath.Join(dir, "gavel/check/folder_test.go"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../real.txt", filepath.Join(dir, "gavel/check/linked_test.go")); err != nil {
+				t.Fatal(err)
+			}
+			refused("no test file")
+			writeFiles(t, dir, map[string]string{"gavel/check/tiers/quick/quick_test.go": "package quick\n"})
+			if text, code := build(); code != 0 || readText(marker) != "before default\nafter default\n" {
+				t.Fatalf("a test file in a subfolder: exit %d, calls %q:\n%s", code, readText(marker), text)
+			}
+			// The same test file counts for nothing when gavel itself is a link.
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(filepath.Join(dir, "gavel"), filepath.Join(dir, "elsewhere")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("elsewhere", filepath.Join(dir, "gavel")); err != nil {
+				t.Fatal(err)
+			}
+			refused("a linked gavel folder")
+		})
+	}
+}
+
+// A folder that the search cannot read fails the build by its path only when
+// the search finds no test file, wherever the folder comes in the search.
+// With a test file the build goes on to the before call; the Markdown scan
+// then refuses the folder, as it did before this check.
+func TestCheckTestFileUnread(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root can read a locked folder")
+	}
+	dir, marker, build := directionFix(t, "go")
+	putScript(t, dir, sizedScript(1), 0o755)
+	locked := filepath.Join(dir, "gavel/check/locked")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	text, code := build()
+	if code != 1 || !strings.HasPrefix(text, "build: cannot inspect gavel/check/: ") || !strings.Contains(text, locked) ||
+		!strings.Contains(text, "permission denied") || strings.Contains(text, "needs a Go test file") || exists(marker) {
+		t.Fatalf("an unreadable folder: exit %d, called %v:\n%s", code, exists(marker), text)
+	}
+	// One file sorts before the locked folder and one after it.
+	for _, name := range []string{"zebra_test.go", "alpha_test.go"} {
+		path := filepath.Join(dir, "gavel/check", name)
+		writeFiles(t, dir, map[string]string{"gavel/check/go.mod": checkModule["gavel/check/go.mod"], "gavel/check/" + name: "package check\n"})
+		if text, code := build(); code != 1 || readText(marker) != "before default\n" || strings.Contains(text, "cannot inspect gavel/check/") ||
+			!strings.Contains(text, "listing Markdown files failed") {
+			t.Fatalf("%s beside an unreadable folder: exit %d, calls %q:\n%s", name, code, readText(marker), text)
+		}
+		for _, old := range []string{path, marker} {
+			if err := os.Remove(old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// The two checks run no test and need no Go: the go on PATH is never
+// started, and a test that would leave a file leaves none.
+func TestCheckDirectionRunsNothing(t *testing.T) {
+	t.Parallel()
+	for _, stack := range []string{"rust", "swift"} {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			dir, env := checkStack(t, stack, false)
+			scratch := t.TempDir()
+			marker, record, ran := filepath.Join(scratch, "calls"), filepath.Join(scratch, "go-calls"), filepath.Join(scratch, "ran")
+			tools := filepath.Join(scratch, "bin")
+			writeFiles(t, tools, map[string]string{"go": "#!/bin/sh\necho \"$*\" >>\"$GO_RECORD\"\n"})
+			if err := os.Chmod(filepath.Join(tools, "go"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var b builder
+			b.env = env
+			env = append(slices.Clone(env), "PATH="+tools+":"+b.getenv("PATH"), "CHECK_MARKER="+marker, "GO_RECORD="+record, "CHECK_RAN="+ran)
+			putScript(t, dir, sizedScript(1), 0o755)
+			writeFiles(t, dir, map[string]string{"gavel/check/go.mod": checkModule["gavel/check/go.mod"],
+				"gavel/check/check_test.go": "package check\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+					"func TestLeavesAFile(t *testing.T) {\n\tos.WriteFile(os.Getenv(\"CHECK_RAN\"), nil, 0o644)\n\tt.Fatal(\"the build ran this test\")\n}\n"})
+			out, errOut, code := checkBuild(dir, env)
+			if code != 0 || readText(marker) != "before default\nafter default\n" || exists(ran) || exists(record) {
+				t.Fatalf("exit %d, calls %q, go calls %q, test ran %v:\n%s%s", code, readText(marker), readText(record), exists(ran), out, errOut)
+			}
+		})
+	}
+}
+
+// A DOC project has no direction for its script: a long one with no Go test
+// file runs in both calls.
+func TestCheckDirectionSkipsDoc(t *testing.T) {
+	t.Parallel()
+	dir, env := checkStack(t, "doc", false)
+	marker := filepath.Join(t.TempDir(), "calls")
+	putScript(t, dir, sizedScript(41), 0o755)
+	out, errOut, code := checkBuild(dir, append(env, "CHECK_MARKER="+marker))
+	if code != 0 || readText(marker) != "before default\nafter default\n" {
+		t.Fatalf("exit %d, calls %q:\n%s%s", code, readText(marker), out, errOut)
 	}
 }

@@ -117,6 +117,12 @@ ignores it.
    The build then prints the time of each stage. A script written for v0.58.0 gets `before`
    where it got `full`, so rewrite it.
 
+In a Go, Rust or Swift project, keep the script a short launcher and put its logic in Go tests under
+`gavel/check/`. From v0.67.0 the build refuses a script with more than 40 lines of code, where blank
+lines and lines that start with `#` do not count. It also refuses a script with no `_test.go` file
+under `gavel/check/`. The first build after an update fails in a project that breaks either rule.
+A DOC project has neither rule.
+
 Drop a local rule only when the script runs the same check at the same time. This includes
 checks after every DOC change. Keep rules that need a person, judgment or a different time.
 
@@ -159,8 +165,7 @@ The first build may fail: `gavel`'s build runs checks that Govna's did not, such
    Keep plans and local files. Copy `canon/doc/AGENTS.md` for DOC or `canon/AGENTS.md` for code
    to the project root and replace the identity placeholder `vX.Y.Z` with that tag.
    Restore the project's rules under `## Project Rules`. Update rules that refer to Govna's
-   layout. In code projects, point the Product Direction rule to `arch.md`.
-   If `CLAUDE.md` is a symlink to `AGENTS.md`, delete the symlink.
+   layout. If `CLAUDE.md` is a symlink to `AGENTS.md`, delete the symlink.
 2. Copy `canon/gavel/ac-template.md` to `gavel/`. For DOC, copy `canon/doc/gavel/editing-guidelines.md`
    there too. For code, copy `build-release.md` and
    `development-guidelines.md` into that folder from `canon/gavel/` for Go, or from

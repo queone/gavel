@@ -99,6 +99,11 @@ func (b *builder) build(verbose, markdown bool, tier string) error {
 		return err
 	}
 	b.check = check
+	if check && b.stack != "doc" {
+		if err := b.checkDirection(); err != nil {
+			return err
+		}
+	}
 	if check || !markdown && b.stack != "doc" {
 		stop := b.trapSignals()
 		defer stop()

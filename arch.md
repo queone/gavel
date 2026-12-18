@@ -336,6 +336,17 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   it. A failed inspection, broken link, non-regular file or file the current user cannot execute stops
   the build with exit 1. The diagnostic names the path and reason. Only a regular file with no
   execute bit gets the suggestion `chmod +x gavel/check.sh`.
+- In a Go, Rust or Swift project, the build then holds the script to the direction of the build
+  guide, before any call and any child build, in every build that calls the script, `--markdown`
+  included. First it counts the lines of code in the file that the name leads to. A blank line does
+  not count, and neither does a line whose first character after any spaces and tabs is `#`. Above
+  40 the build exits 1 with the count and the limit, and looks no further. Then it needs one regular
+  file named `*_test.go` at any depth under `gavel/check/`, and exits 1 with none. The search
+  follows no link: a linked `gavel`, a linked `gavel/check/` and a linked file each hold none. It
+  opens no file and starts no command, so it also counts a test file that Go would not run, such as
+  one in a `testdata` or `vendor` folder. A folder that the search cannot read
+  fails the build, with its path, only when the search finds no test file. A DOC project gets
+  neither check.
 - A full build runs the script twice in the project root, each time after a heading and the command,
   with the build's output streams: `gavel/check.sh before TIER` before any child's build and any
   step, and `gavel/check.sh after TIER` after the built-in steps succeed. TIER is `default`, even in
@@ -371,8 +382,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - In a Go project, a `.go` file under `gavel/check/` does not count as Go code, so a project whose
   only Go files are its checks' still skips the Go steps.
 - A script failure stops the build with exit 1. Standard error names the command with its argument
-  and the exit status, signal or system error. Help, prep, dry prep and release skip the script
-  and its permission check in every stack, including when a Go release compiles and installs utilities.
+  and the exit status, signal or system error. Help, prep, dry prep and release skip the script,
+  its permission check and the two checks of its direction in every stack, including when a Go release compiles and installs utilities.
   Separate builds before prep and on a released tag still run it.
 
 ### The Go prep and release

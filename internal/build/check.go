@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,10 @@ const (
 	// The tier of a build that names none, and the tier of --markdown.
 	defaultTier  = "default"
 	markdownTier = "markdown"
+	// checkTests is the folder of a code project's Go tests, which hold the
+	// script's logic. checkLimit is the most lines of code in that script.
+	checkTests = "gavel/check"
+	checkLimit = 40
 )
 
 // tierShape is a tier that the project names with -c or --check.
@@ -44,6 +49,77 @@ func (b *builder) projectCheck() (bool, error) {
 		return false, fmt.Errorf("build: current user cannot execute %s", checkScript)
 	}
 	return true, nil
+}
+
+// checkDirection holds a code project to the direction of its build guide: a
+// short script, with Go tests under gavel/check/. The size comes first, and a
+// script that is too long hides a missing test file. It reads the script,
+// opens no test file and starts no command.
+func (b *builder) checkDirection() error {
+	data, err := os.ReadFile(b.at(checkScript))
+	if err != nil {
+		return fmt.Errorf("build: cannot read %s: %w", checkScript, err)
+	}
+	if n := codeLines(data); n > checkLimit {
+		return fmt.Errorf("build: %s has %d lines of code, and the limit is %d; put its logic in Go tests under %s/",
+			checkScript, n, checkLimit, checkTests)
+	}
+	switch found, err := goTestFile(b.at(checkTests)); {
+	case found:
+		return nil
+	case err != nil:
+		return fmt.Errorf("build: cannot inspect %s/: %w", checkTests, err)
+	}
+	return fmt.Errorf("build: %s needs a Go test file, named *_test.go, under %s/; put the script's logic in Go tests there",
+		checkScript, checkTests)
+}
+
+// codeLines counts the lines that are neither blank nor a comment: a line
+// whose first character after any spaces and tabs is #. Only a space or a
+// tab may come before that #, since a shell reads any other character there
+// as the start of a command.
+func codeLines(data []byte) int {
+	n := 0
+	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+		if line = bytes.TrimLeft(line, " \t"); len(bytes.TrimSpace(line)) > 0 && line[0] != '#' {
+			n++
+		}
+	}
+	return n
+}
+
+// goTestFile reports whether a regular file named *_test.go is below root,
+// at any depth. It follows no link, so a linked root or file holds none, and
+// neither does a root whose parent folder, gavel, is a link. It opens no
+// file. With none found, it returns the first folder that it could not read;
+// a missing root is no error.
+func goTestFile(root string) (bool, error) {
+	var found bool
+	var unread error
+	if info, err := os.Lstat(filepath.Dir(root)); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return false, nil
+	}
+	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil && path == root && os.IsNotExist(err):
+			return fs.SkipAll
+		case err != nil:
+			if unread == nil {
+				unread = err
+			}
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+		case d.Type().IsRegular() && strings.HasSuffix(d.Name(), "_test.go"):
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	if unread == nil {
+		unread = walkErr
+	}
+	return found, unread
 }
 
 // tierFlag reads a tier flag at args[i]: -c TIER or --check=TIER. It returns
