@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.68.0 | Next line names a declared version above the tag (AC67); add plan idea |
 | 0.67.0 | Build checks check.sh size and Go tests (AC66); fix move guide, add plan idea |
 | 0.66.0 | DOC agreement drops the Go direction for project checks (AC65) |
 | 0.65.1 | Keep the Govna move manual; add trim step and build warning to move guide |

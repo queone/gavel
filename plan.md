@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 41
+Highest IE number used: 42
 
 ### Deferred
 
@@ -48,8 +48,6 @@ Highest IE number used: 41
 
 ### Open
 
-- IE41: On Rust and Swift, name the project's declared version in the build's
-  `Next: ./build.sh prep vX.Y.Z` line when that version is above the latest tag. Today `nextPatchTag` in
-  `internal/build/rustbuild.go` reads only Git tags. With a declared version of 0.4.0 and a latest tag
-  of v0.3.1, the line suggests v0.3.2, and prep with that version writes the declared version down to
-  0.3.2. One move from Govna showed it.
+- IE42: Rust and Go prep still write a version below the declared one: `Cargo.toml` in Rust,
+  `programVersion` in Go. The agreement tells an agent to pick a version above the latest tag, not
+  above the declared one. Decide whether prep refuses such a version before any write.

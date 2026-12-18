@@ -59,7 +59,8 @@ esac
 `
 
 // swiftProductBin is each compiled product. It records its name, flag and
-// folder to PROBES and refuses to run in the package root. --version answers
+// folder to PROBES and refuses to run in the package root. Its version is
+// 1.2.3, or the one that VERSIONS gives its name, as name=X.Y.Z. --version answers
 // as BEHAVIOR says; a hang leaves a child that ignores TERM and writes its
 // PID to PROBE_PIDS. Any other flag prints HELP with NAME replaced by the
 // product's name, with a trailing period on line 2 for BAD_HELP. --help
@@ -68,6 +69,10 @@ const swiftProductBin = `#!/bin/sh
 name=${0##*/}
 echo "$name $1 $(pwd -P)" >> "$PROBES"
 [ ! -f Package.swift ] || exit 8
+version=1.2.3
+for pair in ${VERSIONS:-}; do
+  [ "${pair%%=*}" != "$name" ] || version=${pair#*=}
+done
 if [ "$1" = --help ] && [ "$name" = "${BREAK_ARTIFACT:-}" ]; then chmod 644 "$0"; fi
 if [ "$1" = --version ]; then
   case "${BEHAVIOR:-}" in
@@ -80,13 +85,13 @@ if [ "$1" = --version ]; then
       echo "$!" > "$PROBE_PIDS"
       wait "$!" ;;
   esac
-  echo "$name v1.2.3"
+  echo "$name v$version"
   exit 0
 fi
 if [ "$name" = "${BAD_HELP:-}" ]; then
-  printf '%s' "$HELP" | sed -e "s/NAME/$name/g" -e 's/^Sample utility$/Sample utility./'
+  printf '%s' "$HELP" | sed -e "s/NAME/$name/g" -e "s/v1\.2\.3/v$version/" -e 's/^Sample utility$/Sample utility./'
 else
-  printf '%s' "$HELP" | sed "s/NAME/$name/g"
+  printf '%s' "$HELP" | sed -e "s/NAME/$name/g" -e "s/v1\.2\.3/v$version/"
 fi
 `
 
@@ -281,12 +286,14 @@ func TestSwiftBuildSteps(t *testing.T) {
 			f := newSwiftFix(t, kind)
 			git(t, f.dir, "tag", "v0.1.0")
 			out := f.pass(t, nil)
-			want := swiftSteps
+			// The products declare 1.2.3, above the tag; a library declares none.
+			want, next := swiftSteps, "v0.1.1"
 			if kind == "bin" {
 				want += "bin-path\n"
+				next = "v1.2.3"
 			}
 			if trace := f.read(t, f.trace); trace != want ||
-				!strings.HasSuffix(out, "\nNext: ./build.sh prep v0.1.1 \"<release message>\"\n") {
+				!strings.HasSuffix(out, "\nNext: ./build.sh prep "+next+" \"<release message>\"\n") {
 				t.Fatalf("trace %q:\n%s", trace, out)
 			}
 			probes := f.read(t, f.probes)
@@ -322,6 +329,59 @@ func TestSwiftBuildSteps(t *testing.T) {
 			t.Fatalf("an untagged build named the next step:\n%s", out)
 		}
 	})
+}
+
+// AT6: the Swift line names the highest version among the executable
+// products when it is above the highest tag, wherever that product sorts, and
+// prep takes that version. Otherwise the line names the patch after the tag.
+func TestSwiftNextDeclared(t *testing.T) {
+	t.Parallel()
+	const tagged = "v0.3.0 v0.3.1"
+	for _, tc := range []struct {
+		name, kind, sample, second, tags string
+		want                             string // the version in the line; "" for no line
+	}{
+		{"highest last", "two", "0.9.0", "0.10.0", tagged, "v0.10.0"},
+		{"highest first", "two", "0.10.0", "0.9.0", tagged, "v0.10.0"},
+		{"at the tag", "two", "0.3.1", "0.2.0", tagged, "v0.3.2"},
+		{"below the tag", "two", "0.3.0", "0.1.0", tagged, "v0.3.2"},
+		{"library", "lib", "", "", tagged, "v0.3.2"},
+		{"no tag", "two", "0.9.0", "0.10.0", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSwiftFix(t, tc.kind)
+			files := map[string]string{"CHANGELOG.md": relChangelog}
+			if tc.kind == "two" {
+				files["Sources/sample/ProgramVersion.swift"] = "let programVersion = \"" + tc.sample + "\"\n"
+				files["Tools/Other CLI/ProgramVersion.swift"] = "let programVersion = \"" + tc.second + "\"\n"
+			}
+			for tag := range strings.FieldsSeq(tc.tags) {
+				git(t, f.dir, "tag", tag)
+			}
+			writeFiles(t, f.dir, files)
+			git(t, f.dir, "add", "-A")
+			git(t, f.dir, "commit", "-qm", "versions")
+			out := f.pass(t, []string{"VERSIONS=sample=" + tc.sample + " second=" + tc.second})
+			_, line, _ := strings.Cut(out, "\nNext: ")
+			want := ""
+			if tc.want != "" {
+				want = "./build.sh prep " + tc.want + " \"<release message>\"\n"
+			}
+			if line != want {
+				t.Fatalf("next step %q, want %q:\n%s", line, want, out)
+			}
+			if tc.name != "highest last" {
+				return
+			}
+			before := f.read(t, filepath.Join(f.dir, "Tools/Other CLI/ProgramVersion.swift"))
+			out, errOut, code := f.build(t, nil, "prep", tc.want, "ship")
+			if code != 0 || !strings.Contains(out, "\nPackage complete: "+tc.want+", MINOR because <reason>.\n") ||
+				f.read(t, filepath.Join(f.dir, "Tools/Other CLI/ProgramVersion.swift")) != before {
+				t.Fatalf("prep: exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
 }
 
 // A build with Package.resolved forces no resolved versions, with or

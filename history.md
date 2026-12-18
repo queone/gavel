@@ -4,6 +4,30 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.68.0
+
+Decisions:
+- After a full Rust or Swift build, the `Next:` line names the project's declared version when it
+  is above the highest tag, and otherwise the patch after that tag, as before. One Swift project
+  declared 0.4.0 over a tag of v0.3.1, and the line suggested v0.3.2.
+- The declared version in Rust is the one that prep reads from `Cargo.toml`, by prep's rules. In
+  Swift it is the highest `ProgramVersion.swift` among the executable products. A project that
+  gives none keeps the old line, and the build prints nothing more.
+- Rust prep accepts a version that `Cargo.toml` already holds. It skips that write, says so, and
+  requires that the file did not change. Before, prep with that version failed after its writes,
+  and prep with the patch version wrote `Cargo.toml` down.
+- Rust prep refuses a `Cargo.toml` that is a symbolic link before any write, for every version, as
+  prep refuses a linked `CHANGELOG.md`. It also requires that the saved tree holds `Cargo.toml` as
+  a regular file. Without both, prep with an equal version would pass on a link, and the release
+  could tag a commit whose `Cargo.toml` leads nowhere.
+- Swift prep, Go prep and every stack's release do not change.
+
+Risks:
+- Rust and Go prep still write a version below the declared one. That idea is in `plan.md`.
+- A `Cargo.toml` that is a hard link, or one that a Git clean filter rewrites, is not checked.
+- A Rust project whose `Cargo.toml` is a symbolic link now fails prep at its checks. It failed
+  before too, but after prep's writes.
+
 ## v0.67.0
 
 Decisions:

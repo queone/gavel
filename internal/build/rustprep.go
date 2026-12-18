@@ -57,6 +57,24 @@ func (b *builder) cargoVersion(path string) (string, bool) {
 		fmt.Fprintln(b.stderr, err)
 		return "", false
 	}
+	return cargoLiteral(data)
+}
+
+// cargoDeclared is the version that cargoVersion reads from the root
+// Cargo.toml, for the Next: line. It prints nothing, and returns "" when the
+// file gives no such version.
+func (b *builder) cargoDeclared() string {
+	data, err := readRegular(filepath.Join(b.dir, "Cargo.toml"))
+	if err != nil {
+		return ""
+	}
+	version, _ := cargoLiteral(data)
+	return version
+}
+
+// cargoLiteral reads the manifest data: the literal version of its one root
+// [package], or the Bash message and false.
+func cargoLiteral(data []byte) (string, bool) {
 	inPackage, workspace, invalid := false, false, false
 	packages, versions, literal := 0, 0, ""
 	for _, line := range lines(data) {
@@ -93,6 +111,21 @@ func (b *builder) cargoVersion(path string) (string, bool) {
 		return `root [package] version must be a literal "MAJOR.MINOR.PATCH" value`, false
 	}
 	return literal, true
+}
+
+// cargoHeld says why the tree before holds no Cargo.toml that a release can
+// tag: no entry, or an entry that is no regular file, such as a link that the
+// folder shows as a plain file. It returns "" for a regular file.
+func (b *builder) cargoHeld(before string) string {
+	entry, code := b.gitOut(true, nil, "ls-tree", before, "--", "Cargo.toml")
+	mode, _, _ := strings.Cut(entry, " ")
+	switch {
+	case code != 0 || entry == "":
+		return "the saved tree does not hold Cargo.toml, so prep cannot restore it; check for an ignore rule or a link on its path"
+	case mode != "100644" && mode != "100755":
+		return "the saved tree holds Cargo.toml with Git mode " + mode + ", which is no regular file; commit Cargo.toml as a regular file"
+	}
+	return ""
 }
 
 // replaceCargoVersion is _replace_cargo_version: it sets the first version

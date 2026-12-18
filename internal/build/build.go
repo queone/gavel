@@ -149,7 +149,12 @@ func (b *builder) build(verbose, markdown bool, tier string) error {
 		return err
 	}
 	if !markdown && (b.stack == "rust" || b.stack == "swift") {
-		if next := b.nextPatchTag(); next != "" {
+		// The Swift build has read its products' versions; Cargo.toml is read
+		// here, with no message when it gives no version.
+		if b.stack == "rust" {
+			b.declared = []string{b.cargoDeclared()}
+		}
+		if next := b.nextTag(b.declared...); next != "" {
 			fmt.Fprintf(b.stdout, "\nNext: ./build.sh prep %s \"<release message>\"\n", next)
 		}
 	}

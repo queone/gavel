@@ -724,8 +724,12 @@ func (b *builder) utilityDeclarations(bins []rustBin) error {
 	return nil
 }
 
-// nextPatchTag returns the patch after the highest vX.Y.Z tag, or "".
-func (b *builder) nextPatchTag() string {
+// nextTag returns the version that the Next: line names, or "" with no
+// vX.Y.Z tag: the highest of the declared versions when it is above the
+// highest tag, and otherwise the patch after that tag. It compares the three
+// numbers of each version. A declared version that is no MAJOR.MINOR.PATCH of
+// numbers that fit 64 bits counts as none.
+func (b *builder) nextTag(declared ...string) string {
 	cmd := b.command("git", "tag", "--list")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, io.Discard
@@ -739,22 +743,39 @@ func (b *builder) nextPatchTag() string {
 		if !reservedName.MatchString(line) {
 			continue
 		}
-		var v [3]uint64
-		ok := true
-		for i, part := range strings.Split(line[1:], ".") {
-			n, err := strconv.ParseUint(part, 10, 64)
-			if err != nil {
-				ok = false
-				break
-			}
-			v[i] = n
-		}
-		if ok && (!found || slices.Compare(v[:], best[:]) > 0) {
+		if v, ok := threeNumbers(line[1:]); ok && (!found || slices.Compare(v[:], best[:]) > 0) {
 			best, found = v, true
 		}
 	}
 	if !found {
 		return ""
 	}
-	return fmt.Sprintf("v%d.%d.%d", best[0], best[1], best[2]+1)
+	top := best
+	for _, text := range declared {
+		if v, ok := threeNumbers(text); ok && slices.Compare(v[:], top[:]) > 0 {
+			top = v
+		}
+	}
+	if top == best {
+		top[2]++
+	}
+	return fmt.Sprintf("v%d.%d.%d", top[0], top[1], top[2])
+}
+
+// threeNumbers reads text as MAJOR.MINOR.PATCH, each a run of digits that
+// fits 64 bits.
+func threeNumbers(text string) ([3]uint64, bool) {
+	var v [3]uint64
+	parts := strings.Split(text, ".")
+	if len(parts) != 3 {
+		return v, false
+	}
+	for i, part := range parts {
+		n, err := strconv.ParseUint(part, 10, 64)
+		if err != nil {
+			return v, false
+		}
+		v[i] = n
+	}
+	return v, true
 }

@@ -14,7 +14,7 @@ import (
 // fakeCargo stands in for cargo. It traces each call's first argument to
 // TRACE and each argument of the call, in brackets, to ARGS, fails the step FAIL_PHASE names with exit
 // 3, and during tests can change CHANGE_FILE, remove REMOVE_FILE, or set
-// src/main.rs to declare EDIT_VERSION. metadata lists the workspace member in
+// src/main.rs to declare EDIT_VERSION; build makes UNREAD_FILE unreadable. metadata lists the workspace member in
 // the real folder MEMBER, then the root package with REPOSITORY, or none. build copies SAMPLE_BIN as the
 // compiled sample binary, or FEATURED_BIN when set and the call has
 // --all-features; install copies it to --root/bin, after it compiles
@@ -27,6 +27,7 @@ echo "$1" >> "$TRACE"
 if [[ $1 == "${FAIL_PHASE:-}" ]]; then exit 3; fi
 if [[ $1 == test && -n ${CHANGE_FILE:-} ]]; then echo changed >> "$CHANGE_FILE"; fi
 if [[ $1 == test && -n ${REMOVE_FILE:-} ]]; then rm -f "$REMOVE_FILE"; fi
+if [[ $1 == build && -n ${UNREAD_FILE:-} ]]; then chmod 000 "$UNREAD_FILE"; fi
 if [[ $1 == test && -n ${EDIT_VERSION:-} ]]; then
   printf 'const PROGRAM_VERSION: &str = "%s";\n\nfn main() {}\n' "$EDIT_VERSION" > src/main.rs
 fi
@@ -629,20 +630,97 @@ func TestRustChildren(t *testing.T) {
 	}
 }
 
-// The next prep tag follows the highest vX.Y.Z tag by number.
-func TestNextPatchTag(t *testing.T) {
+// The next prep tag follows the highest vX.Y.Z tag by number, unless a
+// declared version is above that tag.
+func TestNextTag(t *testing.T) {
 	t.Parallel()
 	f := newRustFix(t, "lib")
 	b := newBuilder(f.dir, &bytes.Buffer{}, &bytes.Buffer{})
 	b.env = f.env
-	if got := b.nextPatchTag(); got != "" {
+	if got := b.nextTag("0.4.0"); got != "" {
 		t.Fatalf("no tags gave %q", got)
 	}
 	for _, tag := range []string{"v0.9.9", "v0.10.0", "v1.0", "test"} {
 		git(t, f.dir, "tag", tag)
 	}
-	if got := b.nextPatchTag(); got != "v0.10.1" {
-		t.Fatalf("got %q", got)
+	for _, tc := range []struct {
+		declared []string
+		want     string
+	}{
+		{nil, "v0.10.1"},
+		{[]string{""}, "v0.10.1"},
+		{[]string{"0.10.0"}, "v0.10.1"},
+		{[]string{"0.9.10"}, "v0.10.1"},
+		{[]string{"0.10.1"}, "v0.10.1"},
+		{[]string{"0.11.0"}, "v0.11.0"},
+		{[]string{"1.0.0", "0.2.0"}, "v1.0.0"},
+		{[]string{"0.2.0", "1.0.0"}, "v1.0.0"},
+		{[]string{"0.11.0-rc.1", "0.11", "0.11.0.0", "v0.11.0", "+0.11.0"}, "v0.10.1"},
+		{[]string{"18446744073709551616.0.0"}, "v0.10.1"},
+		{[]string{"18446744073709551615.0.0"}, "v18446744073709551615.0.0"},
+	} {
+		if got := b.nextTag(tc.declared...); got != tc.want {
+			t.Errorf("declared %q: got %q, want %q", tc.declared, got, tc.want)
+		}
+	}
+}
+
+// AT1 and AT5: the Rust line names the version in Cargo.toml when it is above
+// the highest tag. Otherwise, and when Cargo.toml gives no version, it names
+// the patch after that tag and the build prints nothing more.
+func TestRustNextDeclared(t *testing.T) {
+	t.Parallel()
+	manifest := func(version string) string { return strings.Replace(rustManifest, "0.1.0", version, 1) }
+	const next = "\nNext: ./build.sh prep %s \"<release message>\"\n"
+	// Every case prints the same lines before the Next: line as a build of
+	// the plain fixture, which has no tag and so no such line.
+	plain := strings.Count(newRustFix(t, "lib").pass(t, nil), "\n")
+	for _, tc := range []struct {
+		name, manifest string
+		tags           []string
+		want           string // the version in the line; "" for no line
+	}{
+		{"above", manifest("0.4.0"), []string{"v0.3.0", "v0.3.1"}, "v0.4.0"},
+		{"by number", manifest("0.10.0"), []string{"v0.9.0"}, "v0.10.0"},
+		{"equal", manifest("0.3.1"), []string{"v0.3.0", "v0.3.1"}, "v0.3.2"},
+		{"below", manifest("0.2.0"), []string{"v0.3.0", "v0.3.1"}, "v0.3.2"},
+		{"workspace", manifest("0.4.0") + "\n[workspace]\n", []string{"v0.3.0", "v0.3.1"}, "v0.3.2"},
+		{"suffix", manifest("0.4.0-rc.1"), []string{"v0.3.0", "v0.3.1"}, "v0.3.2"},
+		{"too large", manifest("18446744073709551616.0.0"), []string{"v0.3.0", "v0.3.1"}, "v0.3.2"},
+		{"unreadable", manifest("0.4.0"), []string{"v0.3.0", "v0.3.1"}, "v0.3.2"},
+		{"no tag", manifest("0.4.0"), nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustFix(t, "lib")
+			writeFiles(t, f.dir, map[string]string{"Cargo.toml": tc.manifest})
+			git(t, f.dir, "commit", "-qam", "manifest")
+			for _, tag := range tc.tags {
+				git(t, f.dir, "tag", tag)
+			}
+			var extra []string
+			if tc.name == "unreadable" {
+				if os.Geteuid() == 0 {
+					t.Skip("root reads a file whatever its mode")
+				}
+				// The last Cargo step, after the build's own read of the file.
+				path := filepath.Join(f.dir, "Cargo.toml")
+				extra = []string{"UNREAD_FILE=" + path}
+				t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+			}
+			out, errOut, code := f.build(t, extra)
+			line, rest := "", out
+			if i := strings.Index(out, "\nNext: "); i >= 0 {
+				line, rest = out[i:], out[:i]
+			}
+			want := ""
+			if tc.want != "" {
+				want = strings.Replace(next, "%s", tc.want, 1)
+			}
+			if code != 0 || errOut != "" || line != want || strings.Count(rest, "\n") != plain {
+				t.Fatalf("exit %d, %d lines before the next step, want %d:\n%s%s", code, strings.Count(rest, "\n"), plain, out, errOut)
+			}
+		})
 	}
 }
 

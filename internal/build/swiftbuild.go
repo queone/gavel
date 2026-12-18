@@ -138,6 +138,9 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed bool
 	if err != nil {
 		return err
 	}
+	for _, p := range products {
+		b.declared = append(b.declared, p.version)
+	}
 	if err := b.markdownChecks(); err != nil {
 		return err
 	}

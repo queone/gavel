@@ -46,6 +46,9 @@ type builder struct {
 	// installed lists the Swift products installed so far, which a failure
 	// or a signal during install reports.
 	installed []string
+	// declared lists the versions the project declares, which the Next: line
+	// reads: the Swift products' versions, or the one in Cargo.toml.
+	declared []string
 
 	// check reports a runnable gavel/check.sh. checkBin is this run's copies
 	// of the built utilities, inside owned, and checkCache a Go cache for the

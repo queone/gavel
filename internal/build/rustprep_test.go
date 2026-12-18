@@ -189,6 +189,148 @@ func TestRustPrepRun(t *testing.T) {
 	})
 }
 
+// TestRustPrepEqual is AT2: prep with the version that Cargo.toml already
+// holds leaves the file byte for byte, refreshes the lockfile and says so; the
+// release then tags that manifest as a regular file. A rewrite would end the
+// last line with a newline.
+func TestRustPrepEqual(t *testing.T) {
+	t.Parallel()
+	const manifest = "[package]\nname = \"demo\"\nversion = \"0.4.0\""
+	fixture := func(t *testing.T) *relFix {
+		f := newRustPrepFix(t, "lib")
+		git(t, f.dir, "tag", "v0.3.0")
+		git(t, f.dir, "tag", "v0.3.1")
+		writeFiles(t, f.dir, map[string]string{"Cargo.toml": manifest, "Cargo.lock": "stale\n"})
+		f.commitAll(t)
+		return f
+	}
+	t.Run("prep", func(t *testing.T) {
+		t.Parallel()
+		f := fixture(t)
+		out, errOut, code := f.prep(t, nil, "v0.4.0", "ship")
+		_, out, _ = strings.Cut(out, markdownPassed)
+		want := "prep: Cargo.toml [package].version is already 0.4.0\nprep: refresh Cargo.lock\nprep: refresh Cargo.lock: passed\n" +
+			"\nPackage complete: v0.4.0, MINOR because <reason>.\n\nRun below to release:\n./build.sh v0.4.0 'ship' --tree=" + f.tree(t) + "\n"
+		if code != 0 || out != want || errOut != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		checkTarget(t, f.calls(t))
+		if f.read(t, "Cargo.toml") != manifest || f.read(t, "Cargo.lock") != "version = \"0.4.0\"\n" ||
+			!strings.Contains(f.changelog(t), "| Unreleased | |\n| 0.4.0 | ship |\n") {
+			t.Fatalf("files:\n%s", f.files(t))
+		}
+		out, errOut, code = f.release(t, "", nil, nil, "v0.4.0", "ship", "--tree="+f.tree(t), "--yes")
+		if code != 0 {
+			t.Fatalf("release: exit %d:\n%s%s", code, out, errOut)
+		}
+		// The tag holds the manifest at its exact path, as a regular file.
+		entry := f.git(t, "ls-tree", "refs/tags/v0.4.0", "--", "Cargo.toml")
+		if mode, name, _ := strings.Cut(entry, "\t"); !strings.HasPrefix(mode, "100644 blob ") || name != "Cargo.toml" ||
+			f.raw(t, "show", "refs/tags/v0.4.0:Cargo.toml") != manifest {
+			t.Fatalf("the tag's Cargo.toml: %q", entry)
+		}
+	})
+	// A Cargo step that changes the manifest and fails: the restore command
+	// still brings Cargo.toml back, though prep planned no write to it.
+	t.Run("restore", func(t *testing.T) {
+		t.Parallel()
+		f := fixture(t)
+		before := f.files(t)
+		hook := f.hook(t, "printf '\\n# edit\\n' >>Cargo.toml\n")
+		out, errOut, code := f.prep(t, []string{"CARGO_BEFORE=" + hook, "CARGO_FAIL=1"}, "v0.4.0", "ship")
+		if code != 1 || !strings.Contains(errOut, " --worktree -- 'CHANGELOG.md' 'Cargo.toml'\n") || f.files(t) == before {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		f.restore(t, errOut)
+		if f.files(t) != before {
+			t.Fatal("the restore commands did not bring back the files")
+		}
+	})
+	t.Run("dry run", func(t *testing.T) {
+		t.Parallel()
+		f := fixture(t)
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "-n", "v0.4.0", "ship")
+		_, out, _ = strings.Cut(out, markdownPassed)
+		want := "version bumps:\n  Cargo.toml [package].version: already 0.4.0\n  Cargo.lock: create or refresh with cargo check\n" +
+			"changelog rows:\n  CHANGELOG.md: | 0.4.0 | ship |\n"
+		if code != 0 || out != want || errOut != "" || f.state(t) != before || f.calls(t) != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+}
+
+// TestRustPrepManifestKinds is AT3: prep stops before any write and any cargo
+// call, for the version in Cargo.toml and for another, when the saved tree
+// would not hold the manifest as a regular file.
+func TestRustPrepManifestKinds(t *testing.T) {
+	t.Parallel()
+	const (
+		missing = "prep: the saved tree does not hold Cargo.toml, so prep cannot restore it; check for an ignore rule or a link on its path\n"
+		linked  = "prep: Cargo.toml is a symbolic link; use a regular file for Cargo.toml\n"
+		mode    = "prep: the saved tree holds Cargo.toml with Git mode 120000, which is no regular file; commit Cargo.toml as a regular file\n"
+	)
+	link := func(t *testing.T, f *relFix) {
+		t.Helper()
+		path := filepath.Join(f.dir, "Cargo.toml")
+		if err := os.Rename(path, filepath.Join(f.dir, "real.toml")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("real.toml", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, kind, want string // kind none starts with no package
+		setup            func(t *testing.T, f *relFix)
+	}{
+		// Git ignores the manifest, and no commit ever held it.
+		{"ignored", "none", missing, func(t *testing.T, f *relFix) {
+			writeFiles(t, f.dir, map[string]string{".gitignore": "Cargo.toml\n", "src/lib.rs": "pub fn demo() {}\n"})
+			f.commitAll(t)
+			writeFiles(t, f.dir, map[string]string{"Cargo.toml": rustPrepManifest})
+		}},
+		{"committed link", "lib", linked, func(t *testing.T, f *relFix) {
+			link(t, f)
+			f.commitAll(t)
+		}},
+		{"new link", "lib", linked, link},
+		// Git tracks neither the link nor a file of its name.
+		{"untracked link", "none", linked, func(t *testing.T, f *relFix) {
+			writeFiles(t, f.dir, map[string]string{"real.toml": rustPrepManifest, "src/lib.rs": "pub fn demo() {}\n"})
+			f.commitAll(t)
+			if err := os.Symlink("real.toml", filepath.Join(f.dir, "Cargo.toml")); err != nil {
+				t.Fatal(err)
+			}
+			if tracked := f.git(t, "ls-files", "--", "Cargo.toml"); tracked != "" {
+				t.Fatalf("Git tracks %s", tracked)
+			}
+		}},
+		// Git saved a link that the folder shows as a plain file.
+		{"saved link", "lib", mode, func(t *testing.T, f *relFix) {
+			f.git(t, "config", "core.symlinks", "false")
+			f.git(t, "update-index", "--cacheinfo", "120000,"+f.git(t, "hash-object", "-w", "Cargo.toml")+",Cargo.toml")
+			f.git(t, "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-qm", "link")
+			if status := f.git(t, "status", "--porcelain"); status != "" {
+				t.Fatalf("the fixture is not clean:\n%s", status)
+			}
+		}},
+	} {
+		for _, version := range []string{"v0.1.0", "v1.0.0"} {
+			t.Run(tc.name+"/"+version, func(t *testing.T) {
+				t.Parallel()
+				f := newRustPrepFix(t, tc.kind)
+				tc.setup(t, f)
+				before := f.state(t)
+				out, errOut, code := f.prep(t, nil, version, "ship")
+				if code != 1 || errOut != tc.want || f.state(t) != before || f.calls(t) != "" || strings.Contains(out, "prep: ") {
+					t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+				}
+			})
+		}
+	}
+}
+
 // TestRustPrepArguments checks the Rust prep and release arguments through
 // Main. The token options are gone, and a refused option is quoted as in
 // every stack.

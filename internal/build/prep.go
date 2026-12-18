@@ -221,6 +221,11 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	}
 	switch b.stack {
 	case "rust":
+		// The saved tree would hold a link, not the manifest, and prep may
+		// leave Cargo.toml as it is, so a link stops here.
+		if isLink(filepath.Join(b.dir, "Cargo.toml")) {
+			return b.fail("prep: Cargo.toml is a symbolic link; use a regular file for Cargo.toml")
+		}
 		var ok bool
 		if p.current, ok = b.cargoVersion(filepath.Join(b.dir, "Cargo.toml")); !ok {
 			return b.fail("prep: %s", p.current)
@@ -288,7 +293,11 @@ func (p *prep) dryRun() string {
 		s.WriteString(b.yel7("version bumps:") + "\n  none; utility versions come from source and the tag versions the package\n")
 	case "rust":
 		s.WriteString(b.yel7("version bumps:") + "\n")
-		fmt.Fprintf(&s, "  Cargo.toml [package].version: %s -> %s\n", p.current, b.grn3(p.stripped))
+		if p.current == p.stripped {
+			fmt.Fprintf(&s, "  Cargo.toml [package].version: already %s\n", b.grn3(p.stripped))
+		} else {
+			fmt.Fprintf(&s, "  Cargo.toml [package].version: %s -> %s\n", p.current, b.grn3(p.stripped))
+		}
 		s.WriteString("  " + b.yel7("Cargo.lock: create or refresh with cargo check") + "\n")
 	case "go":
 		s.WriteString(b.yel7("version bumps:") + "\n")
@@ -420,7 +429,9 @@ func (p *prep) apply(tmp string) error {
 	}
 	p.before = before
 	required := []string{"CHANGELOG.md"}
-	if p.rust {
+	// Rust prep leaves a Cargo.toml that already holds the version, and then
+	// requires that the file did not change.
+	if p.rust && p.current != p.stripped {
 		required = append(required, "Cargo.toml")
 	}
 	for _, t := range p.targets {
@@ -439,6 +450,13 @@ func (p *prep) apply(tmp string) error {
 	for _, path := range p.required {
 		if kind, code := b.gitOut(true, nil, "cat-file", "-t", before+":./"+path); code != 0 || kind != "blob" {
 			return b.fail("prep: the saved tree does not hold %s, so prep cannot restore it; check for an ignore rule or a link on its path", path)
+		}
+	}
+	// The release tags the saved manifest, changed or not, so the tree must
+	// hold Cargo.toml as a regular file.
+	if p.rust {
+		if reason := b.cargoHeld(before); reason != "" {
+			return b.fail("prep: %s", reason)
 		}
 	}
 	// Swift prep checks SwiftPM after the capture, since resolving may write.
@@ -512,13 +530,18 @@ func (p *prep) isolated(dir string) error {
 }
 
 // cargoSteps is the Rust part of _prep_apply before the row: the version
-// write, then the Cargo.lock refresh.
+// write, unless Cargo.toml already holds the version, then the Cargo.lock
+// refresh.
 func (p *prep) cargoSteps() error {
 	b := p.b
-	if err := b.replaceCargoVersion(p.stripped); err != nil {
-		return err
+	note := "prep: Cargo.toml [package].version is already"
+	if p.current != p.stripped {
+		if err := b.replaceCargoVersion(p.stripped); err != nil {
+			return err
+		}
+		note = "prep: updated Cargo.toml [package].version to"
 	}
-	if err := b.say(b.yel7("prep: updated Cargo.toml [package].version to") + " " + b.grn3(p.stripped) + "\n"); err != nil {
+	if err := b.say(b.yel7(note) + " " + b.grn3(p.stripped) + "\n"); err != nil {
 		return err
 	}
 	if err := b.requireCargo(); err != nil {
@@ -644,7 +667,13 @@ func (p *prep) restoreHint() {
 	var s strings.Builder
 	fmt.Fprintf(&s, "prep: failed after it began writing; to restore the planned files as they were before prep, run this\n"+
 		"from the repository root before you edit them; it overwrites them:\n  git --literal-pathspecs restore --source=%s --worktree --", p.before)
-	for _, path := range p.required {
+	paths := p.required
+	// Rust prep may leave Cargo.toml, yet a Cargo step can still change it.
+	if p.rust && !slices.Contains(paths, "Cargo.toml") {
+		paths = append(slices.Clone(paths), "Cargo.toml")
+		slices.Sort(paths)
+	}
+	for _, path := range paths {
 		s.WriteString(" " + shellQuote(path))
 	}
 	if p.rust {

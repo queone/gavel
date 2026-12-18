@@ -428,10 +428,19 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   `CARGO_HOME` or `~/.cargo`. Any other build installs at the Go build's private folder, so the
   utilities land in its `bin/` beside Cargo's tracking files. The Codex sandbox keeps its throwaway
   root and `--offline`.
+- The `Next:` line names the version in `Cargo.toml` when it is above the highest `vX.Y.Z` tag, and
+  otherwise the patch after that tag. The build compares the three numbers of each version. It reads
+  `Cargo.toml` by prep's rules: one root `[package]` table, no `[workspace]` table, and one version
+  of the form `MAJOR.MINOR.PATCH`. A file that gives no such version, or one with a number too large
+  for 64 bits, gets the patch after the tag, and the build prints nothing about it. With no tag
+  there is no line.
 - Prep and release run in `gavel build`, as Swift's do. Prep runs no build and takes no validation
   token. It checks `Cargo.toml`, sets the root package version, and refreshes `Cargo.lock` with
   `cargo check --all-targets --all-features` in a Cargo target of its own outside the repository,
   which it then removes. `-v` streams Cargo's output; otherwise a failure replays its log.
+- Prep leaves a `Cargo.toml` that already holds the version. It says so, and then requires that the
+  file did not change; the restore command still names the file. Before any write it refuses a `Cargo.toml` that is a symbolic link, and one
+  that the saved tree does not hold as a regular file, with Git mode 100644 or 100755.
 - Before its first write, prep saves `Cargo.lock`'s bytes as a Git blob, ignored or not. After a
   failure, the restore command brings that blob back, or removes a new lockfile.
 - A Rust release does not build or install. After release, `./build.sh` on the tagged commit installs
@@ -446,6 +455,9 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - The build reads `swift package describe --type json` itself. Each executable product needs one
   executable target, and that target exactly one `ProgramVersion.swift`, whose whole content is
   `let programVersion = "X.Y.Z"`.
+- The `Next:` line follows the Rust rule, with the highest version among those files in place of
+  the one in `Cargo.toml`. A package with no executable product gets the patch after the highest
+  tag. Prep writes no version, so it takes the version in the line as it is.
 - Each product also gets the Go help check. `Package.swift` names no URL, so help line 3 is checked
   only for its form: a host with a dot, no scheme, and an optional `/<path>`.
   `<executable target path>/README.md` is checked when it exists and that target builds one product.
