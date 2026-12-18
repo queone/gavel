@@ -48,11 +48,3 @@ Highest IE number used: 40
   a utility needs only to print help. Deferred until the adopter round ends.
 
 ### Open
-
-- IE29: Do the Govna move in `gavel update`. Today the Director relays a long instruction for each move:
-  follow the README's hand steps, use the installed tag and keep local rules. Update already installs in a
-  new repository, updates a `gavel` project and prints the steps left, but it refuses a root with a `govna`
-  folder and names the hand steps. Have it do the mechanical steps of the move and print the few that need
-  judgment, such as placing local rules under `## Project Rules` and reshaping `plan.md`. This reopens the
-  v0.16.0 decision that the move is manual; the binary holds no Govna fingerprints. Weigh the work against
-  the number of repositories still on Govna.

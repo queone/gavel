@@ -4,6 +4,15 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.65.1
+
+Decisions:
+- The Govna move stays manual, as v0.16.0 decided, and `gavel update` gains no move step. One hand
+  move showed that most of its time goes to steps that need judgment, and few Govna projects
+  remain. The idea of doing the move in update leaves `plan.md`.
+- `README.md` ends the move with a run of `gavel update`, which prints the request to trim an older
+  `history.md`. It also warns that the first build may fail on a check that Govna's build lacks.
+
 ## v0.65.0
 
 Decisions:

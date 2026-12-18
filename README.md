@@ -151,6 +151,9 @@ Complete these hand steps first. The binary has no Govna fingerprints.
 Read each original with `git show <tag>:<path>` from the framework root. For example,
 `git show <tag>:canon/AGENTS.md` prints the released agreement.
 
+The first build may fail: `gavel`'s build runs checks that Govna's did not, such as the Go check in
+[Making Go tests parallel](#making-go-tests-parallel). Plan the fixes in the move's AC.
+
 1. Save local sections, ACs and child paths. If `gavel/` is occupied, stop and resolve the
    collision with the owner. Move the existing `govna/` directory to `gavel/` by hand.
    Keep plans and local files. Copy `canon/doc/AGENTS.md` for DOC or `canon/AGENTS.md` for code
@@ -236,6 +239,9 @@ Read each original with `git show <tag>:<path>` from the framework root. For exa
 9. Check the diff for lost rules and practices. Run `gavel drift` in the project. If the hand
    copies match, `gavel update` has nothing to write. Finish the migration through its own release
    before asking update to overwrite any file changed during the move.
+10. For code, once `gavel drift` exits 0, run `gavel update` and finish what it prints. It writes no
+    file then. While `history.md` holds an `Added:`, `Changed:`, `Removed:` or `Deferred:` label, it
+    prints the request to trim that file to the format in `gavel/build-release.md`.
 
 ## Checking for drift
 
