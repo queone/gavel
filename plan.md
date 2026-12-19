@@ -2,9 +2,22 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 47
+Highest IE number used: 48
 
 ### Deferred
+
+- IE48: Check the files the Director reads most at 80 characters: `plan.md`,
+  each AC, and each new `history.md` section, such as the shipping version's at
+  prep. Use the greedy fill the Director now uses in chat: break a line only
+  before a word that would pass 80, or where the paragraph or list item ends,
+  and indent each later line of an item to its text. Also flag a line broken
+  early; each finding names the word to move up, so an agent fixes it in one
+  pass. Today `internal/build/markdown.go` checks only that `plan.md` lines fit
+  in 110. Leave older `history.md` sections, `AGENTS.md`, the guides,
+  `README.md` and `arch.md` as they are, so the canon needs no refill. Code,
+  tables and URLs stay exempt. Each adopter refills its `plan.md` once.
+  Deferred until the Director has tried 80 in chat for about a week, from
+  2026-12-19.
 
 - IE2: When an agent next stops needlessly for a safety-only fix, or for a mechanical edit in a file the AC
   omits, decide whether such a change may go ahead without a stop when the report names it: a fix that only
