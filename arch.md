@@ -170,6 +170,13 @@ even if it returned some paths. Git lists only candidate Markdown paths. The sca
 checks for inaccessible parents when a listed file appears to be missing. It reports
 listing failures separately from errors reading a listed file.
 
+In every stack, prep and its dry run refuse, before any write, a `history.md` section for the shipping
+version with a bullet over 30 words, or with over 150 words in its bullets. A bullet starts with `- `,
+`* ` or `+ ` and takes each later indented line, across blank lines, so a nested list counts toward it;
+list markers are no words. A `Decisions:` or `Risks:` label, indented or not, ends a bullet. Each long
+bullet's line names its first five words. A project with no `history.md`, or no section for the version,
+passes; an unreadable `history.md` stops prep. The full build and older sections are not checked.
+
 The scan and the code stacks' `--markdown` change lists keep Git diagnostics separate
 from paths. Git warnings and errors stop the check even on exit zero. Traces remain
 visible. Only the read-only change diff sets `core.safecrlf=false` to prevent warnings

@@ -222,6 +222,9 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	if reason := b.changelogPrepReason(p.stripped, "CHANGELOG.md"); reason != "" {
 		return b.fail("prep: %s", reason)
 	}
+	if err := b.historyCheck(p.stripped); err != nil {
+		return err
+	}
 	switch b.stack {
 	case "rust":
 		// The saved tree would hold a link, not the manifest, and prep may
@@ -292,6 +295,97 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	b.signalNote = nil
 	b.mu.Unlock()
 	return err
+}
+
+// The history limits: the words of one bullet, and of all the bullets in the
+// section for the shipping version.
+const (
+	historyBulletWords  = 30
+	historySectionWords = 150
+)
+
+// historyBullets returns the words of each bullet in the "## v<version>"
+// section of a history.md, up to the next "## " heading. A bullet starts with
+// "- ", "* " or "+ " and takes each later indented line, across blank lines,
+// so a nested list counts toward it. A label, indented or not, or another
+// unindented line ends it. List markers are no words.
+func historyBullets(data []byte, version string) [][]string {
+	var bullets [][]string
+	in, open := false, false
+	for _, line := range lines(data) {
+		line = strings.TrimSuffix(line, "\r")
+		trimmed := strings.TrimLeft(line, " \t")
+		switch {
+		case strings.HasPrefix(line, "## "):
+			if in {
+				return bullets
+			}
+			in, open = strings.TrimSpace(line[3:]) == "v"+version, false
+		case !in || trimmed == "":
+		case strings.TrimSpace(line) == "Decisions:" || strings.TrimSpace(line) == "Risks:":
+			open = false
+		case trimmed == line && bulletLine(line):
+			bullets, open = append(bullets, listWords(line)), true
+		case trimmed == line:
+			open = false
+		case open:
+			bullets[len(bullets)-1] = append(bullets[len(bullets)-1], listWords(trimmed)...)
+		}
+	}
+	return bullets
+}
+
+// bulletLine reports whether line starts with a bullet marker and a space.
+func bulletLine(line string) bool {
+	return strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") || strings.HasPrefix(line, "+ ")
+}
+
+// listWords returns the words of a line with no leading indent, without its
+// leading list markers: bullet markers or numbers of up to nine digits with
+// "." or ")", as in CommonMark.
+func listWords(line string) []string {
+	words := strings.Fields(line)
+	for len(words) > 0 {
+		first := words[0]
+		number := strings.TrimRight(first, ".)")
+		if first != "-" && first != "*" && first != "+" &&
+			(number == first || len(first)-len(number) != 1 || number == "" || len(number) > 9 ||
+				strings.Trim(number, "0123456789") != "") {
+			break
+		}
+		words = words[1:]
+	}
+	return words
+}
+
+// historyCheck refuses a history.md section for version whose bullets run too
+// long, one by one or in all. A missing file or section passes.
+func (b *builder) historyCheck(version string) error {
+	data, err := readRegular(filepath.Join(b.dir, "history.md"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return b.fail("prep: read history.md failed: %v; make it a readable regular file", err)
+	}
+	failed, total := false, 0
+	for _, words := range historyBullets(data, version) {
+		total += len(words)
+		if len(words) > historyBulletWords {
+			failed = true
+			b.fail("prep: history.md v%s: the bullet %q has %d words; keep each bullet to %d words or fewer",
+				version, strings.Join(words[:5], " ")+" ...", len(words), historyBulletWords)
+		}
+	}
+	if total > historySectionWords {
+		failed = true
+		b.fail("prep: history.md v%s: the section's bullets have %d words; keep them to %d words or fewer in all",
+			version, total, historySectionWords)
+	}
+	if failed {
+		return errFailed
+	}
+	return nil
 }
 
 // utilityPlan plans the version writes of a lone Rust or Swift utility:

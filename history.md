@@ -4,39 +4,36 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.80.0
+
+Decisions:
+- Prep refuses a shipping `history.md` bullet over 30 words or a section over 150. The v0.79.0 section
+  ran 305 words and restated `arch.md`.
+- 30 words, not Govna's 25, leaves room for a decision and its reason.
+- Bullets carry no sign-off or date; every decision is the Director's, and the release gives the date.
+  Older sign-offs were removed.
+
+Risks:
+- No check finds a sign-off, and no check reads what a bullet says.
+- Older bullets still date events in their text, such as "On 2026-12-13".
+
 ## v0.79.0
 
 Decisions:
-- In a Rust project with one binary, or a Swift package with one executable product, prep writes the
-  release version into that utility's version declaration, as Go prep does for a lone utility. A
-  release that changed no utility tagged the project up while `--version` printed the older version
-  (the Director, 2026-12-18). For a lone executable, this replaces "Swift's tag versions the package".
-- Prep also bumps the usage line of the utility's `README.md` that the help check reads, and that of
-  the root `README.md`, when each names the declared version, so the next build's help check passes.
-- A declaration that already holds the requested version stays, as Rust prep does for `Cargo.toml`,
-  since the guides told these projects to raise it by hand (the Director, 2026-12-19).
-- The Swift dry run still runs no `swift` command, so it names no such write and refuses no lower
-  version (the Director, 2026-12-19).
-- A project with more than one utility, or none, gets no utility version write. Prep bumps no primary
-  utility beside others, as Go does, since the plan idea named one executable.
-- Each new or changed canon rule must do its job better than Govna, the frozen earlier contract. The
-  rule now names Govna's GitHub URL, since the local copy is gone (the Director, 2026-12-19).
+- Rust and Swift prep set a lone utility's version, as Go prep does, so a utility that prints it
+  matches the tag.
+- Prep keeps a declaration that already holds the version; the guides said to raise it by hand.
+- Each new or changed canon rule must beat Govna, now read at its GitHub URL; the local copy is gone.
 
 Risks:
-- Prep now fails with the build reader's message wherever that reader fails, also in a project with
-  more than one utility, such as a binary with no CLI test. Prep passed there before.
-- `--version` matches the tag only for a utility that prints its declared version. No test builds a
-  utility after prep.
-- Swift prep runs one more SwiftPM command, and may have run `swift package resolve` before it refuses
-  a version file that the saved tree lacks.
-- A declaration that a hard link or a Git filter rewrites is not checked.
+- Prep now fails wherever the build's utility reader fails, also with more than one utility.
 
 ## v0.78.0
 
 Decisions:
 - A Go build whose test step fails saves that step's output to one file, and its failure message names
   the path. One full build failed here with its output cut before any failed test's name, and the next
-  run passed, so the name was lost (the Director, 2026-12-18).
+  run passed, so the name was lost.
 - The file is at the path that `git rev-parse --git-path gavel-test-output.txt` prints. One fixed
   command finds it in every repository, and Git never tracks a file there. The private folder for
   development utilities has a hash in its name that a reader cannot work out from the checkout.
@@ -48,7 +45,7 @@ Decisions:
 - The file's mode is never wider than 0600, and is 0600 before any text is written. No call makes a
   file with a mode that ignores the umask, so the build sets the mode on the empty file.
 - The build removes no access list. An account that an access list on the Git folder lets in can read
-  the file, and so can a reader on the same account (the Director, 2026-12-18).
+  the file, and so can a reader on the same account.
 
 Risks:
 - A secret that a test printed stays in the file until the next failed test step replaces it.
@@ -58,7 +55,6 @@ Risks:
   the wrapper exits makes the build wait for that helper.
 - A passing run writes its output once to the build's temporary folder, and needs the room for it.
 - A kill that no program can catch can leave the new file beside the saved one.
-- The Director accepted these five risks (2026-12-18).
 
 ## v0.77.0
 
@@ -67,20 +63,19 @@ Decisions:
   it writes the starters: the root folder's name for `<repository name>`, and `Go`, `Rust` or `Swift`
   for `<stack or platform>`. So a new repository's first build no longer fails on a blank, which
   replaces the last sentence of that v0.74.0 decision. The build's check stays, for a project that kept
-  a blank (the Director, 2026-12-18).
+  a blank.
 - The name is the root folder's name. It needs no input and works for every stack. A Go module path or
   a Git remote would need a rule for each stack.
 - The install leaves `<repository name>` when the root has no folder name, or when the name holds a
   line break or one of the two blanks. The build then names the blank. No other name is invented.
 - A time limit for the help probe, and `--parallel` for the Swift test step, wait in `plan.md`. No
-  build has hung on a help probe, and no Swift test step is on record as too slow (the Director,
-  2026-12-18).
+  build has hung on a help probe, and no Swift test step is on record as too slow.
 - The help probe keeps its code for a capture file that fails to open. The build stops then and the
   program ends, so the other file closes anyway.
 
 Risks:
 - A folder name with a Markdown mark, such as `*`, lands in three headings as it is. The project owns
-  those files and can fix the line. The Director accepted this risk (2026-12-18).
+  those files and can fix the line.
 - A test in `internal/build` fails in rare full runs, and its cause is unknown. `TestPrepTagStorage`
   did so earlier, on its check that prep wrote nothing; it now prints the paths that changed.
 
@@ -90,8 +85,7 @@ Decisions:
 - The agreement gains one rule in `## Plan`: write the Director's direction for more than one change's
   plan in `arch.md` itself. The DOC master says `plan.md`, since a DOC project has no `arch.md`. In one
   project, a document set the direction for twelve changes in a row. It sat in the root folder, in a
-  file of its own, and git did not track it. It was lost, and later work drifted from it (the Director,
-  2026-12-18).
+  file of its own, and git did not track it. It was lost, and later work drifted from it.
 - The rule has 12 words. A wording of 33 words kept a file of its own, with a link from `arch.md` and a
   read before each plan; the Director found it too long. The short rule gives up such a file as the
   only home of direction. Git tracks `arch.md`, and the agent searches it before each plan, so the rule
@@ -102,10 +96,9 @@ Decisions:
   session with no project contract loaded left no Medium or High on either form of the rule.
 
 Risks:
-- A search of `arch.md` for a change's terms can miss a recorded point. The Director accepted this risk
-  (2026-12-18).
+- A search of `arch.md` for a change's terms can miss a recorded point.
 - No rule shows a point that no plan has started. An idea in `plan.md` for each point shows it, when
-  the Director asks for one. The Director accepted this risk (2026-12-18).
+  the Director asks for one.
 
 ## v0.75.0
 
@@ -114,7 +107,7 @@ Decisions:
   instructions, keep each rule's requirements, scope, exceptions, limits, required fields and recovery
   steps. In one project, a trim of an agent guide that meant to remove repeats only lost five things: a
   privacy rule for a whole request, a case for a missing tool, a promise that a step stops before any
-  charge, the fields of a report, and a recovery step (the Director, 2026-12-18).
+  charge, the fields of a report, and a recovery step.
 - The rule ships under the v0.60.0 decision on the draft guide: its catch is from after the trial's
   first audit. The draft guide's other rules have no catch yet, so they stay out.
 - The rule is in the agreement, not in a guide. Every session reads the agreement, and a session reads
@@ -123,47 +116,44 @@ Decisions:
   applies, and no loss showed a need for either. Govna's nearest lines keep each section's meaning and
   name no kind of text to keep. A review by a session with no project contract loaded left no Medium or
   High on the wording.
-- The rule covers instructions for any reader, not only for agents (the Director, 2026-12-18).
+- The rule covers instructions for any reader, not only for agents.
 
 ## v0.74.0
 
 Decisions:
 - Go prep bumps the usage line of the root `README.md` when the first text block of its `### Usage`
   section opens with `<utility> v<current version>`, for a utility that prep bumps. One Go project kept
-  its help there, and its own test of that block failed after its first release (the Director,
-  2026-12-18).
+  its help there, and its own test of that block failed after its first release.
 - No build compares the root usage block with the help. A root `### Usage` section may hold other text,
   and a project that keeps the help there owns that test.
 - Nothing runs the tests on the files prep wrote. A test run in prep would make every prep as long as
   the project's tests, and would reopen the decision that no prep runs a build. The Director chose to
-  leave both as they are (2026-12-18).
+  leave both as they are.
 - Every stack's Markdown checks refuse a starter blank, `<repository name>` or `<stack or platform>`,
   left in the root `README.md`, `arch.md` or `plan.md`. One project shipped with the starter title in
   its `plan.md`. So a new repository's first build fails until its blanks are filled (this last
   sentence replaced in v0.77.0).
 - The root README reader and the blank check read plain Markdown as the starters and the guides write
   it. Two review rounds found thirteen rarer forms, and no fix could cover every form without a
-  Markdown parser, which would be a new dependency. The Director put rarer forms out of scope
-  (2026-12-18).
+  Markdown parser, which would be a new dependency. The Director put rarer forms out of scope.
 
 Risks:
 - A test that fails only on the files prep wrote, for a cause other than the root usage line, still
-  ships. A later build finds it. The Director accepted this risk (2026-12-18).
+  ships. A later build finds it.
 - A project with a starter blank left fails its next build after the update. The message names the
-  file, the line and the blank. The Director accepted this risk (2026-12-18).
+  file, the line and the blank.
 - A root `README.md` that is a hard link changes under its other name too when prep writes it, and the
-  restore command names only this one. The same holds for every file prep writes. The Director accepted
-  this risk (2026-12-18).
+  restore command names only this one. The same holds for every file prep writes.
 - On a rarer Markdown form, such as `### Usage ###`, an indented fence or an HTML comment, the reader
   skips a bump or bumps another help line that names the current version, and the blank check reports
-  a blank that sits in code or misses one. The Director accepted this risk (2026-12-18).
+  a blank that sits in code or misses one.
 
 ## v0.73.0
 
 Decisions:
 - Each run of a utility probe, `--version`, `-h`, `-?` and `--help`, gets a new empty folder as its
   working folder, in every stack and in the Go release. A utility that ignored `-h` acted for real on
-  the Director's Mac with the build's whole environment (the Director, 2026-12-18).
+  the Director's Mac with the build's whole environment.
 - A probe run gets only `HOME`, `TMPDIR` and `PATH`. If the other variables stayed, a moved `HOME` would
   not move a set `XDG_CONFIG_HOME`, and a token in the environment would stay in reach.
 - `PATH` is the run's empty folder. A compiled utility needs no `PATH` to print help. With `/usr/bin:/bin`
@@ -174,7 +164,7 @@ Decisions:
 - A probe refuses, before it starts the utility, when the path of its run folder holds a colon. `PATH`
   would split that path into folders that are not empty. The message names the folder and says to set
   `TMPDIR` to a path with no colon. The other choice, a `PATH` of `/dev/null` in that case, would break
-  the rule that the three variables name the run's folder (the Director, 2026-12-18).
+  the rule that the three variables name the run's folder.
 - A build in a temporary folder with a colon now stops at the first probe, so the refusal of the
   `after` call for the same reason is no longer reached through a build with a utility. That check stays.
 - A probe that fails for what the utility did or printed ends its message with a note on the empty
@@ -185,33 +175,29 @@ Decisions:
 
 Risks:
 - This is no sandbox. A utility that calls a program by its full path, writes to a full path or to one
-  with `..`, reads the home folder from the user database, or uses the network still acts. The Director
-  accepted this risk (2026-12-18).
+  with `..`, reads the home folder from the user database, or uses the network still acts.
 - A utility that acts only inside the run's folder, prints correct help and exits 0 passes its probe.
-  The Director accepted this risk (2026-12-18).
 - The help probe has no time limit. A utility that ignores `-h` and never ends still hangs the build.
-  The Director accepted this risk (2026-12-18).
 - A utility whose help needs a variable, a file in the home folder or the package root, or a program on
-  `PATH` fails its first build after the update. Its project fixes it to print help first. The Director
-  accepted this risk (2026-12-18).
+  `PATH` fails its first build after the update. Its project fixes it to print help first.
 - A build of a project with a utility is refused while `TMPDIR` holds a colon. It is hard to fix only
-  where the one writable temporary path holds a colon. The Director accepted this cost (2026-12-18).
+  where the one writable temporary path holds a colon.
 
 ## v0.72.0
 
 Decisions:
 - `gavel update` and `gavel init` no longer print the request to trim an older `history.md`, and update
   no longer reads that file. The last project on Govna has moved, and a check of each known project's
-  `history.md` found no old label (the Director, 2026-12-18). The request's text stays in
+  `history.md` found no old label. The request's text stays in
   `git show v0.71.0:internal/gavel/steps.go`.
 - The plan idea on moving each Govna repository is closed. Its note on `suspend` left with it, since no
-  trial asked for it (the Director, 2026-12-18).
+  trial asked for it.
 - `README.md` presents `gavel` as its own project. It opens with the Director's sentence, has a short
   `## Why` section, and names Govna in one bullet. The Director approved the opening and the Why text,
-  with no closing line on Ordenador (2026-12-18).
+  with no closing line on Ordenador.
 - The move guide, `## Moving from Govna`, left `README.md`, since no minimum of Govna mentions was
   reachable with it in place. It stays in `git show v0.71.0:README.md`. The refusal of a `govna` folder
-  stays, and its line now names the `README.md` of `gavel` v0.71.0 (the Director, 2026-12-18).
+  stays, and its line now names the `README.md` of `gavel` v0.71.0.
 - The v0.71.0 paragraph that put the agreement's review rules before step 1 of the move left with the
   guide. The tagged guide still holds it.
 - The kept tests of the guide's text went with the guide. The test of a hand move stays, since it proves
@@ -220,9 +206,9 @@ Decisions:
 
 Risks:
 - A repository that nobody checked, with an old label in `history.md`, gets no request from this release
-  on. Its Director asks for the trim by hand. The Director accepted this risk (2026-12-18).
+  on. Its Director asks for the trim by hand.
 - The guide at v0.71.0 is frozen, and no test follows it with a later binary. A later mover uses that
-  tag in its steps and then runs `gavel update`. The Director accepted this risk (2026-12-18).
+  tag in its steps and then runs `gavel update`.
 
 ## v0.71.0
 
@@ -230,15 +216,14 @@ Decisions:
 - After an install, `gavel init` and `gavel update` print a first step that tells the agent to read
   the root's new `AGENTS.md` at once, and to finish the review of a plan or a change before it shows
   that work to the Director. A session loads its agreement only at startup. In one new repository and
-  in one move from Govna, a plan written before the switch reached the Director with no review (the
-  Director, 2026-12-18).
+  in one move from Govna, a plan written before the switch reached the Director with no review.
 - The instruction is a printed step for a new repository, since its agent reads the command's output
   and not `gavel`'s `README.md`. A move installs by hand, so `README.md` says the same before step 1
-  of the move, and names the agreement that governs from the start (the Director, 2026-12-18).
+  of the move, and names the agreement that governs from the start.
 - The step's wording passed a Plain check, a review by a session with no project contract loaded,
   and the Director approved it. A test holds a copy, so a rewording needs both again.
 - `gavel init` prints the heading and the steps that an update prints for an install, the step on
-  project rules too. The output grants no approval, as in v0.65.0 (the Director, 2026-12-18).
+  project rules too. The output grants no approval, as in v0.65.0.
 - By the same rule, init also prints the request to trim an older `history.md` where one exists.
   (replaced in v0.72.0)
 - The agreement does not change. Its rule on `gavel update` still names that command alone.
@@ -252,9 +237,9 @@ Decisions:
 - Rust and Go prep refuse a version below the declared one, in prep and in its dry run, before any
   write. The declared version is `[package].version` in `Cargo.toml`, or the `programVersion` that
   prep would write. Before, prep wrote the lower version over it. A check in the tool needs no new
-  rule, so the agreement keeps "Use a version above the latest tag" (the Director, 2026-12-18).
+  rule, so the agreement keeps "Use a version above the latest tag".
 - No option allows the lower version. A project that wants it lowers the declared version by hand
-  first, and the refusal says how far (the Director, 2026-12-18).
+  first, and the refusal says how far.
 - Prep compares the three numbers of each version, of any length. Go does not compare a utility that
   prep skips. An equal version keeps its result: Rust accepts it, and Go refuses it.
 - Prep still accepts a version below the highest tag, as for a fix to an older line. Swift prep
@@ -271,14 +256,14 @@ Risks:
 Decisions:
 - `gavel init go MODULE-PATH` creates `go.mod` and then installs. In a new, empty repository,
   `gavel init go` refused until an agent ran `go mod init` by hand, so a new Go project took two
-  commands (the Director, 2026-12-18).
+  commands.
 - Init runs `go mod init` itself, after every check has passed and before its own writes. Go writes
   the file, so Go picks the `go` line and judges the module path. Init refuses only an empty path and
   one that starts with `-`.
 - With a module path, init refuses a root that holds an entry named `go.mod`, as it refuses each
   file that it would create.
 - Rust and Swift keep the refusal that prints the command. Those commands need no input, and they
-  choose a project shape, a library or an empty package (the Director, 2026-12-18).
+  choose a project shape, a library or an empty package.
 - In a new repository, the refusals of `gavel init go` and `gavel update` name
   `gavel init go <module-path>`. `gavel update` takes no module path. Its refusal of an older Go
   project with no `go.mod` still names `go mod init <module-path>`, since init refuses a root with an
@@ -538,79 +523,73 @@ Risks:
 Decisions:
 - `gavel` reads only the `gavel/` guide folder, and only releases from v0.16.0, the first with that
   folder. The index holds no earlier release. Govna compatibility stays ended, and the move from Govna
-  stays manual (the Director, 2026-12-17).
+  stays manual.
 - In a root with an entry named `govna`, `gavel update` and `gavel init` refuse with one line that names
   the hand steps. The check comes before every check of the root's files, even when the root also
   holds `gavel/`. The
   line names no route for a release before v0.16.0: that layout lived one day, and each agent in a Govna
-  project reads the line during its move. The binary still holds no Govna fingerprints (the Director,
-  2026-12-17).
-- `gavel drift` prints one `drift` line for such a root and checks nothing else there (the Director,
-  2026-12-17).
+  project reads the line during its move. The binary still holds no Govna fingerprints.
+- `gavel drift` prints one `drift` line for such a root and checks nothing else there.
 - Each release from v0.16.0 names itself in `AGENTS.md`. Update checks each shared file against that
   one release, and refuses an `AGENTS.md` that names none.
 - With no manifest, only a `build.sh` of a release from v0.16.0 names the stack. The v0.12.0 rule keeps
   its words.
 - The Director's Mac was checked for a project on the earlier layout, four folder levels deep, against
-  the fingerprints of every release. The check found no project (the Director, 2026-12-17).
+  the fingerprints of every release. The check found no project.
 
 Risks:
 - The check covered one Mac, four levels deep. A project elsewhere on a release before v0.16.0 must
-  first update with `gavel` v0.56.0, the last release that moves the folder. The Director accepted this
-  risk (2026-12-17).
+  first update with `gavel` v0.56.0, the last release that moves the folder.
 
 ## v0.56.0
 
 Decisions:
 - `gavel update` is the one command for a project: it installs in a new repository, as `gavel init` does,
   and updates a `gavel` project. It keeps its name, since every project's `AGENTS.md` and every older
-  build's notice name it (the Director, 2026-12-17).
+  build's notice name it.
 - `gavel init` stays, and it alone starts a DOC project. A root with no manifest can be a code project
-  that lacks one, so update never installs DOC by itself (the Director, 2026-12-17).
+  that lacks one, so update never installs DOC by itself.
 - `gavel drift` stays the check, with no check-only flag. Each build since v0.35.0 runs it for the drift
-  notice, so a flag would be a second spelling of it (the Director, 2026-12-17).
+  notice, so a flag would be a second spelling of it.
 - `gavel drift --all` is gone, and the binary reads no adopter list, since the notice in each build
   reports drift where the work happens. Each project with drift still gets its own change plan and
-  release. Adoption status stays private, and the Director's list stays outside the repository (the
-  Director, 2026-12-17).
+  release. Adoption status stays private, and the Director's list stays outside the repository.
 - `gavel update` prints the request to trim an older `history.md`, and `README.md` no longer holds it, so
   an agent in any project can read it. Update still leaves a project's `history.md` as it is, since that
   file is the project's own. The request "finish what it prints" approves the trim; in any other run the
-  project's own agreement decides (the Director, 2026-12-17). (replaced in v0.65.0)
+  project's own agreement decides. (replaced in v0.65.0)
 - When update cannot read a root's `history.md` as a regular file, it prints no history step and exits 0,
-  with no refusal. The file is the project's own, and update never writes it (the Director, 2026-12-17).
+  with no refusal. The file is the project's own, and update never writes it.
   (replaced in v0.72.0)
 - The Govna move stays manual. When update refuses a project that may be on Govna, it adds a line that
-  names the hand steps. The binary holds no Govna fingerprints, so it cannot say more (the Director,
-  2026-12-17). (replaced in v0.57.0)
+  names the hand steps. The binary holds no Govna fingerprints, so it cannot say more.
+  (replaced in v0.57.0)
 
 Risks:
 - `gavel update` installs in a wrong Git root that holds a manifest, no `AGENTS.md` and none of the files
   that init writes. It writes only paths that the work tree lacks, one that Git tracks as deleted
-  included. The Director accepted this risk (2026-12-17).
+  included.
 
 ## v0.55.0
 
 Decisions:
 - `history.md` keeps only each release's decisions and accepted risks, each with its reason. `CHANGELOG.md`
-  and git already hold what a release changed, and the file grew by about 20 lines a release (the
-  Director, 2026-12-16).
+  and git already hold what a release changed, and the file grew by about 20 lines a release.
 - An after-release test goes only to the Director, before prep. Under Risks it was stale once done. This
-  replaces the v0.4.0 decision to record such checks under Risks (the Director, 2026-12-17).
+  replaces the v0.4.0 decision to record such checks under Risks.
 - A release that replaces a decision marks the old bullet, so a search no longer finds it settled. Here,
   only the three replacements that this release or a dropped bullet names got a mark; older ones that a
-  kept bullet names stay unmarked (the Director, 2026-12-17).
-- This file was trimmed to the new format, since tag v0.54.0 keeps the full text (the Director,
-  2026-12-17).
+  kept bullet names stay unmarked.
+- This file was trimmed to the new format, since tag v0.54.0 keeps the full text.
 - `gavel update` leaves a project's `history.md` as it is, since that file is the project's own. Each
-  project trims it with the request in `README.md`, when its Director says so (the Director, 2026-12-17).
+  project trims it with the request in `README.md`, when its Director says so.
   (replaced in v0.56.0)
 - A parent's release no longer writes child version changes here, since the format has no place for a
-  change (the Director, 2026-12-17).
+  change.
 - The plan search also reads `arch.md`, which holds the settled design.
 
 Risks:
-- No build check reads this file's format, so the format depends on the agent (the Director, 2026-12-17).
+- No build check reads this file's format, so the format depends on the agent.
 - Some kept bullets refer to a dropped block, such as "the bullets above" in v0.51.0. A reader must run
   the `git show` command in the intro to see that block.
 
@@ -618,29 +597,26 @@ Risks:
 
 Decisions:
 - The rule covers every planned file, not only an AC file. Such a prep always failed after its writes, so
-  the rule refuses no setup that worked (the Director, 2026-12-16). This replaces the v0.43.0 decision
+  the rule refuses no setup that worked. This replaces the v0.43.0 decision
   that kept the loss of an ignored AC file.
 - The dry run stays as it is. It saves no tree and writes no Git object, so it still lists a file that
-  prep then refuses (the Director, 2026-12-16).
+  prep then refuses.
 
 Risks:
 - A Git filter or line-ending setting can change a file's bytes as Git saves it. The saved tree then holds
-  the path, and the restore command may bring back different bytes. The Director accepted this risk
-  (2026-12-16).
+  the path, and the restore command may bring back different bytes.
 
 ## v0.53.0
 
 Decisions:
 - The plan rule is two sentences, so it binds only a question of the plan, never the build that follows a
   change or the Markdown validation of the AC file. It says "a build", not "a full build", so a partial
-  build needs approval too. It says "a whole test suite", so one focused test runs without approval (the
-  Director, 2026-12-16).
-- The DOC contract takes the release line without "children first", since it has no children (the
-  Director, 2026-12-16).
+  build needs approval too. It says "a whole test suite", so one focused test runs without approval.
+- The DOC contract takes the release line without "children first", since it has no children.
 
 Risks:
 - An agent may read "otherwise ask" as an order to ask for `rel` after any message, such as `prep`. The
-  cost is a needless question, never a release. The Director accepted this risk (2026-12-16).
+  cost is a needless question, never a release.
 - No check enforces either rule, so each depends on the agent.
 
 ## v0.52.0
@@ -648,7 +624,7 @@ Risks:
 Decisions:
 - The rule names open review findings. A reviewer that had loaded no project contract found that the
   shorter wording let an agent save a finding that is still open for the report, which a new session never
-  sees (the Director, 2026-12-16).
+  sees.
 
 Risks:
 - No check measures a Status section, so the rule depends on the agent.
@@ -657,13 +633,12 @@ Risks:
 
 Decisions:
 - Where the three shared stacks differed, the Director approved ten choices as written in the plan; the
-  bullets above state each result (2026-12-16).
+  bullets above state each result.
 - The tag check still takes any failed lookup as "no tag". Git gives one status for an absent tag and for
-  one it cannot read, so a fix needs a new check (the Director, 2026-12-16).
+  one it cannot read, so a fix needs a new check.
 - A signal during Go prep's read-only checks ends prep at once, as in the other stacks. Go waited for the
-  running Git command before (the Director, 2026-12-16).
-- Rust prep and release stop on any folder in the work tree that they cannot list, an empty one too (the
-  Director, 2026-12-16).
+  running Git command before.
+- Rust prep and release stop on any folder in the work tree that they cannot list, an empty one too.
 
 Risks:
 - Prep still deletes an AC file that Git ignores, or one under a `gavel/` that links to another folder,
@@ -678,7 +653,7 @@ Risks:
 
 Decisions:
 - The move ports the rules in `arch.md`, not the accidental side effects of Bash. A drift reply with a
-  `0x1e` byte no longer silences the notice (the Director, 2026-12-16).
+  `0x1e` byte no longer silences the notice.
 - The notice keeps its own `go.mod` read for the skip in `gavel`'s own tree, and takes the first regular
   file named `gavel` on `PATH` that this user can run, with each `PATH` entry joined as written.
 - The probes run with the build's environment, which adds `GIT_OPTIONAL_LOCKS=0`.
@@ -691,18 +666,17 @@ Risks:
 
 Decisions:
 - Coverage rule for a deleted build test: test shared code once, plus one test per stack that shows it
-  calls that code. Give each path that exists for only one stack, or only in release, its own test
-  (the Director, 2026-12-16).
+  calls that code. Give each path that exists for only one stack, or only in release, its own test.
 - The kept Rust and Swift builds in `internal/buildtest/` use fake `cargo` and `swift`, so they do not
   depend on the host. `TestRustOfflineSmoke` and `TestSwiftOfflineSmoke` in `internal/build` build with
   the real tools whenever they are on PATH. They skip when the tool is missing or under
   `CODEX_SANDBOX=seatbelt`. `GAVEL_RUST_SMOKE` or `GAVEL_SWIFT_SMOKE` set to `1` requires the test, and
-  `0` skips it. A tool that is found but fails fails the test (the Director, 2026-12-16).
+  `0` skips it. A tool that is found but fails fails the test.
 
 ## v0.48.0
 
 Decisions:
-- The manifest alone names the stack; nothing reads it from `AGENTS.md` (the Director, 2026-12-16).
+- The manifest alone names the stack; nothing reads it from `AGENTS.md`.
 - A DOC project with a `go.mod`, whose build was already refused, now preps and releases as Go too.
 - Swift keeps `swift package init --type empty`. Its first build fails until a target has tests, since
   every init type that adds tests also writes `.gitignore`, which `gavel init` refuses.
@@ -712,20 +686,19 @@ Decisions:
 
 Decisions:
 - Only the trim that the cut forces; trimming the other end-to-end prep and release tests waits for a later
-  change (the Director, 2026-12-16).
+  change.
 - The `_build_pin` stays v0.46.0, since this release changes no non-test code in `internal/build`.
 
 ## v0.46.0
 
 Decisions:
-- `gavel` adds no `golang.org/x/mod` dependency; Go itself parses `go.mod` (the Director, 2026-12-16).
+- `gavel` adds no `golang.org/x/mod` dependency; Go itself parses `go.mod`.
 - Go prep refuses a version target that is a symbolic link or sits under one, before its first write, as
-  it does for `CHANGELOG.md` (the Director, 2026-12-16). Bash wrote through the link, and the restore
+  it does for `CHANGELOG.md`. Bash wrote through the link, and the restore
   command could not bring back the file it pointed at.
 - This release runs prep and the release with the v0.45.0 script, because in `gavel` the launcher runs
-  the working tree's code, and this release would otherwise be the new release code's first run (the
-  Director, 2026-12-16). Just before prep, the dry runs of the new code and of the v0.45.0 script must
-  print the same output.
+  the working tree's code, and this release would otherwise be the new release code's first run. Just
+  before prep, the dry runs of the new code and of the v0.45.0 script must print the same output.
 
 ## v0.45.0
 
@@ -733,11 +706,10 @@ Decisions:
 - An unreadable `Cargo.toml` or `.cargo` config prints Go's file error in place of awk's, whose text
   differs by platform. The status stays as in Bash.
 - Prep looks for a Rust package once, just before its snapshot, and writes a version only when it
-  planned to (the Director, 2026-12-16). Bash looked again before the write, so a `Cargo.toml` made in
+  planned to. Bash looked again before the write, so a `Cargo.toml` made in
   between lost its version with no restore line; now the exact-path check refuses it and its bytes stay.
-- DOC, Swift and Rust prep print the report while the signal trap is still set, as since v0.43.0 (the
-  Director, 2026-12-16): a signal during the report also prints the restore command. Bash cleared the
-  trap first.
+- DOC, Swift and Rust prep print the report while the signal trap is still set, as since v0.43.0: a
+  signal during the report also prints the restore command. Bash cleared the trap first.
 
 ## v0.44.0
 
@@ -978,8 +950,8 @@ Risks:
 ## v0.19.0
 
 Decisions:
-- Govna is frozen, as of its v0.104.2. Each repository that uses Govna will move to `gavel` (the
-  Director, 2026-12-14). This replaces the v0.18.0 wording.
+- Govna is frozen, as of its v0.104.2. Each repository that uses Govna will move to `gavel`. This
+  replaces the v0.18.0 wording.
 - The Swift master takes its shared parts from the Rust master as they are, and holds a third copy.
   One source for the shared parts is a later idea.
 - The Swift script does not probe a utility's `--version` output. The Swift guide says so.
@@ -1011,8 +983,8 @@ Risks:
 ## v0.18.0
 
 Decisions:
-- Each repository that uses Govna will move to `gavel`, and then Govna is frozen (the Director,
-  2026-12-14). This replaces the v0.17.0 deferral.
+- Each repository that uses Govna will move to `gavel`, and then Govna is frozen.
+  This replaces the v0.17.0 deferral.
 - `gavel` is the lighter, faster form of Govna. Govna stays usable, and it is the reference for
   judging whether `gavel` should grow.
 
@@ -1176,4 +1148,4 @@ Decisions:
 ## v0.2.0
 
 Decisions:
-- The rest of the proof runs in `gavel`, since the trial repo has no open work (the Director, 2026-12-12).
+- The rest of the proof runs in `gavel`, since the trial repo has no open work.

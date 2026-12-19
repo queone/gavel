@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -862,6 +863,79 @@ case "$1:${GIT_INDEX_FILE##*/}" in `+command+`:`+index+`) : >"`+blocked+`"; whil
 			f.restore(t, stderr.String())
 			if f.files(t) != before {
 				t.Fatal("the restore command did not bring back the planned files")
+			}
+		})
+	}
+}
+
+// words returns n words, each prefix and its number.
+func words(prefix string, n int) string {
+	list := make([]string, n)
+	for i := range list {
+		list[i] = prefix + strconv.Itoa(i+1)
+	}
+	return strings.Join(list, " ")
+}
+
+// TestPrepHistoryLimits is AT1 to AT3: prep and its dry run refuse a
+// history.md section for the shipping version with a bullet over 30 words
+// or bullets over 150 words in all, before any write, and pass the rest.
+func TestPrepHistoryLimits(t *testing.T) {
+	t.Parallel()
+	const head = "# demo History\n\n## v1.0.0\n\nDecisions:\n"
+	six := func(last int) string {
+		var s strings.Builder
+		for i := range 6 {
+			n := 25
+			if i == 5 {
+				n = last
+			}
+			s.WriteString("- " + words(string(rune('a'+i)), n) + "\n")
+		}
+		return s.String()
+	}
+	bullet := func(prefix string, n int) string {
+		return "prep: history.md v1.0.0: the bullet \"" + words(prefix, 5) + " ...\" has " + strconv.Itoa(n) +
+			" words; keep each bullet to 30 words or fewer\n"
+	}
+	for _, tc := range []struct{ name, history, want string }{
+		{"wrapped bullet", head + "* " + words("w", 30) + "\n  more\n", bullet("w", 31)},
+		{"nested after blank", head + "- " + words("w", 25) + "\n\n  - " + words("n", 6) + "\n\nRisks:\n- short\n", bullet("w", 31)},
+		{"ten-digit number", head + "- 1234567890. " + words("w", 30) + "\n",
+			"prep: history.md v1.0.0: the bullet \"1234567890. " + words("w", 4) + " ...\" has 31 words; keep each bullet to 30 words or fewer\n"},
+		{"section", head + six(26), "prep: history.md v1.0.0: the section's bullets have 151 words; keep them to 150 words or fewer in all\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newPrepFix(t, false)
+			writeFiles(t, f.dir, map[string]string{"history.md": tc.history})
+			before := f.state(t)
+			for _, args := range [][]string{{"v1.0.0", "ship"}, {"-n", "v1.0.0", "ship"}} {
+				out, errOut, code := f.prep(t, nil, args...)
+				if _, rest, _ := strings.Cut(out, markdownPassed); code != 1 || rest != "" || errOut != tc.want || f.state(t) != before {
+					t.Fatalf("%v: exit %d:\n%s%s", args, code, out, errOut)
+				}
+			}
+		})
+	}
+	for _, tc := range []struct{ name, history string }{
+		{"six short bullets", head + six(25)},
+		{"nested list", head + "- " + words("w", 20) + "\n  1. " + words("n", 10) + "\nRisks:\n" + words("prose", 40) + "\n"},
+		{"indented label", head + "- " + words("w", 30) + "\n  Risks: \n"},
+		{"nested markers", head + "- - 1. " + words("w", 30) + "\n"},
+		{"older section", head + "- short\n\n## v0.9.0\n\nDecisions:\n- " + words("w", 40) + "\n"},
+		{"older section alone", "# demo History\n\n## v0.9.0\n\nDecisions:\n- " + words("w", 40) + "\n"},
+		{"no section", "# demo History\n"},
+		{"no history", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newPrepFix(t, false)
+			if tc.history != "" {
+				writeFiles(t, f.dir, map[string]string{"history.md": tc.history})
+			}
+			if out, errOut, code := f.prep(t, nil, "v1.0.0", "ship"); code != 0 || errOut != "" {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 			}
 		})
 	}
