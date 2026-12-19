@@ -97,7 +97,7 @@ func TestPrepDryRunLayout(t *testing.T) {
 	t.Parallel()
 	bumps := map[string]string{
 		"doc":   "",
-		"swift": "version bumps:\n  none; utility versions come from source and the tag versions the package\n",
+		"swift": "version bumps:\n  a lone executable's ProgramVersion.swift and README usage lines, found with swift package describe\n",
 		"rust":  "version bumps:\n  Cargo.toml [package].version: 0.1.0 -> 1.2.3\n  Cargo.lock: create or refresh with cargo check\n",
 		"go":    "version bumps:\n  cmd/widget/README.md → 1.2.3 (readmeUsage)\n  cmd/widget/main.go → 1.2.3 (programVersion)\n",
 	}

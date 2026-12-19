@@ -218,6 +218,22 @@ func (b *builder) swiftPrepChecks() error {
 	return nil
 }
 
+// swiftPlan finds the executable products as the build does, and plans the
+// version writes of a lone one. A package with more or none gets no
+// utility write.
+func (p *prep) swiftPlan() error {
+	b := p.b
+	products, err := b.swiftProducts([]string{"package", "describe", "--type", "json"})
+	if err != nil {
+		return b.fail("%s", err)
+	}
+	if len(products) != 1 {
+		return nil
+	}
+	product := products[0]
+	return p.utilityPlan(product.name, product.file, "programVersion", filepath.Join(product.target, "README.md"))
+}
+
 // packageHasDependencies is _package_has_dependencies: an identity inside the
 // first dependencies list of a manifest dump.
 func packageHasDependencies(dump []byte) bool {

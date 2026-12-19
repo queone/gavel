@@ -32,8 +32,9 @@ Release message must be 80 bytes or fewer.
 // prep_usage, since Swift prep runs no build.
 const swiftPrepUsage = `./build.sh prep [options] vX.Y.Z "release message"
 
-Stages a release by inserting a CHANGELOG row and deleting completed AC files,
-then prints the release command. The Git tag identifies the package release.
+Stages a release by setting a lone executable's version, inserting a CHANGELOG
+row and deleting completed AC files, then prints the release command. The Git
+tag identifies the package release.
 
   -h, -?, --help   show this help
   --dry-run, -n    print intended writes without modifying the working tree
@@ -60,7 +61,9 @@ type prep struct {
 	lockBefore       string          // Rust: the Git blob of Cargo.lock before the writes
 	target           string          // Rust: prep's Cargo target
 	current          string          // Rust: the Cargo.toml version before the writes
-	targets          []versionTarget // Go: the files whose version prep bumps
+	targets          []versionTarget // the files whose version prep bumps
+	decl             string          // Rust and Swift: a lone utility's declaration, relative
+	held             *versionTarget  // Rust and Swift: that declaration, when it holds the version already
 	version, message string
 	stripped         string   // the version without its v
 	base             string   // the checked commit; empty before the first commit
@@ -235,6 +238,9 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 			return b.fail("prep: %s is below the version %s in Cargo.toml; use v%s or a higher version, or first lower the version there to %s or below",
 				version, p.current, plainVersion(p.current), p.stripped)
 		}
+		if err := p.rustPlan(); err != nil {
+			return err
+		}
 	case "go":
 		if err := p.goPlan(); err != nil {
 			return err
@@ -288,6 +294,96 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	return err
 }
 
+// utilityPlan plans the version writes of a lone Rust or Swift utility:
+// its declaration decl of kind kind, the helpUsage line of readme, and the
+// usage line of the root README, each README when it names the declared
+// version. A declaration that holds the requested version already stays.
+func (p *prep) utilityPlan(name, decl, kind, readme string) error {
+	b := p.b
+	linked := func(path string) error {
+		return b.fail("prep: %s is a symbolic link or sits under one; use a regular file for %s", b.rel(path), b.rel(path))
+	}
+	t := versionTarget{filepath.Join(b.dir, decl), kind, name}
+	if b.throughLink(t.path) {
+		return linked(t.path)
+	}
+	_, current, _, err := b.declaration(t)
+	if err != nil {
+		return err
+	}
+	p.decl = decl
+	help := versionTarget{filepath.Join(b.dir, readme), "helpUsage", name}
+	usage, line, found := "", "", false
+	if info, err := os.Stat(help.path); err == nil && info.Mode().IsRegular() {
+		data, err := os.ReadFile(help.path)
+		if err != nil {
+			fmt.Fprintln(b.stderr, err)
+			return errFailed
+		}
+		usage, _, line = helpUsage(data, name)
+		found = true
+	}
+	lower := lowerVersion(p.stripped, current)
+	stale := found && usage != current && usage != p.stripped
+	// Either refusal asks for an edit of the README, which would edit a link's
+	// target, so a linked README gets the link refusal first.
+	if found && (lower || stale) && b.throughLink(help.path) {
+		return linked(help.path)
+	}
+	if lower {
+		hint := "first lower the version there"
+		if found {
+			hint += ", and the usage line in " + readme + ","
+		}
+		return b.fail("prep: %s is below %s %s in %s; use v%s or a higher version, or %s to %s or below",
+			p.version, kind, current, decl, current, hint, p.stripped)
+	}
+	if stale {
+		return b.fail(`prep: %s '### Usage' text block must open with "%s v%s" (found "%s"); paste the plain help output there and retry`,
+			readme, name, current, line)
+	}
+	if current == p.stripped {
+		p.held = &t
+		return nil
+	}
+	targets := []versionTarget{t}
+	if found && usage == current {
+		targets = append(targets, help)
+	}
+	root := versionTarget{filepath.Join(b.dir, "README.md"), "readmeUsage", name}
+	if info, err := os.Stat(root.path); root.path != help.path && err == nil && info.Mode().IsRegular() && b.usageVersion(root) == current {
+		targets = append(targets, root)
+	}
+	for _, target := range targets[1:] {
+		if b.throughLink(target.path) {
+			return linked(target.path)
+		}
+	}
+	slices.SortFunc(targets, func(x, y versionTarget) int {
+		return strings.Compare(x.path+"\t"+x.kind, y.path+"\t"+y.kind)
+	})
+	p.targets = targets
+	return nil
+}
+
+// savedTree refuses each of paths that the saved tree does not hold, and a
+// lone utility's declaration that it does not hold as a regular file, since
+// the release tags it whether prep wrote it or not.
+func (p *prep) savedTree(paths []string) error {
+	b := p.b
+	for _, path := range paths {
+		if kind, code := b.gitOut(true, nil, "cat-file", "-t", p.before+":./"+path); code != 0 || kind != "blob" {
+			return b.fail("prep: the saved tree does not hold %s, so prep cannot restore it; check for an ignore rule or a link on its path", path)
+		}
+	}
+	if p.decl != "" {
+		if reason := b.heldRegular(p.before, p.decl); reason != "" {
+			return b.fail("prep: %s", reason)
+		}
+	}
+	return nil
+}
+
 // lowerVersion reports whether the MAJOR.MINOR.PATCH version a is below b.
 // It compares each part as a number of any length, so 0.9.0 is below 0.10.0.
 func lowerVersion(a, b string) bool {
@@ -323,13 +419,19 @@ func (p *prep) dryRun() string {
 	var s strings.Builder
 	switch b.stack {
 	case "swift":
-		s.WriteString(b.yel7("version bumps:") + "\n  none; utility versions come from source and the tag versions the package\n")
+		s.WriteString(b.yel7("version bumps:") + "\n  a lone executable's ProgramVersion.swift and README usage lines, found with swift package describe\n")
 	case "rust":
 		s.WriteString(b.yel7("version bumps:") + "\n")
 		if p.current == p.stripped {
 			fmt.Fprintf(&s, "  Cargo.toml [package].version: already %s\n", b.grn3(p.stripped))
 		} else {
 			fmt.Fprintf(&s, "  Cargo.toml [package].version: %s -> %s\n", p.current, b.grn3(p.stripped))
+		}
+		if p.held != nil {
+			fmt.Fprintf(&s, "  %s %s: already %s\n", p.decl, p.held.kind, b.grn3(p.stripped))
+		}
+		for _, t := range p.targets {
+			fmt.Fprintf(&s, "  %s → %s (%s)\n", b.rel(t.path), b.grn3(p.stripped), t.kind)
 		}
 		s.WriteString("  " + b.yel7("Cargo.lock: create or refresh with cargo check") + "\n")
 	case "go":
@@ -480,23 +582,34 @@ func (p *prep) apply(tmp string) error {
 	// stops here, before any step that can write to the work tree. The ./
 	// reads each path from the project's folder, as the writes do, so below
 	// the Git root a root file of the same name does not stand in.
-	for _, path := range p.required {
-		if kind, code := b.gitOut(true, nil, "cat-file", "-t", before+":./"+path); code != 0 || kind != "blob" {
-			return b.fail("prep: the saved tree does not hold %s, so prep cannot restore it; check for an ignore rule or a link on its path", path)
-		}
+	if err := p.savedTree(p.required); err != nil {
+		return err
 	}
 	// The release tags the saved manifest, changed or not, so the tree must
 	// hold Cargo.toml as a regular file.
 	if p.rust {
-		if reason := b.cargoHeld(before); reason != "" {
+		if reason := b.heldRegular(before, "Cargo.toml"); reason != "" {
 			return b.fail("prep: %s", reason)
 		}
 	}
 	// Swift prep checks SwiftPM after the capture, since resolving may write.
+	// Only then can it find its version targets, which the saved tree must
+	// hold too, before any planned write.
 	if p.swift {
 		if err := b.swiftPrepChecks(); err != nil {
 			return err
 		}
+		if err := p.swiftPlan(); err != nil {
+			return err
+		}
+		var paths []string
+		for _, t := range p.targets {
+			paths = append(paths, b.rel(t.path))
+		}
+		if err := p.savedTree(paths); err != nil {
+			return err
+		}
+		p.required = slices.Compact(slices.Sorted(slices.Values(append(p.required, paths...))))
 	}
 	// The lockfile may even be ignored by Git, so its bytes go into a blob of
 	// their own before Cargo can create or refresh it.
@@ -511,14 +624,21 @@ func (p *prep) apply(tmp string) error {
 	b.mu.Lock()
 	b.signalNote = p.restoreHint
 	b.mu.Unlock()
-	if p.rust {
-		if err := p.cargoSteps(); err != nil {
+	// The version targets come before the Cargo steps, so the final check
+	// also sees what a Cargo step did to them.
+	if p.held != nil {
+		if err := b.say(b.yel7("prep: "+p.decl+" "+p.held.kind+" is already") + " " + b.grn3(p.stripped) + "\n"); err != nil {
 			return err
 		}
 	}
 	for _, t := range p.targets {
 		if reason := b.bump(t, p.stripped); reason != "" {
 			return b.fail("prep: bump %s: %s", t.path, reason)
+		}
+	}
+	if p.rust {
+		if err := p.cargoSteps(); err != nil {
+			return err
 		}
 	}
 	if reason := p.insertRow("CHANGELOG.md"); reason != "" {
@@ -701,10 +821,17 @@ func (p *prep) restoreHint() {
 	fmt.Fprintf(&s, "prep: failed after it began writing; to restore the planned files as they were before prep, run this\n"+
 		"from the repository root before you edit them; it overwrites them:\n  git --literal-pathspecs restore --source=%s --worktree --", p.before)
 	paths := p.required
-	// Rust prep may leave Cargo.toml, yet a Cargo step can still change it.
-	if p.rust && !slices.Contains(paths, "Cargo.toml") {
-		paths = append(slices.Clone(paths), "Cargo.toml")
-		slices.Sort(paths)
+	// Prep may leave a lone utility's declaration, and Rust prep Cargo.toml,
+	// yet a Cargo step can still change them; the command always names both.
+	extra := []string{p.decl}
+	if p.rust {
+		extra = append(extra, "Cargo.toml")
+	}
+	for _, path := range extra {
+		if path != "" && !slices.Contains(paths, path) {
+			paths = append(slices.Clone(paths), path)
+			slices.Sort(paths)
+		}
 	}
 	for _, path := range paths {
 		s.WriteString(" " + shellQuote(path))

@@ -34,8 +34,9 @@ const rustPrepManifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nediti
 // rustPrepHelp is the Rust prep help, kept apart from the code's copy.
 const rustPrepHelp = `./build.sh prep [options] vX.Y.Z "release message"
 
-Stages a release by updating the root Cargo package version and Cargo.lock,
-inserting a CHANGELOG row, deleting completed AC files, and validating.
+Stages a release by updating the root Cargo package version, a lone binary's
+version and Cargo.lock, inserting a CHANGELOG row, deleting completed AC files,
+and validating.
 
   -h, -?, --help                 show this help
   -v, --verbose                  stream complete phase command output
@@ -724,4 +725,238 @@ func TestRustRelease(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rustUtility is a lone binary at a custom path, its README with no final
+// newline, the root README, and a decoy README beside the declaration.
+func rustUtility(version string) map[string]string {
+	return map[string]string{
+		"Cargo.toml":             rustPrepManifest + "\n[[bin]]\nname = \"demo\"\npath = \"tool/demo.rs\"\n",
+		"tool/demo.rs":           "// demo\npub const PROGRAM_VERSION: &str = \"" + version + "\";\nfn main() {}\n",
+		"tests/demo_cli.rs":      "\n",
+		"src/bin/demo/README.md": "# demo\n\n### Usage\n\n```text\ndemo v" + version + "\nhelp\n```",
+		"tool/README.md":         "### Usage\n\n```text\ndemo v" + version + "\n```\n",
+		"README.md":              "# Demo\n\n### Usage\n\n```text\ndemo v" + version + "\n```\n",
+	}
+}
+
+// newRustUtilityFix is a committed Rust package with one binary at version.
+func newRustUtilityFix(t *testing.T, version string) *relFix {
+	t.Helper()
+	f := newRustPrepFix(t, "lib")
+	writeFiles(t, f.dir, rustUtility(version))
+	f.commitAll(t)
+	return f
+}
+
+// TestRustPrepUtility is AT1 and the Rust parts of AT3 to AT8: prep sets a
+// lone binary's version and the usage lines that name it, and nothing else.
+func TestRustPrepUtility(t *testing.T) {
+	t.Parallel()
+	bumped := func(version string) map[string]string {
+		files := rustUtility(version)
+		files["tool/README.md"] = rustUtility("0.1.0")["tool/README.md"]
+		return files
+	}
+	same := func(t *testing.T, f *relFix, want map[string]string) {
+		t.Helper()
+		for path, body := range want {
+			if path == "Cargo.toml" {
+				continue
+			}
+			if got := f.read(t, path); got != body {
+				t.Fatalf("%s:\n%q\nwant\n%q", path, got, body)
+			}
+		}
+	}
+	t.Run("bump", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "0.1.0")
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		if code != 0 || errOut != "" || !strings.Contains(out, "prep: verified README usage line in README.md\nprep: verified README usage line in src/bin/demo/README.md\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		same(t, f, bumped("1.0.0"))
+	})
+	t.Run("dry run", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "0.1.0")
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship")
+		_, out, _ = strings.Cut(out, markdownPassed)
+		want := "version bumps:\n  Cargo.toml [package].version: 0.1.0 -> 1.0.0\n  README.md → 1.0.0 (readmeUsage)\n" +
+			"  src/bin/demo/README.md → 1.0.0 (helpUsage)\n  tool/demo.rs → 1.0.0 (PROGRAM_VERSION)\n" +
+			"  Cargo.lock: create or refresh with cargo check\nchangelog rows:\n  CHANGELOG.md: | 1.0.0 | ship |\n"
+		if code != 0 || out != want || errOut != "" || f.state(t) != before || f.calls(t) != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("two binaries", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "0.1.0")
+		writeFiles(t, f.dir, map[string]string{
+			"Cargo.toml":         f.read(t, "Cargo.toml") + "\n[[bin]]\nname = \"other\"\npath = \"tool/other.rs\"\n",
+			"tool/other.rs":      "pub const PROGRAM_VERSION: &str = \"0.1.0\";\nfn main() {}\n",
+			"tests/other_cli.rs": "\n",
+		})
+		f.commitAll(t)
+		if out, errOut, code := f.prep(t, nil, "v1.0.0", "ship"); code != 0 || errOut != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		same(t, f, rustUtility("0.1.0"))
+		if got := f.read(t, "tool/other.rs"); !strings.Contains(got, `"0.1.0"`) {
+			t.Fatalf("tool/other.rs:\n%s", got)
+		}
+	})
+	t.Run("reader refusal", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "0.1.0")
+		writeFiles(t, f.dir, map[string]string{
+			"Cargo.toml":    f.read(t, "Cargo.toml") + "\n[[bin]]\nname = \"other\"\npath = \"tool/other.rs\"\n",
+			"tool/other.rs": "pub const PROGRAM_VERSION: &str = \"0.1.0\";\nfn main() {}\n",
+		})
+		f.commitAll(t)
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		want := "build: inspect Cargo targets: binary \"other\" is missing \"tests/other_cli.rs\"; add its integration test and retry\n"
+		if code != 1 || errOut != want || f.state(t) != before || f.calls(t) != "" || strings.Contains(out, "Package complete") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("lower", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "0.10.0")
+		before := f.state(t)
+		want := "prep: v0.9.0 is below PROGRAM_VERSION 0.10.0 in tool/demo.rs; use v0.10.0 or a higher version, or first lower the version there, " +
+			"and the usage line in src/bin/demo/README.md, to 0.9.0 or below\n"
+		for _, args := range [][]string{{"v0.9.0", "ship"}, {"-n", "v0.9.0", "ship"}} {
+			out, errOut, code := f.prep(t, nil, args...)
+			if _, rest, _ := strings.Cut(out, markdownPassed); code != 1 || rest != "" || errOut != want || f.state(t) != before || f.calls(t) != "" {
+				t.Fatalf("%v: exit %d:\n%s%s", args, code, out, errOut)
+			}
+		}
+	})
+	t.Run("equal", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "1.0.0")
+		out, errOut, code := f.prep(t, nil, "-n", "v1.0.0", "ship")
+		if code != 0 || errOut != "" || !strings.Contains(out, "  tool/demo.rs PROGRAM_VERSION: already 1.0.0\n  Cargo.lock:") {
+			t.Fatalf("dry run: exit %d:\n%s%s", code, out, errOut)
+		}
+		out, errOut, code = f.prep(t, nil, "v1.0.0", "ship")
+		if code != 0 || errOut != "" || !strings.Contains(out, "prep: tool/demo.rs PROGRAM_VERSION is already 1.0.0\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		same(t, f, rustUtility("1.0.0"))
+	})
+	t.Run("older README", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "1.0.0")
+		writeFiles(t, f.dir, map[string]string{"src/bin/demo/README.md": rustUtility("0.9.0")["src/bin/demo/README.md"]})
+		f.commitAll(t)
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		want := `prep: src/bin/demo/README.md '### Usage' text block must open with "demo v1.0.0" (found "demo v0.9.0"); paste the plain help output there and retry` + "\n"
+		if code != 1 || errOut != want || f.state(t) != before || f.calls(t) != "" {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	// A linked README, current or stale, gets the link refusal, also before a
+	// lower version's refusal, and its target stays.
+	for name, tc := range map[string]struct{ declared, shown, request string }{
+		"linked README":       {"0.1.0", "0.1.0", "v1.0.0"},
+		"linked stale README": {"0.1.0", "0.0.9", "v1.0.0"},
+		"linked README lower": {"0.10.0", "0.10.0", "v0.9.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustUtilityFix(t, tc.declared)
+			outside := filepath.Join(t.TempDir(), "README.md")
+			body := rustUtility(tc.shown)["src/bin/demo/README.md"]
+			writeFiles(t, filepath.Dir(outside), map[string]string{"README.md": body})
+			readme := filepath.Join(f.dir, "src/bin/demo/README.md")
+			if err := os.Remove(readme); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, readme); err != nil {
+				t.Fatal(err)
+			}
+			f.commitAll(t)
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, tc.request, "ship")
+			want := "prep: src/bin/demo/README.md is a symbolic link or sits under one; use a regular file for src/bin/demo/README.md\n"
+			if data, _ := os.ReadFile(outside); code != 1 || errOut != want || f.state(t) != before || string(data) != body {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+	// The reader refuses a linked declaration and a linked folder above it.
+	for name, link := range map[string]struct{ path, target string }{
+		"linked declaration": {"tool/demo.rs", "real.rs"},
+		"linked folder":      {"tool", "real"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRustUtilityFix(t, "0.1.0")
+			path := filepath.Join(f.dir, link.path)
+			if err := os.Rename(path, filepath.Join(filepath.Dir(path), link.target)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(link.target, path); err != nil {
+				t.Fatal(err)
+			}
+			f.commitAll(t)
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+			want := "build: inspect Cargo targets: binary path \"tool/demo.rs\" traverses a symlink; use a repository file path\n"
+			if code != 1 || errOut != want || f.state(t) != before {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+	// A Cargo step that changes a written declaration fails the final check.
+	t.Run("final check", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "0.1.0")
+		before := f.files(t)
+		hook := f.hook(t, "sed 's/1\\.0\\.0/9.9.9/' tool/demo.rs >tool/x && mv tool/x tool/demo.rs\n")
+		out, errOut, code := f.prep(t, []string{"CARGO_AFTER=" + hook}, "v1.0.0", "ship")
+		if code != 1 || !strings.HasPrefix(errOut, "prep: resulting PROGRAM_VERSION in "+filepath.Join(f.dir, "tool/demo.rs")+" does not equal strict version 1.0.0\n") ||
+			!strings.Contains(errOut, " --worktree -- 'CHANGELOG.md' 'Cargo.toml' 'README.md' 'src/bin/demo/README.md' 'tool/demo.rs'\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		f.restore(t, errOut)
+		if f.files(t) != before {
+			t.Fatal("the restore commands did not bring back the files")
+		}
+	})
+	// A declaration that prep left, lowered after prep read it and before the
+	// saved tree, passes the path check and fails the final check.
+	t.Run("held lowered", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "1.0.0")
+		hook := f.hook(t, "case \"${GIT_INDEX_FILE:-}:$1\" in *before.index:add) sed 's/1\\.0\\.0/0.9.0/' tool/demo.rs >tool/x && mv tool/x tool/demo.rs ;; esac\n")
+		out, errOut, code := f.prep(t, []string{"FAKE_BEFORE=" + hook}, "v1.0.0", "ship")
+		if code != 1 || !strings.HasPrefix(errOut, "prep: resulting PROGRAM_VERSION in "+filepath.Join(f.dir, "tool/demo.rs")+" does not equal strict version 1.0.0\n") ||
+			!strings.Contains(errOut, " --worktree -- 'CHANGELOG.md' 'Cargo.toml' 'tool/demo.rs'\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	// A Cargo step that changes a declaration that prep left fails the path
+	// check, and the restore command names it.
+	t.Run("held changed", func(t *testing.T) {
+		t.Parallel()
+		f := newRustUtilityFix(t, "1.0.0")
+		before := f.files(t)
+		hook := f.hook(t, "printf '// edit\\n' >>tool/demo.rs\n")
+		out, errOut, code := f.prep(t, []string{"CARGO_BEFORE=" + hook}, "v1.0.0", "ship")
+		if code != 1 || !strings.HasPrefix(errOut, "prep: resulting paths differ from the planned transformations\n") ||
+			!strings.Contains(errOut, " --worktree -- 'CHANGELOG.md' 'Cargo.toml' 'tool/demo.rs'\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		f.restore(t, errOut)
+		if f.files(t) != before {
+			t.Fatal("the restore commands did not bring back the files")
+		}
+	})
 }

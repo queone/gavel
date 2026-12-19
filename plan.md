@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 46
+Highest IE number used: 47
 
 ### Deferred
 

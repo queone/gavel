@@ -19,6 +19,7 @@ import (
 // folder, whether other products share that target, and its version.
 type swiftProduct struct {
 	name, target, version string
+	file                  string // the ProgramVersion.swift path, relative
 	shared                bool
 }
 
@@ -357,7 +358,8 @@ func parseSwiftProducts(data []byte) ([]swiftProduct, error) {
 			return nil, fmt.Errorf("%s: include exactly one ProgramVersion.swift in %s", name, path)
 		}
 		uses[path]++
-		products = append(products, swiftProduct{name: name, target: path, version: filepath.Join(path, versions[0])})
+		file := filepath.Join(path, versions[0])
+		products = append(products, swiftProduct{name: name, target: path, version: file, file: file})
 	}
 	for i := range products {
 		products[i].shared = uses[products[i].target] > 1

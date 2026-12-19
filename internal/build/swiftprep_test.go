@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +13,9 @@ import (
 )
 
 // prepSwift is the fake swift of the prep tests. It logs each call with its GIT_OPTIONAL_LOCKS, then answers
-// --version, dump-package and resolve. SWIFT_DUMP_FAIL lists the dump calls
-// that fail, by number; SWIFT_DUMP names a file that holds the dump.
+// --version, dump-package, resolve and describe. SWIFT_DUMP_FAIL lists the dump calls
+// that fail, by number; SWIFT_DUMP names a file that holds the dump, and
+// SWIFT_DESCRIBE one that holds the description, which by default has no product.
 const prepSwift = `#!/bin/sh
 echo "$*|${GIT_OPTIONAL_LOCKS-unset}" >>"$SWIFT_LOG"
 [ -z "${SWIFT_BEFORE:-}" ] || . "$SWIFT_BEFORE"
@@ -27,6 +29,8 @@ case "$*" in
   *) if [ -n "${SWIFT_DUMP:-}" ]; then cat "$SWIFT_DUMP"; else printf '{\n  "dependencies" : [\n\n  ],\n  "name" : "demo"\n}\n'; fi ;;
   esac ;;
 'package resolve --force-resolved-versions') [ -z "${SWIFT_RESOLVE_FAIL:-}" ] || rc=1 ;;
+'package describe --type json')
+  if [ -n "${SWIFT_DESCRIBE:-}" ]; then cat "$SWIFT_DESCRIBE"; else printf '{"products":[],"targets":[]}\n'; fi ;;
 *) rc=99 ;;
 esac
 [ "$rc" -ne 0 ] || [ -z "${SWIFT_AFTER:-}" ] || . "$SWIFT_AFTER"
@@ -98,7 +102,7 @@ func TestSwiftPrepRun(t *testing.T) {
 				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 			}
 			// Prep sets GIT_OPTIONAL_LOCKS=0 for the commands it starts.
-			if calls != "--version|0\npackage dump-package|0\npackage dump-package|0\n" {
+			if calls != "--version|0\npackage dump-package|0\npackage dump-package|0\npackage describe --type json|0\n" {
 				t.Fatalf("swift calls:\n%s", calls)
 			}
 			if _, err := os.Stat(filepath.Join(f.dir, "built")); err == nil {
@@ -126,7 +130,7 @@ func TestSwiftPrepRun(t *testing.T) {
 		before := f.state(t)
 		out, errOut, code := f.prep(t, nil, "--dry-run", "v1.0.0", "ship (AC1)")
 		_, out, _ = strings.Cut(out, markdownPassed)
-		want := "version bumps:\n  none; utility versions come from source and the tag versions the package\n" +
+		want := "version bumps:\n  a lone executable's ProgramVersion.swift and README usage lines, found with swift package describe\n" +
 			"changelog rows:\n  CHANGELOG.md: | 1.0.0 | ship (AC1) |\ndelete completed AC: " + filepath.Join(f.dir, "gavel", "ac1-one.md") + "\n"
 		if code != 0 || out != want || errOut != "" || f.state(t) != before || f.calls(t) != "" {
 			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
@@ -149,7 +153,7 @@ func TestSwiftPrepRun(t *testing.T) {
 		f.commitAll(t)
 		writeFiles(t, f.dir, map[string]string{"notes.md": "pending\n"})
 		out, errOut, code := f.prep(t, []string{"GIT_OPTIONAL_LOCKS=1"}, "v1.0.0", "ship")
-		if calls := f.calls(t); code != 0 || calls != "--version|0\npackage dump-package|0\npackage resolve --force-resolved-versions|0\n" {
+		if calls := f.calls(t); code != 0 || calls != "--version|0\npackage dump-package|0\npackage resolve --force-resolved-versions|0\npackage describe --type json|0\n" {
 			t.Fatalf("exit %d, calls:\n%s\n%s%s", code, calls, out, errOut)
 		}
 	})
@@ -180,8 +184,9 @@ func TestSwiftPrepRun(t *testing.T) {
 // swiftPrepHelp is an independent copy of the Swift prep help.
 const swiftPrepHelp = `./build.sh prep [options] vX.Y.Z "release message"
 
-Stages a release by inserting a CHANGELOG row and deleting completed AC files,
-then prints the release command. The Git tag identifies the package release.
+Stages a release by setting a lone executable's version, inserting a CHANGELOG
+row and deleting completed AC files, then prints the release command. The Git
+tag identifies the package release.
 
   -h, -?, --help   show this help
   --dry-run, -n    print intended writes without modifying the working tree
@@ -568,5 +573,233 @@ func TestSwiftRelease(t *testing.T) {
 				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 			}
 		})
+	}
+}
+
+// swiftOneProduct describes an executable product demo, whose declaration
+// sits below its target folder, beside a library product.
+const swiftOneProduct = `{"products":[{"name":"demo","type":{"executable":null},"targets":["demo"]},` +
+	`{"name":"kit","type":{"library":["automatic"]},"targets":["kit"]}],` +
+	`"targets":[{"name":"demo","type":"executable","path":"Sources/demo","sources":["Version/ProgramVersion.swift","main.swift"]},` +
+	`{"name":"kit","type":"library","path":"Sources/kit","sources":["kit.swift"]}]}`
+
+const swiftDecl = "Sources/demo/Version/ProgramVersion.swift"
+
+// swiftUtility is the lone product's files at version: its declaration with
+// a CRLF ending, its README with no final newline, the root README, and a
+// decoy README beside the declaration.
+func swiftUtility(version string) map[string]string {
+	return map[string]string{
+		swiftDecl:                        "let programVersion = \"" + version + "\"\r\n",
+		"Sources/demo/main.swift":        "print(1)\n",
+		"Sources/kit/kit.swift":          "public let kit = 1\n",
+		"Sources/demo/README.md":         "### Usage\n\n```text\ndemo v" + version + "\n```",
+		"Sources/demo/Version/README.md": "### Usage\n\n```text\ndemo v" + version + "\n```\n",
+		"README.md":                      "# Demo\n\n### Usage\n\n```text\ndemo v" + version + "\n```\n",
+	}
+}
+
+// newSwiftUtilityFix is a committed Swift package whose fake swift describes
+// describe, with the lone product's files at version.
+func newSwiftUtilityFix(t *testing.T, describe, version string) *relFix {
+	t.Helper()
+	f := newSwiftPrepFix(t)
+	path := filepath.Join(t.TempDir(), "describe.json")
+	writeFiles(t, filepath.Dir(path), map[string]string{"describe.json": describe})
+	f.env = append(f.env, "SWIFT_DESCRIBE="+path)
+	writeFiles(t, f.dir, swiftUtility(version))
+	f.commitAll(t)
+	return f
+}
+
+// TestSwiftPrepUtility is AT2 and the Swift parts of AT3 to AT7: prep sets a
+// lone executable's version and the usage lines that name it, and nothing else.
+func TestSwiftPrepUtility(t *testing.T) {
+	t.Parallel()
+	same := func(t *testing.T, f *relFix, want map[string]string) {
+		t.Helper()
+		for path, body := range want {
+			if got := f.read(t, path); got != body {
+				t.Fatalf("%s:\n%q\nwant\n%q", path, got, body)
+			}
+		}
+	}
+	bumped := func(version string) map[string]string {
+		files := swiftUtility(version)
+		files["Sources/demo/Version/README.md"] = swiftUtility("0.1.0")["Sources/demo/Version/README.md"]
+		return files
+	}
+	t.Run("bump", func(t *testing.T) {
+		t.Parallel()
+		f := newSwiftUtilityFix(t, swiftOneProduct, "0.1.0")
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		if code != 0 || errOut != "" || !strings.Contains(out, "prep: verified README usage line in README.md\nprep: verified README usage line in Sources/demo/README.md\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		same(t, f, bumped("1.0.0"))
+	})
+	// The target at the root makes its README the root one: prep plans it
+	// once and bumps the block that the help check reads, not the first.
+	t.Run("root target", func(t *testing.T) {
+		t.Parallel()
+		describe := `{"products":[{"name":"demo","type":{"executable":null},"targets":["demo"]}],` +
+			`"targets":[{"name":"demo","type":"executable","path":".","sources":["ProgramVersion.swift","main.swift"]}]}`
+		f := newSwiftPrepFix(t)
+		path := filepath.Join(t.TempDir(), "describe.json")
+		writeFiles(t, filepath.Dir(path), map[string]string{"describe.json": describe})
+		f.env = append(f.env, "SWIFT_DESCRIBE="+path)
+		readme := "# Demo\n\n### Usage\n\n~~~text\ndemo v%s\n~~~\n\n```text\ndemo v%s\n```\n"
+		writeFiles(t, f.dir, map[string]string{"ProgramVersion.swift": "let programVersion = \"0.1.0\"\n", "main.swift": "print(1)\n",
+			"README.md": fmt.Sprintf(readme, "0.1.0", "0.1.0")})
+		f.commitAll(t)
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		if code != 0 || errOut != "" || strings.Count(out, "prep: verified README usage line in README.md\n") != 1 {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		same(t, f, map[string]string{"ProgramVersion.swift": "let programVersion = \"1.0.0\"\n", "README.md": fmt.Sprintf(readme, "0.1.0", "1.0.0")})
+	})
+	for name, describe := range map[string]string{
+		"two executables": `{"products":[{"name":"demo","type":{"executable":null},"targets":["demo"]},{"name":"tool","type":{"executable":null},"targets":["tool"]}],` +
+			`"targets":[{"name":"demo","type":"executable","path":"Sources/demo","sources":["Version/ProgramVersion.swift"]},` +
+			`{"name":"tool","type":"executable","path":"Sources/tool","sources":["ProgramVersion.swift"]}]}`,
+		"shared target": `{"products":[{"name":"demo","type":{"executable":null},"targets":["demo"]},{"name":"demo2","type":{"executable":null},"targets":["demo"]}],` +
+			`"targets":[{"name":"demo","type":"executable","path":"Sources/demo","sources":["Version/ProgramVersion.swift"]}]}`,
+		"library alone": `{"products":[{"name":"kit","type":{"library":["automatic"]},"targets":["kit"]}],` +
+			`"targets":[{"name":"kit","type":"library","path":"Sources/kit","sources":["kit.swift"]}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSwiftUtilityFix(t, describe, "0.1.0")
+			writeFiles(t, f.dir, map[string]string{"Sources/tool/ProgramVersion.swift": "let programVersion = \"0.1.0\"\n"})
+			f.commitAll(t)
+			if out, errOut, code := f.prep(t, nil, "v1.0.0", "ship"); code != 0 || errOut != "" {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+			same(t, f, swiftUtility("0.1.0"))
+			if got := f.read(t, "Sources/tool/ProgramVersion.swift"); got != "let programVersion = \"0.1.0\"\n" {
+				t.Fatalf("Sources/tool/ProgramVersion.swift:\n%s", got)
+			}
+		})
+	}
+	t.Run("lower", func(t *testing.T) {
+		t.Parallel()
+		f := newSwiftUtilityFix(t, swiftOneProduct, "0.10.0")
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "v0.9.0", "ship")
+		want := "prep: v0.9.0 is below programVersion 0.10.0 in " + swiftDecl + "; use v0.10.0 or a higher version, or first lower the version there, " +
+			"and the usage line in Sources/demo/README.md, to 0.9.0 or below\n"
+		if code != 1 || errOut != want || f.state(t) != before {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("equal", func(t *testing.T) {
+		t.Parallel()
+		f := newSwiftUtilityFix(t, swiftOneProduct, "1.0.0")
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		if code != 0 || errOut != "" || !strings.Contains(out, "prep: "+swiftDecl+" programVersion is already 1.0.0\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		same(t, f, swiftUtility("1.0.0"))
+	})
+	t.Run("older README", func(t *testing.T) {
+		t.Parallel()
+		f := newSwiftUtilityFix(t, swiftOneProduct, "1.0.0")
+		writeFiles(t, f.dir, map[string]string{"Sources/demo/README.md": swiftUtility("0.9.0")["Sources/demo/README.md"]})
+		f.commitAll(t)
+		before := f.state(t)
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		want := `prep: Sources/demo/README.md '### Usage' text block must open with "demo v1.0.0" (found "demo v0.9.0"); paste the plain help output there and retry` + "\n"
+		if code != 1 || errOut != want || f.state(t) != before {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
+	// Each link: the declaration, a folder above it, and the README target.
+	for name, link := range map[string]struct{ path, target string }{
+		"linked declaration": {swiftDecl, "../real.swift"},
+		"linked folder":      {"Sources/demo/Version", "../real"},
+		"linked README":      {"Sources/demo/README.md", "real.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSwiftUtilityFix(t, swiftOneProduct, "0.1.0")
+			path := filepath.Join(f.dir, link.path)
+			target := filepath.Join(filepath.Dir(path), link.target)
+			if err := os.Rename(path, target); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(link.target, path); err != nil {
+				t.Fatal(err)
+			}
+			f.commitAll(t)
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+			want := "prep: " + link.path + " is a symbolic link or sits under one; use a regular file for " + link.path + "\n"
+			if name == "linked folder" {
+				want = "prep: " + swiftDecl + " is a symbolic link or sits under one; use a regular file for " + swiftDecl + "\n"
+			}
+			if code != 1 || errOut != want || f.state(t) != before {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+	// A failure after the writes: the restore command names each written
+	// file and brings it back.
+	t.Run("restore", func(t *testing.T) {
+		t.Parallel()
+		f := newSwiftUtilityFix(t, swiftOneProduct, "0.1.0")
+		before := f.files(t)
+		hook := f.hook(t, "case \"$*\" in package\\ describe*) echo x >notes.md ;; esac\n")
+		out, errOut, code := f.prep(t, []string{"SWIFT_AFTER=" + hook}, "v1.0.0", "ship")
+		if code != 1 || !strings.HasPrefix(errOut, "prep: resulting paths differ from the planned transformations\n") ||
+			!strings.Contains(errOut, " --worktree -- 'CHANGELOG.md' 'README.md' 'Sources/demo/README.md' '"+swiftDecl+"'\n") {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+		f.restore(t, errOut)
+		if err := os.Remove(filepath.Join(f.dir, "notes.md")); err != nil {
+			t.Fatal(err)
+		}
+		if f.files(t) != before {
+			t.Fatal("the restore command did not bring back the files")
+		}
+	})
+	// A target or a declaration that the saved tree lacks stops prep after
+	// discovery and before any planned write.
+	for name, tc := range map[string]struct{ version, ignored string }{
+		"ignored README":      {"0.1.0", "Sources/demo/README.md"},
+		"ignored declaration": {"1.0.0", swiftDecl},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSwiftUtilityFix(t, swiftOneProduct, tc.version)
+			git(t, f.dir, "rm", "-q", "--cached", tc.ignored)
+			writeFiles(t, f.dir, map[string]string{".gitignore": ".build/\n" + tc.ignored + "\n"})
+			f.commitAll(t)
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+			want := "prep: the saved tree does not hold " + tc.ignored + ", so prep cannot restore it; check for an ignore rule or a link on its path\n"
+			if code != 1 || errOut != want || f.state(t) != before {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+}
+
+// TestSwiftFinalCheck is the Swift part of AT7: a declaration changed after
+// its write fails prep's final check, and the restore command brings back
+// each written file. No swift runs after the writes, so a hook in the fake
+// git changes the declaration once it holds the new version.
+func TestSwiftFinalCheck(t *testing.T) {
+	t.Parallel()
+	f := newSwiftUtilityFix(t, swiftOneProduct, "0.1.0")
+	before := f.files(t)
+	hook := f.hook(t, "case \"$(cat "+swiftDecl+")\" in *1.0.0*) printf 'let programVersion = \"9.9.9\"\\r\\n' >"+swiftDecl+" ;; esac\n")
+	out, errOut, code := f.prep(t, []string{"FAKE_BEFORE=" + hook}, "v1.0.0", "ship")
+	if code != 1 || !strings.HasPrefix(errOut, "prep: resulting programVersion in "+filepath.Join(f.dir, swiftDecl)+" does not equal strict version 1.0.0\n") ||
+		!strings.Contains(errOut, " --worktree -- 'CHANGELOG.md' 'README.md' 'Sources/demo/README.md' '"+swiftDecl+"'\n") {
+		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+	}
+	f.restore(t, errOut)
+	if f.files(t) != before {
+		t.Fatal("the restore command did not bring back the files")
 	}
 }

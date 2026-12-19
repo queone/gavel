@@ -26,17 +26,98 @@ Release message must be 80 bytes or fewer.
 Release message must be one table-safe line.
 `
 
-// versionTarget is one file that Go prep bumps: a programVersion constant
-// in cmd/<name>/main.go, the usage line of cmd/<name>/README.md, or the usage
-// line of the root README.md. name is the utility that the target belongs to.
+// versionTarget is one file that prep bumps. In Go it is a programVersion
+// constant in cmd/<name>/main.go, the usage line of cmd/<name>/README.md, or
+// the usage line of the root README.md. A lone Rust or Swift utility has its
+// PROGRAM_VERSION or programVersion declaration, the helpUsage line of its
+// README.md as the help check reads it, and the root README.md. name is the
+// utility that the target belongs to.
 type versionTarget struct{ path, kind, name string }
 
 // utility is the name of the target's utility.
 func (t versionTarget) utility() string { return t.name }
 
+// helpUsage reads a README as the help check does: the first line of the
+// first text block after a "### Usage" heading. It returns that line, and
+// when the line is "<utility> v<version>" the version and its offset in data.
+func helpUsage(data []byte, utility string) (version string, offset int, line string) {
+	state, pos := 0, 0
+	for raw := range strings.SplitAfterSeq(string(data), "\n") {
+		start := pos
+		pos += len(raw)
+		text := strings.TrimSuffix(raw, "\n")
+		switch {
+		case text == "### Usage":
+			state = 1
+		case state == 1 && text == "```text":
+			state = 2
+		case state == 2 && text == "```":
+			return "", 0, ""
+		case state == 2:
+			version, ok := strings.CutPrefix(text, utility+" v")
+			if !ok {
+				return "", 0, text
+			}
+			return version, start + len(utility) + 2, text
+		}
+	}
+	return "", 0, ""
+}
+
+// declaration reads the version declaration of a target: its bytes, the
+// version and the version's offset in them. A failure prints its reason.
+func (b *builder) declaration(t versionTarget) ([]byte, string, int, error) {
+	switch b.stack {
+	case "rust":
+		bin := rustBin{name: t.name, path: b.rel(t.path)}
+		if err := b.readVersion(&bin); err != nil {
+			fmt.Fprintln(b.stderr, err)
+			return nil, "", 0, errFailed
+		}
+		data, err := os.ReadFile(t.path)
+		if err != nil {
+			fmt.Fprintln(b.stderr, err)
+			return nil, "", 0, errFailed
+		}
+		// readVersion found exactly one declaration.
+		offset := 0
+		for line := range strings.SplitAfterSeq(string(data), "\n") {
+			if m := versionDecl.FindStringSubmatchIndex(line); m != nil && line[m[6]:m[7]] == bin.version {
+				return data, bin.version, offset + m[6], nil
+			}
+			offset += len(line)
+		}
+		fmt.Fprintf(b.stderr, "prep: %s changed while prep read it\n", b.rel(t.path))
+		return nil, "", 0, errFailed
+	case "swift":
+		product := swiftProduct{name: t.name, version: b.rel(t.path)}
+		if err := b.swiftVersion(&product); err != nil {
+			fmt.Fprintln(b.stderr, err)
+			return nil, "", 0, errFailed
+		}
+		data, err := readRegular(t.path)
+		const prefix = `let programVersion = "`
+		if err != nil || !strings.HasPrefix(string(data), prefix+product.version+`"`) {
+			fmt.Fprintf(b.stderr, "prep: %s changed while prep read it\n", b.rel(t.path))
+			return nil, "", 0, errFailed
+		}
+		return data, product.version, len(prefix), nil
+	}
+	return b.readProgramVersion(t.path, "prep: ")
+}
+
 // usageVersion returns the version on the usage line of a README target, or
-// "". The root README has a reader of its own.
+// "". The root README has a reader of its own, and a helpUsage target the
+// help check's.
 func (b *builder) usageVersion(t versionTarget) string {
+	if t.kind == "helpUsage" {
+		data, err := os.ReadFile(t.path)
+		if err != nil {
+			return ""
+		}
+		version, _, _ := helpUsage(data, t.name)
+		return version
+	}
 	if t.path != filepath.Join(b.dir, "README.md") {
 		return b.readmeUsageVersion(t.path, t.name)
 	}
@@ -139,25 +220,35 @@ func (p *prep) goPlan() error {
 }
 
 // goVerify checks, after the writes, that each version target holds the
-// requested version, and names each README usage line it verified.
+// requested version, and names each README usage line it verified. A Rust
+// or Swift declaration that prep left must still hold it too: a change before
+// the saved tree would pass the path check.
 func (p *prep) goVerify() error {
 	b := p.b
-	for _, t := range p.targets {
+	targets := p.targets
+	if p.held != nil {
+		targets = append(slices.Clone(targets), *p.held)
+	}
+	for _, t := range targets {
 		actual := ""
-		if t.kind == "programVersion" {
-			var err error
-			if actual, err = b.extractProgramVersion(t.path, ""); err != nil {
-				return err
-			}
-		} else {
+		var err error
+		switch {
+		case t.kind == "readmeUsage" || t.kind == "helpUsage":
 			actual = b.usageVersion(t)
+		case b.stack == "go":
+			actual, err = b.extractProgramVersion(t.path, "")
+		default:
+			_, actual, _, err = b.declaration(t)
+		}
+		if err != nil {
+			return err
 		}
 		if actual != p.stripped || !stableSemver(actual) {
 			return b.fail("prep: resulting %s in %s does not equal strict version %s", t.kind, t.path, p.stripped)
 		}
 	}
 	for _, t := range p.targets {
-		if t.kind == "readmeUsage" {
+		if t.kind == "readmeUsage" || t.kind == "helpUsage" {
 			if err := b.say(fmt.Sprintf("prep: verified README usage line in %s\n", b.rel(t.path))); err != nil {
 				return err
 			}
@@ -401,7 +492,19 @@ func (b *builder) checkReadmeUsage(targets []versionTarget, requested string) er
 // place and returns the reason it fails, or "".
 func (b *builder) bump(t versionTarget, version string) string {
 	var out []byte
-	if t.kind == "readmeUsage" && t.path == filepath.Join(b.dir, "README.md") {
+	if t.kind == "helpUsage" {
+		// Only the version changes, as in the root README.
+		data, err := os.ReadFile(t.path)
+		if err != nil {
+			fmt.Fprintln(b.stderr, err)
+			return "cannot read " + t.path
+		}
+		old, offset, _ := helpUsage(data, t.name)
+		if old == "" {
+			return fmt.Sprintf("no '### Usage' text fence opening with %s v<version> in %s", t.name, t.path)
+		}
+		out = append(append(slices.Clone(data[:offset]), version...), data[offset+len(old):]...)
+	} else if t.kind == "readmeUsage" && t.path == filepath.Join(b.dir, "README.md") {
 		// Only the version changes: every other byte of a root README stays.
 		data, err := os.ReadFile(t.path)
 		if err != nil {
@@ -442,7 +545,7 @@ func (b *builder) bump(t versionTarget, version string) string {
 		}
 	} else {
 		// One read: the literal's offset applies to the bytes it came from.
-		data, old, offset, err := b.readProgramVersion(t.path, "prep: ")
+		data, old, offset, err := b.declaration(t)
 		if err != nil {
 			return "cannot locate the version literal"
 		}

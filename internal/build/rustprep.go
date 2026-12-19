@@ -16,8 +16,9 @@ import (
 // prep_usage, since Rust prep runs no build.
 const rustPrepUsage = `./build.sh prep [options] vX.Y.Z "release message"
 
-Stages a release by updating the root Cargo package version and Cargo.lock,
-inserting a CHANGELOG row, deleting completed AC files, and validating.
+Stages a release by updating the root Cargo package version, a lone binary's
+version and Cargo.lock, inserting a CHANGELOG row, deleting completed AC files,
+and validating.
 
   -h, -?, --help                 show this help
   -v, --verbose                  stream complete phase command output
@@ -113,19 +114,32 @@ func cargoLiteral(data []byte) (string, bool) {
 	return literal, true
 }
 
-// cargoHeld says why the tree before holds no Cargo.toml that a release can
-// tag: no entry, or an entry that is no regular file, such as a link that the
-// folder shows as a plain file. It returns "" for a regular file.
-func (b *builder) cargoHeld(before string) string {
-	entry, code := b.gitOut(true, nil, "ls-tree", before, "--", "Cargo.toml")
+// heldRegular says why the tree before holds no file at path that a release
+// can tag: no entry, or an entry that is no regular file, such as a link that
+// the folder shows as a plain file. It returns "" for a regular file.
+func (b *builder) heldRegular(before, path string) string {
+	entry, code := b.gitOut(true, nil, "ls-tree", before, "--", path)
 	mode, _, _ := strings.Cut(entry, " ")
 	switch {
 	case code != 0 || entry == "":
-		return "the saved tree does not hold Cargo.toml, so prep cannot restore it; check for an ignore rule or a link on its path"
+		return "the saved tree does not hold " + path + ", so prep cannot restore it; check for an ignore rule or a link on its path"
 	case mode != "100644" && mode != "100755":
-		return "the saved tree holds Cargo.toml with Git mode " + mode + ", which is no regular file; commit Cargo.toml as a regular file"
+		return "the saved tree holds " + path + " with Git mode " + mode + ", which is no regular file; commit " + path + " as a regular file"
 	}
 	return ""
+}
+
+// rustPlan reads the binaries as the build does, and plans the version
+// writes of a lone one. A project with more or none gets no utility write.
+func (p *prep) rustPlan() error {
+	bins, err := p.b.loadBinTargets()
+	if err != nil {
+		return p.b.fail("%s", err)
+	}
+	if len(bins) != 1 {
+		return nil
+	}
+	return p.utilityPlan(bins[0].name, bins[0].path, "PROGRAM_VERSION", "src/bin/"+bins[0].name+"/README.md")
 }
 
 // replaceCargoVersion is _replace_cargo_version: it sets the first version

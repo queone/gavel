@@ -35,7 +35,8 @@
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
    - Prep runs no build, so run the full build first. Before its writes, prep checks Swift 6,
-     `Package.swift` and `Package.resolved`. The Git tag versions the package.
+     `Package.swift` and `Package.resolved`. It sets a lone executable's version; the Git tag
+     versions the package.
    - A failure after writes prints a restore command for the planned files; a failure to print the
      report does not. Restoring those files overwrites later edits.
 2. **Run the printed release command.**

@@ -35,7 +35,7 @@
    - Expect prep and release to write Git objects for their snapshots; a declined release leaves objects
      for Git to prune.
    - Prep runs no build, so run the full build first. Before its writes, prep checks `Cargo.toml`. It
-     sets the package version, leaves utility versions alone, and refreshes `Cargo.lock` with
+     sets the package version and a lone binary's version, and refreshes `Cargo.lock` with
      `cargo check`.
    - A failure after writes prints restore commands for the planned files and any lockfile; a failure
      to print the report does not. Restoring those files overwrites later edits.

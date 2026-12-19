@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gavel` v0.78.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`gavel` v0.79.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
 `## Project Practices` in guides, and all of `build.sh` and `gavel/ac-template.md`.
 Update these only with `gavel update`. Report faults in the `gavel` repository.
 Edit local sections below those headings here.
@@ -161,8 +161,8 @@ The rules below apply only to work on the canon, the set of files under `canon/`
 - Keep chat style and personal preference out of the canon; put them in the agent's own config.
 - Give a job to a tool or a check before you write a rule for it, and cut the rule once the tool carries it.
 - Add a rule only for a named mistake that it would have prevented.
-- Before you add or change a canon rule, read how Govna handles the same job, and keep the shortest
-  form that still does it.
+- Make each new or changed canon rule do its job better than [Govna](https://github.com/queone/govna),
+  the frozen earlier contract, in the shortest form that still does it.
 - Judge each new or changed canon rule in a fresh `parle ask` exchange. Send only the rule and the
   definitions its reader would have, and ask what a new agent could misread. Use the answer only if the
   reviewer confirms it loaded no project contract; until then, the check stays open. Make the edit under the

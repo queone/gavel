@@ -4,6 +4,33 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.79.0
+
+Decisions:
+- In a Rust project with one binary, or a Swift package with one executable product, prep writes the
+  release version into that utility's version declaration, as Go prep does for a lone utility. A
+  release that changed no utility tagged the project up while `--version` printed the older version
+  (the Director, 2026-12-18). For a lone executable, this replaces "Swift's tag versions the package".
+- Prep also bumps the usage line of the utility's `README.md` that the help check reads, and that of
+  the root `README.md`, when each names the declared version, so the next build's help check passes.
+- A declaration that already holds the requested version stays, as Rust prep does for `Cargo.toml`,
+  since the guides told these projects to raise it by hand (the Director, 2026-12-19).
+- The Swift dry run still runs no `swift` command, so it names no such write and refuses no lower
+  version (the Director, 2026-12-19).
+- A project with more than one utility, or none, gets no utility version write. Prep bumps no primary
+  utility beside others, as Go does, since the plan idea named one executable.
+- Each new or changed canon rule must do its job better than Govna, the frozen earlier contract. The
+  rule now names Govna's GitHub URL, since the local copy is gone (the Director, 2026-12-19).
+
+Risks:
+- Prep now fails with the build reader's message wherever that reader fails, also in a project with
+  more than one utility, such as a binary with no CLI test. Prep passed there before.
+- `--version` matches the tag only for a utility that prints its declared version. No test builds a
+  utility after prep.
+- Swift prep runs one more SwiftPM command, and may have run `swift package resolve` before it refuses
+  a version file that the saved tree lacks.
+- A declaration that a hard link or a Git filter rewrites is not checked.
+
 ## v0.78.0
 
 Decisions:
@@ -231,7 +258,7 @@ Decisions:
 - Prep compares the three numbers of each version, of any length. Go does not compare a utility that
   prep skips. An equal version keeps its result: Rust accepts it, and Go refuses it.
 - Prep still accepts a version below the highest tag, as for a fix to an older line. Swift prep
-  writes no version, so it does not change.
+  writes no version, so it does not change. (replaced in v0.79.0)
 - `README.md` no longer tells an agent to record a bug in `plan.md` when a parallel test run exposes
   one. The agreement says to name it in the report, and the Director decides.
 

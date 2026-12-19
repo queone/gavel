@@ -60,7 +60,8 @@ Keep repo-specific practices in `## Project Practices`; the shared text above it
 - Avoid Xcode-only assumptions in cross-platform SwiftPM code.
 - Include one `ProgramVersion.swift` in each executable target's compiled sources.
   Its entire contents must be one line of the form `let programVersion = "1.2.3"`.
-  Bump this strict stable SemVer value when the utility changes. Prep versions the package by tag.
+  If the package has one executable product, prep sets this value. Otherwise, bump only each changed
+  utility's value; it need not match the package's tag.
 - Handle version requests before other command work. This example uses the executable product's
   name and supports the `version` command for a multi-command utility.
 

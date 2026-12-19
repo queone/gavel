@@ -146,8 +146,9 @@ Each Bash script is self-contained, but every script's build runs through `gavel
 see [Behavior](#behavior). The Rust build uses Cargo and the Swift build uses SwiftPM. In both,
 a full build installs utilities, and release verifies the prepared tree and commits, tags and pushes
 without rebuilding. Neither prep runs a build; Rust prep refreshes `Cargo.lock` with `cargo check`.
-Swift's tag versions the package.
-Each executable target declares its utility version in `ProgramVersion.swift`.
+Each executable target declares its utility version in `ProgramVersion.swift`. In a Rust or Swift
+project with one utility, prep sets that utility's version to the release version, as Go prep does;
+with more, the tag versions the package and each utility keeps its own.
 Go, Rust and Swift give each executable five seconds to report its version, with standard input
 closed to user input. `gavel` starts the utility itself, with no shell, in its own process group. On
 timeout the build stops that group and names the utility.
@@ -204,7 +205,9 @@ after it saves that tree, prep refuses a planned file that the tree does not hol
 AC file that Git ignores and no commit holds, or one under a `gavel/` that links to another folder. It
 names the file, exits 1 and prints no restore command, and the Swift checks have not run. By then prep has
 written only its temporary folder and the Git objects of the tree. The dry run saves no tree, so it still
-lists such a file. A Git filter or line-ending setting can change a file's bytes as Git saves it; the
+lists such a file. Swift prep learns a lone utility's files only from SwiftPM, after its Swift checks,
+so it refuses a missing one then, still before any planned write; `swift package resolve` may have run.
+A Git filter or line-ending setting can change a file's bytes as Git saves it; the
 restore command may then bring back different bytes.
 
 Prep and release resolve `HEAD` directly and compare it with the full branch reference.
@@ -494,6 +497,22 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   one. It names the declared version without a padded part, the only form that prep takes.
 - Before its first write, prep saves `Cargo.lock`'s bytes as a Git blob, ignored or not. After a
   failure, the restore command brings that blob back, or removes a new lockfile.
+- Prep reads the binaries with the build's reader, and fails with its message where the build would.
+  With one binary, prep also writes the release version into its `PROGRAM_VERSION`, before the Cargo
+  step, by the lone-utility rules below, and the dry run lists each such write and refusal. With more
+  or none, it writes no utility version.
+- Lone-utility rules, for Rust and Swift prep: prep changes only the version literal of the
+  declaration. It also bumps the usage line of the utility's `README.md` that the help check reads,
+  `src/bin/<utility>/README.md` in Rust and `<target path>/README.md` in Swift, and that of the root
+  `README.md` by Go's reader, each when it names the declared version; a root file that is both is
+  read once, by the help check's reader. Only the version on each line changes. A declaration that
+  already holds the requested version stays, and prep says so; the saved tree must still hold it as a
+  regular file. Before any planned write, prep refuses a version below the declared one, naming both,
+  the file, and the ways out: that version or a higher one, or a lower declaration and usage line. It
+  also refuses a utility `README.md` whose usage line names neither version, and a target that is or
+  sits under a link. A linked utility `README.md` that either refusal would ask to edit gets the link
+  refusal first. After the writes, the declaration must hold the requested version, written or left,
+  and the restore command always names it.
 - A Rust release does not build or install. After release, `./build.sh` on the tagged commit installs
   the utilities into Cargo's bin folder.
 
@@ -508,7 +527,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   `let programVersion = "X.Y.Z"`.
 - The `Next:` line follows the Rust rule, with the highest version among those files in place of
   the one in `Cargo.toml`. A package with no executable product gets the patch after the highest
-  tag. Prep writes no version, so it takes the version in the line as it is.
+  tag.
 - Each product also gets the Go help check. `Package.swift` names no URL, so help line 3 is checked
   only for its form: a host with a dot, no scheme, and an optional `/<path>`.
   `<executable target path>/README.md` is checked when it exists and that target builds one product.
@@ -531,6 +550,10 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - After its before tree, prep checks Swift 6 and
   `Package.swift`, then runs `swift package resolve --force-resolved-versions` when `Package.resolved`
   exists, or refuses a package with dependencies and no `Package.resolved`. Prep runs no build.
+- Prep then reads the products with `swift package describe --type json`, as the build does, and
+  fails with its message where the build would. With one executable product, prep writes the release
+  version into its `ProgramVersion.swift`, keeping the line ending, by the Rust section's lone-utility
+  rules. The dry run runs no `swift` command, so it names no such write and refuses no lower version.
 - A Swift release does not build or install. After release, `./build.sh` on the tagged commit installs
   the products into the Swift bin folder.
 
