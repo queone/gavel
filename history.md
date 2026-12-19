@@ -194,7 +194,7 @@ Decisions:
   trial asked for it.
 - `README.md` presents `gavel` as its own project. It opens with the Director's sentence, has a short
   `## Why` section, and names Govna in one bullet. The Director approved the opening and the Why text,
-  with no closing line on Ordenador.
+  with no closing line.
 - The move guide, `## Moving from Govna`, left `README.md`, since no minimum of Govna mentions was
   reachable with it in place. It stays in `git show v0.71.0:README.md`. The refusal of a `govna` folder
   stays, and its line now names the `README.md` of `gavel` v0.71.0.

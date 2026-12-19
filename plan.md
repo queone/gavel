@@ -15,7 +15,7 @@ Highest IE number used: 47
   request or issue can carry an AC's scope, decisions and test results in place of the AC file. Check whether
   that retires release-batch rules or adds branch, merge and cleanup rules plus Director git commands. Run it
   as a standalone trial on one direct batch, and measure Director turns, rework, and added rules and commands
-  (moved from Govna's plan, the Director, 2026-12-14).
+  (moved from Govna's plan).
 
 - IE39: Add build checks that probe `TOOL CMD --help` for each command, and that match the options in
   `Usage` with the `Options` rows. First settle a command inventory, single-command utilities, a
@@ -31,14 +31,13 @@ Highest IE number used: 47
 
 - IE46: Give the help probe a time limit, as the version probe has 5 seconds. A utility that ignores `-h`
   and never ends hangs the build today. Decide the limit, and whether the probe then ends the utility's
-  whole process group, as the version probe does. Deferred until a build hangs this way: none has yet
-  (the Director, 2026-12-18).
+  whole process group, as the version probe does. Deferred until a build hangs this way: none has yet.
 
 - IE32: Decide whether the Swift build should add `--parallel` to its test step. `swift test` in
   Swift 6.4 defaults to `--no-parallel`, and the build passes no such option, so XCTest tests run one at
   a time. Swift has no call for each test, as Go has, so there is nothing to check per test. A project
   whose tests share a file or a port would fail with the option, and no mark exempts a test. Whether
   Swift Testing tests run in parallel by default is not yet checked. Deferred until a Swift project's
-  test step is too slow: none is on record (the Director, 2026-12-18).
+  test step is too slow: none is on record.
 
 ### Open
