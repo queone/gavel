@@ -76,7 +76,8 @@ Edit local sections below those headings here.
 - Skip both reviews for a direct change.
 - Fix each defect inside the approved scope, then follow the build rules in `## Changes`; stop and ask before
   a fix adds a behavior, a check, or a stop that the AC does not name.
-- Lead the report with findings ordered by severity, each with its file, line, and concrete effect.
+- Give findings ordered by severity, each with its file, line, and concrete effect, first in the report or,
+  after a parle review, right after its `Consultation` line.
 - Report a defect you found and left as a finding, never as a residual risk.
 - Report every change that differs from the AC.
 - Report every failed, skipped, or unrun check and every residual risk.
@@ -130,6 +131,8 @@ Edit local sections below those headings here.
 ## Consultation
 
 - Use `parle` for every review exchange, and follow `parle guide`.
+- In the `Consultation` line's elapsed time, count every exchange that served the same plan review, change
+  review, or `consult`.
 - Tell the reviewer that the AC's Out Of Scope list and each risk accepted in `history.md` are settled; treat
   a finding that needs one of them as settled, and name it in the report.
 - For a change, ask the reviewer to check scope, side effects, and each Summary promise.

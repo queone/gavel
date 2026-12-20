@@ -4,6 +4,20 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.85.0
+
+Decisions:
+- After a parle review, the report follows parle's layout: the outcome, the `Consultation`
+  line, then the findings. Findings no longer lead that report, so the two rules agree.
+- The line's elapsed time counts every exchange of one plan review, change review or
+  `consult`. parle cannot tell which exchanges form one review; only the caller can.
+- No separate total line: one line keeps reports short.
+
+Risks:
+- The line's finding counts cover only the final review, while its elapsed time covers
+  every exchange of that review.
+- Time between exchanges is not counted, since no parle output records it.
+
 ## v0.84.0
 
 Decisions:

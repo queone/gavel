@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.85.0 | Review reports follow parle's layout and time the whole review (AC84) |
 | 0.84.0 | ACs and design advice name the known solutions first (AC83) |
 | 0.83.0 | A child registry that is not a regular file stops prep, release and build (AC82) |
 | 0.82.0 | Prep and release refuse a parent while a child is changed (AC81) |
