@@ -4,6 +4,22 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.84.0
+
+Decisions:
+- Each AC gains a short `## Known Solutions` section that names the standard problem, its
+  proven solutions and the pick, so plans stop rebuilding what is already solved.
+- The agreement asks for the same naming when a requirement calls for a design choice in
+  chat, since an AC comes too late for that advice.
+- No build check reads the section: a check cannot judge its content, and ACs stay small.
+
+Risks:
+- Prep and the release skip child checks when a `gavel` link's target disappears between
+  two lookups in one run. Only another process changing the link during the run causes
+  this.
+- "If none fits" can be read across all problems, and "say why" allows one blanket reason.
+  The Director chose the shorter text.
+
 ## v0.83.0
 
 Decisions:
