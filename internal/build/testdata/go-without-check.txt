@@ -9,6 +9,9 @@
 ==> Check plan.md line width and layout
     No plan.md; nothing to check.
 
+==> Check AC line fill
+    No AC; nothing to check.
+
 ==> Check root files for starter placeholders
     No starter placeholder found.
 

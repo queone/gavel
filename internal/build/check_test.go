@@ -216,7 +216,8 @@ func TestProjectCheckAbsent(t *testing.T) {
 			t.Parallel()
 			var dir string
 			var env []string
-			const blanks = "\n==> Check root files for starter placeholders\n    No starter placeholder found.\n"
+			const blanks = "\n==> Check AC line fill\n    No AC; nothing to check.\n" +
+				"\n==> Check root files for starter placeholders\n    No starter placeholder found.\n"
 			checks, want := scans+plan+blanks, ""
 			switch stack {
 			case "go":
@@ -264,7 +265,7 @@ func TestProjectCheckAbsent(t *testing.T) {
 }
 
 // Compare a full compile and install with the output captured from v0.57.0,
-// plus the starter placeholder step that a later release added.
+// plus the AC fill and starter placeholder steps that later releases added.
 func TestProjectCheckAbsentGoUtilities(t *testing.T) {
 	t.Parallel()
 	f := newGoBuildFix(t)

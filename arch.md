@@ -177,6 +177,18 @@ list markers are no words. A `Decisions:` or `Risks:` label, indented or not, en
 bullet's line names its first five words. A project with no `history.md`, or no section for the version,
 passes; an unreadable `history.md` stops prep. The full build and older sections are not checked.
 
+The fill check holds `plan.md`, each `gavel/ac<N>-<slug>.md` and the shipping `history.md` section to a
+greedy fill at 90 characters. It refills each block, a paragraph or the text of one list item, and names
+the first line that differs: its column and the words it should start and end with. Each later line
+starts at the item's text, after its last marker, or at the paragraph's indent. A blank line, a heading,
+a fence line, a table row, a quote line, a `Decisions:` or `Risks:` label, and a new list item end a
+block; fenced code, headings, tables, quotes and labels are not checked. A code span is one word that
+never breaks, and a word too long for a fresh line stands alone. In `plan.md` only, a `→` and an item's
+`IE<N>: ` label join the word after them. Characters count one per UTF-8 character. The `plan.md` check
+runs it in every build, `--markdown` and prep; the AC check, a step of its own, runs in every build and
+`--markdown` but not in prep, which deletes the ACs it ships; prep runs it on the shipping section, with
+the word limits. Hard line breaks and HTML blocks read as plain lines. Other Markdown files keep their fill.
+
 The scan and the code stacks' `--markdown` change lists keep Git diagnostics separate
 from paths. Git warnings and errors stop the check even on exit zero. Traces remain
 visible. Only the read-only change diff sets `core.safecrlf=false` to prevent warnings

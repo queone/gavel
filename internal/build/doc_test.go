@@ -211,7 +211,7 @@ func TestDocFindings(t *testing.T) {
 		"README.md": "# Guide\n\nClean text.\n",
 		"plan.md":   "# Plan\n\nIntro.\n\n" + wide + "\n\n## Ideas To Explore\n\nHighest IE number used: 0\n\n### Deferred\n\n### Open\n",
 	})
-	if out, errOut, code := f.build(); code != 1 || !strings.Contains(out, "plan.md:5:") || !strings.Contains(out, "characters") {
+	if out, errOut, code := f.build(); code != 1 || !strings.Contains(out, "plan.md:5: not filled at 90") {
 		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 	}
 }

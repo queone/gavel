@@ -4,6 +4,22 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.81.0
+
+Decisions:
+- The build checks `plan.md` and each AC, and prep the shipping `history.md` section, at a
+  90-character greedy fill, the width the Director reads in chat.
+- The check refills each block and names the first line that differs, so one pass fixes
+  it.
+- Code spans never break; fenced code, headings, tables, quotes and labels are exempt.
+- The history check runs at prep only, so builds take no longer.
+- The Director started this before the planned week of 90 in chat ended.
+
+Risks:
+- Each adopter's next build fails until it refills its `plan.md` and any open AC.
+- A line with two spaces between words gets a finding whose words already match.
+- Wide characters count as one, and hard line breaks read as plain lines.
+
 ## v0.80.0
 
 Decisions:

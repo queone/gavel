@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.81.0 | Builds check plan.md, ACs and history at a 90-character fill (AC80) |
 | 0.80.0 | Prep refuses long history sections; history bullets drop sign-offs (AC79) |
 | 0.79.0 | Rust and Swift prep set a lone utility's version (AC78); canon rules beat Govna |
 | 0.78.0 | A failed Go test step saves its output to a file (AC77) |
