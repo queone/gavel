@@ -4,6 +4,18 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.83.0
+
+Decisions:
+- Prep, the release and the build read `gavel/children.txt` without waiting on a pipe, and
+  refuse one that is not a regular file. A pipe with no writer hung them before.
+- A link to a regular registry file still works.
+- `readRegular` returns a failed `Stat` as its own error, so no reader is told to replace
+  a valid file.
+
+Risks:
+- A pipe test that fails by timeout leaves its reader blocked until the test run ends.
+
 ## v0.82.0
 
 Decisions:

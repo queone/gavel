@@ -34,6 +34,38 @@ func (f *relFix) commitAll(t *testing.T) {
 	git(t, f.dir, "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-qm", "fixture")
 }
 
+// inTime runs fn and fails the test when fn still runs after 10 seconds, as
+// a read that waits on a pipe would.
+func inTime(t *testing.T, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("still running after 10 seconds")
+	}
+}
+
+// fifoRegistry replaces the registry in dir with a named pipe that no
+// process writes to.
+func fifoRegistry(t *testing.T, dir string) {
+	t.Helper()
+	path := filepath.Join(dir, registry)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// notRegular is the line a registry that is not a regular file prints.
+const notRegular = "build: gavel/children.txt is not a regular file; replace it with a regular file that lists the children\n"
+
 // releasedChild makes dir a Git repository whose one commit holds every file
 // in it, with an ignore rule for ignored.txt and the tag v1.0.0, so the child
 // state check finds it unchanged.

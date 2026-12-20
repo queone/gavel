@@ -295,10 +295,22 @@ func readRegular(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return nil, errNotRegular
+	if err := regular(file.Stat()); err != nil {
+		return nil, err
 	}
 	return io.ReadAll(file)
+}
+
+// regular checks the result of a Stat: it returns a failed Stat's own error,
+// and errNotRegular for a file that is not regular.
+func regular(info fs.FileInfo, err error) error {
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errNotRegular
+	}
+	return nil
 }
 
 // usageBlock returns the first text block after a ### Usage heading, each

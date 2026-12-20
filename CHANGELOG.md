@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.83.0 | A child registry that is not a regular file stops prep, release and build (AC82) |
 | 0.82.0 | Prep and release refuse a parent while a child is changed (AC81) |
 | 0.81.1 | Test fixtures run Git with no background maintenance |
 | 0.81.0 | Builds check plan.md, ACs and history at a 90-character fill (AC80) |

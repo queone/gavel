@@ -20,10 +20,14 @@ func childFail(format string, args ...any) error {
 
 // childEntries checks gavel/children.txt and returns its entries: the
 // gavel-children-v1 header, a final newline, and unique, byte-sorted,
-// slash-normalized relative paths. A registry it cannot read returns the
-// read error.
+// slash-normalized relative paths. It reads with readRegular, so a pipe
+// never stalls it; a registry that is not a regular file, or that it cannot
+// read, returns an error.
 func (b *builder) childEntries() ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(b.dir, registry))
+	data, err := readRegular(filepath.Join(b.dir, registry))
+	if errors.Is(err, errNotRegular) {
+		return nil, childFail("%s is not a regular file; replace it with a regular file that lists the children", registry)
+	}
 	if err != nil {
 		return nil, childFail("%v", err)
 	}

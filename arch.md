@@ -209,7 +209,9 @@ each with its own scan. A file that scan cannot read, or a folder that hides one
 check; the scan skips only a file that is absent or not a regular file. Before it, a child state check
 stops them while a declared child is not a Git root with a clean `HEAD` and a `vX.Y.Z` tag at it, as the
 install test reads one, with one line for each child; the release checks again after approval. Only an
-absent `gavel/children.txt` skips both checks; any other error in checking it stops them. Rust
+absent `gavel/children.txt` skips both checks; any other error in checking it stops them. Prep, the
+release and the build read the registry without waiting on a pipe, and stop on one that is not a
+regular file, a link to one aside. Rust
 keeps its Cargo steps and `-v`, Swift its SwiftPM checks, and Go the steps under [The Go prep and release](#the-go-prep-and-release).
 
 A first argument of `v` and three dot-separated numbers, with optional letters, is the release in every

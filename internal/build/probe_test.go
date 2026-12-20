@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,33 @@ import (
 	"syscall"
 	"testing"
 )
+
+// TestRegular keeps a failed Stat's own error, so a reader of a valid file
+// is never told it is not a regular file; only a file that is not regular
+// gets errNotRegular.
+func TestRegular(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"file": "x\n"})
+	file, err := os.Stat(filepath.Join(dir, "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("stat failed")
+	if got := regular(nil, failed); got != failed {
+		t.Fatalf("failed Stat: %v", got)
+	}
+	if got := regular(folder, nil); got != errNotRegular {
+		t.Fatalf("folder: %v", got)
+	}
+	if got := regular(file, nil); got != nil {
+		t.Fatalf("regular file: %v", got)
+	}
+}
 
 // emptyNote is how a probe's message ends when its utility did not run cleanly.
 const emptyNote = "; the probe runs in an empty folder with only HOME, TMPDIR and PATH set, each to that folder"

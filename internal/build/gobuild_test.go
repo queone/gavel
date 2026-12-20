@@ -552,6 +552,50 @@ func TestGoBuildChildren(t *testing.T) {
 	}
 }
 
+// A registry that is a pipe with no writer, or a folder, stops the build at
+// once, before any child builds.
+func TestGoBuildRegistryNotRegular(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"pipe", "folder"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			f := newGoBuildFix(t)
+			child := filepath.Join(filepath.Dir(f.dir), "child")
+			launcher := "#!/bin/sh\necho \"child built in $(pwd)\"\n"
+			writeFiles(t, f.dir, map[string]string{"build.sh": launcher})
+			writeFiles(t, child, map[string]string{"build.sh": launcher})
+			for _, path := range []string{filepath.Join(f.dir, "build.sh"), filepath.Join(child, "build.sh")} {
+				if err := os.Chmod(path, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "pipe" {
+				if err := os.MkdirAll(filepath.Join(f.dir, "gavel"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				fifoRegistry(t, f.dir)
+			} else if err := os.MkdirAll(filepath.Join(f.dir, registry), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut string
+			var code int
+			inTime(t, func() { out, errOut, code = f.build(t, nil) })
+			// The line appears whole, once, on stderr alone.
+			whole := strings.TrimSuffix(notRegular, "\n")
+			lines := 0
+			for line := range strings.SplitSeq(errOut, "\n") {
+				if line == whole {
+					lines++
+				}
+			}
+			if code != 1 || lines != 1 || strings.Contains(out, whole) ||
+				strings.Contains(out, "child built in ") || f.traced() != "" {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+}
+
 // toolOnly returns a PATH folder that holds only the named commands.
 func toolOnly(t *testing.T, names ...string) string {
 	t.Helper()

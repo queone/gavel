@@ -622,6 +622,48 @@ func TestChildStates(t *testing.T) {
 			}
 		})
 	}
+	// A registry that is a pipe with no writer stops prep and the release at
+	// once, where a plain read would wait for a writer.
+	t.Run("pipe registry", func(t *testing.T) {
+		t.Parallel()
+		f, _ := swiftChildFix(t)
+		fifoRegistry(t, f.dir)
+		writeFiles(t, f.dir, map[string]string{"CHANGELOG.md": relChangelog + "| 1.0.0 | ship |\n"})
+		before := f.state(t)
+		for _, label := range []string{"prep", "release"} {
+			var out, errOut string
+			var code int
+			inTime(t, func() {
+				if label == "prep" {
+					out, errOut, code = f.prep(t, nil, "v1.0.0", "ship")
+				} else {
+					out, errOut, code = f.release(t, "", nil, nil, "v1.0.0", "ship", "--tree="+f.git(t, "rev-parse", "HEAD^{tree}"), "--yes")
+				}
+			})
+			if code != 1 || errOut != notRegular || f.state(t) != before || f.remoteRefs(t) != "" {
+				t.Fatalf("%s: exit %d:\n%s%s", label, code, out, errOut)
+			}
+		}
+	})
+	// A registry that links to a regular file is read: its changed child
+	// stops prep.
+	t.Run("linked registry", func(t *testing.T) {
+		t.Parallel()
+		f, kid := swiftChildFix(t)
+		writeFiles(t, kid, map[string]string{".gitignore": "changed\n"})
+		writeFiles(t, f.dir, map[string]string{"list.txt": "gavel-children-v1\n../kid\n"})
+		path := filepath.Join(f.dir, registry)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join("..", "list.txt"), path); err != nil {
+			t.Fatal(err)
+		}
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+		if code != 1 || errOut != "prep: "+changed {
+			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+		}
+	})
 	for _, retry := range []bool{false, true} {
 		t.Run(fmt.Sprintf("approval retry=%v", retry), func(t *testing.T) {
 			t.Parallel()
