@@ -77,13 +77,14 @@ func TestReleaseHead(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead(); (got != "") != tc.want {
+			if got := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead(dir); (got != "") != tc.want {
 				t.Fatalf("releaseHead() = %q", got)
 			}
 		})
 	}
 	var stderr bytes.Buffer
-	if newBuilder(t.TempDir(), &bytes.Buffer{}, &stderr).releaseHead() != "" || stderr.Len() != 0 {
+	outside := t.TempDir()
+	if newBuilder(outside, &bytes.Buffer{}, &stderr).releaseHead(outside) != "" || stderr.Len() != 0 {
 		t.Fatalf("a folder outside Git counted as a release commit or printed %q", stderr.String())
 	}
 	// Git variables that name another repository do not decide for this one.
@@ -97,7 +98,7 @@ func TestReleaseHead(t *testing.T) {
 		b := newBuilder(dir, &bytes.Buffer{}, &bytes.Buffer{})
 		b.setenv("GIT_DIR", filepath.Join(other, ".git"))
 		b.setenv("GIT_WORK_TREE", other)
-		if got := b.releaseHead(); (got != "") != want {
+		if got := b.releaseHead(dir); (got != "") != want {
 			t.Fatalf("GIT_DIR of another repository decided %s: %q", dir, got)
 		}
 	}
@@ -105,13 +106,13 @@ func TestReleaseHead(t *testing.T) {
 	head := exec.Command("git", "-C", clean, "rev-parse", "HEAD")
 	head.Env = ownGitEnv()
 	out, err := head.Output()
-	if got := newBuilder(clean, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead(); err != nil || got != strings.TrimSpace(string(out)) {
+	if got := newBuilder(clean, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead(clean); err != nil || got != strings.TrimSpace(string(out)) {
 		t.Fatalf("releaseHead() = %q, HEAD %q %v", got, out, err)
 	}
 	// Tags in columns are still read one per line.
 	columns := tagged(t, "test", "v1.2.3")
 	gitIn(t, columns, "config", "column.tag", "always")
-	if newBuilder(columns, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead() == "" {
+	if newBuilder(columns, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead(columns) == "" {
 		t.Fatal("column.tag=always hid the release tag")
 	}
 	// A work tree that configuration moves elsewhere is not this folder.
@@ -119,7 +120,7 @@ func TestReleaseHead(t *testing.T) {
 	moved, elsewhere := tagged(t, "v1.2.3"), t.TempDir()
 	writeFiles(t, elsewhere, map[string]string{"main.go": "package main\n", ".gitignore": "ignored.txt\n"})
 	gitIn(t, moved, "config", "core.worktree", elsewhere)
-	if got := newBuilder(moved, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead(); got != "" {
+	if got := newBuilder(moved, &bytes.Buffer{}, &bytes.Buffer{}).releaseHead(moved); got != "" {
 		t.Fatalf("core.worktree naming another folder counted as a release commit: %q", got)
 	}
 }

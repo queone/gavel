@@ -2,7 +2,9 @@ package build
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,10 +20,14 @@ func childFail(format string, args ...any) error {
 
 // childEntries checks gavel/children.txt and returns its entries: the
 // gavel-children-v1 header, a final newline, and unique, byte-sorted,
-// slash-normalized relative paths.
+// slash-normalized relative paths. A registry it cannot read returns the
+// read error.
 func (b *builder) childEntries() ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(b.dir, registry))
-	if err != nil || len(data) == 0 || data[len(data)-1] != '\n' {
+	if err != nil {
+		return nil, childFail("%v", err)
+	}
+	if len(data) == 0 || data[len(data)-1] != '\n' {
 		return nil, childFail("%s: require the gavel-children-v1 header and a final newline", registry)
 	}
 	all := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
@@ -57,6 +63,95 @@ func (b *builder) childEntries() ([]string, error) {
 		previous = entry
 	}
 	return entries, nil
+}
+
+// childDirs is _children_dirs for label, prep or release: each declared
+// child and its folder, resolved as cd and pwd -P do, and none without a
+// registry. It prints a registry it cannot read or check, or the first
+// missing child, and returns errFailed. Only an absent registry means no
+// child; a link whose target is gone is a registry it cannot check.
+func (b *builder) childDirs(label string) (entries, dirs []string, err error) {
+	absent, err := b.registryAbsent()
+	if err == nil && !absent {
+		_, err = os.Stat(filepath.Join(b.dir, registry))
+	}
+	if err != nil {
+		fmt.Fprintf(b.stderr, "%s: %v\n", label, err)
+		return nil, nil, errFailed
+	}
+	if absent {
+		return nil, nil, nil
+	}
+	if entries, err = b.childEntries(); err != nil {
+		fmt.Fprintln(b.stderr, err)
+		return nil, nil, errFailed
+	}
+	dirs = make([]string, len(entries))
+	for i, entry := range entries {
+		if dirs[i], err = enter(filepath.Join(b.dir, entry)); err != nil {
+			fmt.Fprintf(b.stderr, "%s: child %s is missing; clone the child repository at %s, or remove its line from %s\n", label, entry, entry, registry)
+			return nil, nil, errFailed
+		}
+	}
+	return entries, dirs, nil
+}
+
+// registryAbsent reports whether the registry is absent, checking each of
+// its two path parts: no gavel entry, or a gavel that resolves to a folder
+// with no children.txt entry. A link at either part is an entry, so a link
+// whose target is gone is not absence; any error but a missing entry
+// returns the error.
+func (b *builder) registryAbsent() (bool, error) {
+	folder := filepath.Join(b.dir, filepath.Dir(registry))
+	if _, err := os.Lstat(folder); errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	if _, err := os.Stat(folder); err != nil {
+		return false, err
+	}
+	_, err := os.Lstat(filepath.Join(b.dir, registry))
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	return false, err
+}
+
+// childStates stops label, prep or release, while a declared child is
+// changed: its folder is not a Git root, or its HEAD is not a release
+// commit, as releaseHead tests one. It prints one line for each such child
+// and returns errFailed.
+func (b *builder) childStates(label string) error {
+	entries, dirs, err := b.childDirs(label)
+	if err != nil {
+		return err
+	}
+	failed := false
+	for i, entry := range entries {
+		switch {
+		case !b.gitRoot(dirs[i]):
+			fmt.Fprintf(b.stderr, "%s: child %s is not a Git repository; clone the child repository at %s, or remove its line from %s\n", label, entry, entry, registry)
+		case b.releaseHead(dirs[i]) == "":
+			fmt.Fprintf(b.stderr, "%s: child %s is not at a clean release tag; release it first, as gavel/children.md says\n", label, entry)
+		default:
+			continue
+		}
+		failed = true
+	}
+	if failed {
+		return errFailed
+	}
+	return nil
+}
+
+// childChecks runs the child state check, then the child override check, so
+// a changed child is released before its override is removed.
+func (b *builder) childChecks(label string) error {
+	if err := b.childStates(label); err != nil {
+		return err
+	}
+	return b.childOverrides(label)
 }
 
 // physical returns path with every link resolved, as pwd -P prints it.

@@ -344,6 +344,7 @@ func swiftChildFix(t *testing.T) (*relFix, string) {
 			t.Fatal(err)
 		}
 	}
+	releasedChild(t, kid)
 	writeFiles(t, f.dir, map[string]string{registry: "gavel-children-v1\n../kid\n"})
 	f.commitAll(t)
 	return f, kid
@@ -491,6 +492,155 @@ func TestSwiftPrepChildren(t *testing.T) {
 			t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 		}
 	})
+}
+
+// TestChildStates stops prep and release while a declared child is changed,
+// before the override check, and passes a child with a release tag at a
+// clean HEAD. A child changed during approval stops the release on the
+// normal path and on the retry path.
+func TestChildStates(t *testing.T) {
+	t.Parallel()
+	const changed = "child ../kid is not at a clean release tag; release it first, as gavel/children.md says\n"
+	override := strings.Replace(swiftManifest, "name: \"demo\")", "name: \"demo\",\n  dependencies: [.package(path: \"../kid\")])", 1)
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, dir, kid string)
+		want  string // the finding after the label; empty when prep and release pass
+	}{
+		{"untracked file", func(t *testing.T, _, kid string) { writeFiles(t, kid, map[string]string{"new.txt": "x\n"}) }, changed},
+		{"commit after tag", func(t *testing.T, _, kid string) {
+			writeFiles(t, kid, map[string]string{"new.txt": "x\n"})
+			git(t, kid, "add", "-A")
+			git(t, kid, "commit", "-qm", "later")
+		}, changed},
+		{"no tag", func(t *testing.T, _, kid string) { git(t, kid, "tag", "-d", "v1.0.0") }, changed},
+		{"snapshot tag", func(t *testing.T, _, kid string) {
+			git(t, kid, "tag", "-d", "v1.0.0")
+			git(t, kid, "tag", "snapshot")
+		}, changed},
+		{"absent", func(t *testing.T, dir, _ string) {
+			writeFiles(t, dir, map[string]string{registry: "gavel-children-v1\n../gone\n"})
+		},
+			"child ../gone is missing; clone the child repository at ../gone, or remove its line from gavel/children.txt\n"},
+		{"outside Git", func(t *testing.T, _, kid string) {
+			if err := os.RemoveAll(filepath.Join(kid, ".git")); err != nil {
+				t.Fatal(err)
+			}
+		}, "child ../kid is not a Git repository; clone the child repository at ../kid, or remove its line from gavel/children.txt\n"},
+		{"ignored file", func(t *testing.T, _, kid string) { writeFiles(t, kid, map[string]string{"ignored.txt": "x\n"}) }, ""},
+		{"changed with override", func(t *testing.T, dir, kid string) {
+			writeFiles(t, kid, map[string]string{".gitignore": "changed\n"})
+			writeFiles(t, dir, map[string]string{"Package.swift": override})
+		}, changed},
+		{"clean with override", func(t *testing.T, dir, _ string) { writeFiles(t, dir, map[string]string{"Package.swift": override}) },
+			"Package.swift .package(path:) ./../kid builds against declared child ../kid; " +
+				"remove the override, give the dependency a version in Package.swift, and run swift package resolve\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, kid := swiftChildFix(t)
+			tc.setup(t, f.dir, kid)
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+			if tc.want == "" {
+				if code != 0 {
+					t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+				}
+				out, errOut, code = f.release(t, "", nil, nil, "v1.0.0", "ship", "--tree="+f.tree(t), "--yes")
+				if code != 0 || !strings.Contains(f.remoteRefs(t), "refs/tags/v1.0.0") {
+					t.Fatalf("release: exit %d:\n%s%s", code, out, errOut)
+				}
+				return
+			}
+			if code != 1 || errOut != "prep: "+tc.want || f.state(t) != before {
+				t.Fatalf("prep: exit %d:\n%s%s", code, out, errOut)
+			}
+			writeFiles(t, f.dir, map[string]string{"CHANGELOG.md": relChangelog + "| 1.0.0 | ship |\n"})
+			before = f.state(t)
+			out, errOut, code = f.release(t, "", nil, nil, "v1.0.0", "ship", "--tree="+f.tree(t), "--yes")
+			if code != 1 || errOut != "release: "+tc.want || f.state(t) != before || f.remoteRefs(t) != "" {
+				t.Fatalf("release: exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+	// A registry that cannot be checked or read stops prep with its error,
+	// where an absent one would let it pass every child check.
+	for _, name := range []string{"locked folder", "locked registry", "registry through a file", "broken registry link", "broken folder link"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if os.Geteuid() == 0 && strings.HasPrefix(name, "locked") {
+				t.Skip("root reads a file whatever its mode")
+			}
+			f, kid := swiftChildFix(t)
+			writeFiles(t, kid, map[string]string{".gitignore": "changed\n"})
+			folder := filepath.Join(f.dir, "gavel")
+			path := filepath.Join(folder, "children.txt")
+			lock := func(target string, mode os.FileMode) {
+				info, err := os.Stat(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(target, mode); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(target, info.Mode().Perm()) })
+			}
+			var want string
+			switch name {
+			case "locked folder":
+				lock(folder, 0o600)
+				want = "prep: lstat " + path + ": permission denied\n"
+			case "locked registry":
+				lock(path, 0)
+				want = "build: open " + path + ": permission denied\n"
+			case "broken folder link":
+				if err := os.RemoveAll(folder); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("gone", folder); err != nil {
+					t.Fatal(err)
+				}
+				want = "prep: stat " + folder + ": no such file or directory\n"
+			default:
+				target, errText := filepath.Join("..", "plain", "children.txt"), "not a directory"
+				if name == "broken registry link" {
+					target, errText = "gone.txt", "no such file or directory"
+				} else {
+					writeFiles(t, f.dir, map[string]string{"plain": "x\n"})
+				}
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+				want = "prep: stat " + path + ": " + errText + "\n"
+			}
+			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+			if code != 1 || errOut != want {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
+	for _, retry := range []bool{false, true} {
+		t.Run(fmt.Sprintf("approval retry=%v", retry), func(t *testing.T) {
+			t.Parallel()
+			f, kid := swiftChildFix(t)
+			writeFiles(t, f.dir, map[string]string{"CHANGELOG.md": relChangelog + "| 1.0.0 | ship |\n"})
+			if retry {
+				git(t, f.dir, "add", "-A")
+				git(t, f.dir, "commit", "--cleanup=verbatim", "-qm", "ship")
+			}
+			head, index := f.git(t, "rev-parse", "HEAD"), f.git(t, "ls-files", "--stage")
+			approved := func() { writeFiles(t, kid, map[string]string{".gitignore": "changed\n"}) }
+			out, errOut, code := f.release(t, "", approved, nil, "v1.0.0", "ship", "--tree="+f.tree(t), "--yes")
+			if code != 1 || errOut != "release: "+changed || !strings.Contains(out, "y (--yes)") ||
+				f.git(t, "rev-parse", "HEAD") != head || f.git(t, "ls-files", "--stage") != index ||
+				f.git(t, "tag", "--list") != "" || f.remoteRefs(t) != "" {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
+	}
 }
 
 // TestSwiftPrepWrite checks a failure after the writes: a resolver that

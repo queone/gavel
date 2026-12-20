@@ -200,12 +200,12 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 		return err
 	}
 	// The plan.md check and the starter placeholder check run before the bare
-	// identifier check, and a code stack checks its child overrides between them.
+	// identifier check, and a code stack checks its children between them.
 	checks := []func() error{b.planCheck, b.starterCheck, b.bareIDCheck}
 	if strict {
 		checks = slices.Insert(checks, 2, func() error {
-			// childOverrides prints its own findings.
-			if b.childOverrides("prep") != nil {
+			// childChecks prints its own findings.
+			if b.childChecks("prep") != nil {
 				return errors.New("")
 			}
 			return nil

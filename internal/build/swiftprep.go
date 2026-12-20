@@ -41,24 +41,9 @@ const overrideRecovery = "remove the override, give the dependency a version in 
 // .package(path:) or an edited package, in Rust a Cargo path. It prints each
 // finding and returns errFailed.
 func (b *builder) childOverrides(label string) error {
-	if _, err := os.Stat(filepath.Join(b.dir, registry)); err != nil {
-		return nil
-	}
-	entries, err := b.childEntries()
-	if err != nil {
-		fmt.Fprintln(b.stderr, err)
-		return errFailed
-	}
-	// _children_dirs: each child folder, resolved as cd and pwd -P do.
-	dirs := make([]string, len(entries))
-	for i, entry := range entries {
-		if dirs[i], err = enter(filepath.Join(b.dir, entry)); err != nil {
-			fmt.Fprintf(b.stderr, "%s: child %s is missing; clone the child repository at %s, or remove its line from %s\n", label, entry, entry, registry)
-			return errFailed
-		}
-	}
-	if len(entries) == 0 {
-		return nil
+	entries, dirs, err := b.childDirs(label)
+	if err != nil || len(entries) == 0 {
+		return err
 	}
 	scan := b.overrideCandidates
 	switch b.stack {

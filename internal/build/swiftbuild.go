@@ -153,7 +153,7 @@ func (b *builder) swiftPhases(verbose bool, root, scratch string, sandboxed bool
 	// is checked again just before install.
 	release := ""
 	if !sandboxed {
-		release = b.releaseHead()
+		release = b.releaseHead(b.dir)
 	}
 	common := append([]string{"--scratch-path", scratch, "-Xswiftc", "-warnings-as-errors"}, noSandbox...)
 	var verboseArg, releaseExtra []string
@@ -458,7 +458,7 @@ func (b *builder) swiftInstall(products []swiftProduct, binPath, root, scratch, 
 		if err := os.MkdirAll(dest, 0o755); err != nil {
 			return errors.New("build: create the temporary Swift install folder: check temporary-directory access")
 		}
-	case release == "" || b.releaseHead() != release:
+	case release == "" || b.releaseHead(b.dir) != release:
 		release = ""
 		var err error
 		if dest, err = b.privateFolder(); err != nil {

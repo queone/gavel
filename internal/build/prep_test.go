@@ -34,6 +34,18 @@ func (f *relFix) commitAll(t *testing.T) {
 	git(t, f.dir, "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-qm", "fixture")
 }
 
+// releasedChild makes dir a Git repository whose one commit holds every file
+// in it, with an ignore rule for ignored.txt and the tag v1.0.0, so the child
+// state check finds it unchanged.
+func releasedChild(t *testing.T, dir string) {
+	t.Helper()
+	writeFiles(t, dir, map[string]string{".gitignore": "ignored.txt\n"})
+	git(t, dir, "init", "-q")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-qm", "child")
+	git(t, dir, "tag", "v1.0.0")
+}
+
 // prep runs gavel build prep with args and extra environment.
 func (f *relFix) prep(t *testing.T, extra []string, args ...string) (string, string, int) {
 	t.Helper()

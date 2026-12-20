@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 49
+Highest IE number used: 51
 
 ### Deferred
 
@@ -46,3 +46,13 @@ Highest IE number used: 49
   too slow: none is on record.
 
 ### Open
+
+- IE50: Prep and the release skip their child checks when a `gavel` link's target
+  disappears between two lookups in one run, since the registry then reads as absent. Only
+  another process that changes the link during the run can cause this. Decide whether to
+  close it, such as by checking `gavel` again after an absent `children.txt`, or to accept
+  the risk in `history.md`.
+
+- IE51: A `gavel/children.txt` that is a named pipe with no writer hangs prep, the release
+  and the build, which read it with no time limit. Decide whether to refuse a registry
+  that is not a regular file.

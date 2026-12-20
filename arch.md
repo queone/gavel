@@ -206,8 +206,11 @@ writes or makes its temporary folder, and before the Go release reads `go.mod` f
 names each path from the root, and they name it from the project folder. Each stack keeps
 its help. DOC keeps its dated versions and annotated tag. The code stacks keep the child override check,
 each with its own scan. A file that scan cannot read, or a folder that hides one from it, fails the
-check; the scan skips only a file that is absent or not a regular file. Rust keeps its Cargo steps and
-`-v`, Swift its SwiftPM checks, and Go the steps under [The Go prep and release](#the-go-prep-and-release).
+check; the scan skips only a file that is absent or not a regular file. Before it, a child state check
+stops them while a declared child is not a Git root with a clean `HEAD` and a `vX.Y.Z` tag at it, as the
+install test reads one, with one line for each child; the release checks again after approval. Only an
+absent `gavel/children.txt` skips both checks; any other error in checking it stops them. Rust
+keeps its Cargo steps and `-v`, Swift its SwiftPM checks, and Go the steps under [The Go prep and release](#the-go-prep-and-release).
 
 A first argument of `v` and three dot-separated numbers, with optional letters, is the release in every
 stack. The release checks the tag before it asks for `--tree`, and checks again after approval that the

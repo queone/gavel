@@ -133,7 +133,7 @@ func (b *builder) rustPhases(verbose bool, root, target string, sandboxed bool) 
 	// is checked again just before install.
 	release := ""
 	if !sandboxed {
-		release = b.releaseHead()
+		release = b.releaseHead(b.dir)
 	}
 	verboseArg := func(args ...string) []string {
 		if verbose {
@@ -211,7 +211,7 @@ func (b *builder) rustInstall(bins []rustBin, verbose bool, root, target, releas
 		// The sandbox blocks the network, which cargo install uses to check
 		// for yanked crates.
 		dest, offline = filepath.Join(target, "gavel-sandbox-install"), []string{"--offline"}
-	case release == "" || b.releaseHead() != release:
+	case release == "" || b.releaseHead(b.dir) != release:
 		release = ""
 		if dest, err = b.privateFolder(); err != nil {
 			return err

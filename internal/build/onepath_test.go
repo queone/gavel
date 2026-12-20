@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -347,9 +348,7 @@ func TestOverrideFileUnreadable(t *testing.T) {
 			t.Run(stack+"/"+tc.lock, func(t *testing.T) {
 				t.Parallel()
 				f := stackFix(t, stack)
-				if err := os.MkdirAll(filepath.Join(filepath.Dir(f.dir), "kid"), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				releasedChild(t, filepath.Join(filepath.Dir(f.dir), "kid"))
 				writeFiles(t, f.dir, map[string]string{registry: "gavel-children-v1\n../kid\n", ".gitignore": ".build/\n.cargo/\ngo.work\nlocked/\n"})
 				f.commitAll(t)
 				if !exists(filepath.Join(f.dir, tc.file)) {
@@ -382,6 +381,33 @@ func TestOverrideFileUnreadable(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestChildStatesEachStack stops each code stack's prep while two children
+// have uncommitted edits, with one line for each and no change to the
+// project.
+func TestChildStatesEachStack(t *testing.T) {
+	t.Parallel()
+	for _, stack := range stacks[1:] {
+		t.Run(stack, func(t *testing.T) {
+			t.Parallel()
+			f := stackFix(t, stack)
+			for _, name := range []string{"a", "b"} {
+				kid := filepath.Join(filepath.Dir(f.dir), name)
+				writeFiles(t, kid, map[string]string{"child.txt": "one\n"})
+				releasedChild(t, kid)
+				writeFiles(t, kid, map[string]string{"child.txt": "two\n"})
+			}
+			writeFiles(t, f.dir, map[string]string{registry: "gavel-children-v1\n../a\n../b\n"})
+			f.commitAll(t)
+			before := f.state(t)
+			out, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
+			const line = "prep: child ../%s is not at a clean release tag; release it first, as gavel/children.md says\n"
+			if want := fmt.Sprintf(line, "a") + fmt.Sprintf(line, "b"); code != 1 || errOut != want || f.state(t) != before {
+				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
 	}
 }
 

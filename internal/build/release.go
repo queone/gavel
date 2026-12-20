@@ -376,6 +376,13 @@ func (r *release) run() error {
 		}
 		completed = "git commit (retry)"
 	} else {
+		// A child changed during approval stops the release; the retry path
+		// checks it again in validatePrepared.
+		if r.strict() {
+			if err := b.childStates("release"); err != nil {
+				return err
+			}
+		}
 		current, err := r.captureTree("recheck.index", currentHead)
 		if err != nil {
 			return err
@@ -476,12 +483,13 @@ func (r *release) choosePush() {
 
 // validatePrepared refuses a release that prep did not prepare here: the
 // exact CHANGELOG row right after Unreleased. A code stack first checks that
-// no dependency override points into a declared child, and then its prepared
-// version: Cargo.toml in Rust, each version target in Go.
+// each declared child is unchanged and that no dependency override points
+// into one, and then its prepared version: Cargo.toml in Rust, each version
+// target in Go.
 func (r *release) validatePrepared() error {
 	b := r.b
 	if r.strict() {
-		if err := b.childOverrides("release"); err != nil {
+		if err := b.childChecks("release"); err != nil {
 			return err
 		}
 	}

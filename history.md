@@ -4,6 +4,24 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.82.0
+
+Decisions:
+- Prep and the release refuse a code-stack parent while a declared child has changed or
+  untracked files, or no `vX.Y.Z` tag at `HEAD`. Only the agent kept this rule before.
+- The child state check runs before the override check, so the agent releases a child
+  before it removes the override.
+- The release checks each child again after approval, since a child can change while the
+  release waits.
+- Only an absent `gavel/children.txt` skips the child checks. Any other error, a broken
+  link included, stops prep and the release.
+
+Risks:
+- A `gavel` link whose target disappears between two lookups in one run reads as an absent
+  registry, so the child checks skip.
+- A named pipe as the registry hangs prep and the release, as before.
+- A regular file named `gavel` now stops prep and the release, even with no children.
+
 ## v0.81.1
 
 Decisions:

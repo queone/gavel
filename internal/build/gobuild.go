@@ -108,7 +108,7 @@ func (b *builder) goBuild(verbose bool) error {
 	var installDir, release string
 	if len(targets) > 0 {
 		if !sandboxed {
-			release = b.releaseHead()
+			release = b.releaseHead(b.dir)
 		}
 		if installDir, err = b.installFolder(owned, binDir, sandboxed, release != ""); err != nil {
 			return err
@@ -206,7 +206,7 @@ func (b *builder) goBuild(verbose bool) error {
 	}
 	// A release commit must still be the same clean commit after the compile;
 	// otherwise the utilities go to the private folder.
-	if release != "" && b.releaseHead() != release {
+	if release != "" && b.releaseHead(b.dir) != release {
 		release = ""
 	}
 	if !sandboxed && release == "" {
@@ -249,26 +249,39 @@ func (b *builder) installFolder(owned, binDir string, sandboxed, release bool) (
 var gitLocation = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
 	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"}
 
-// releaseHead returns HEAD's commit when Git shows no changed or untracked
-// files and a vX.Y.Z tag points at HEAD, and "" otherwise. Ignored files do
-// not count. A failed Git command, as outside Git, means "". Git reads only
-// this folder's repository, whatever the environment points it at.
-func (b *builder) releaseHead() string {
+// ownGit returns a function that runs git in dir and returns its output and
+// whether it succeeded. Git reads only dir's repository, whatever the
+// environment points it at, and its errors are discarded.
+func (b *builder) ownGit(dir string) func(args ...string) (string, bool) {
 	env := slices.DeleteFunc(slices.Clone(b.env), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
 		return slices.Contains(gitLocation, key)
 	})
-	git := func(args ...string) (string, bool) {
+	return func(args ...string) (string, bool) {
 		cmd := b.command("git", args...)
-		cmd.Env = env
+		cmd.Dir, cmd.Env = dir, env
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, io.Discard
 		err := b.run(cmd)
 		return out.String(), err == nil
 	}
-	// Configuration such as core.worktree can still name another work tree.
-	root, err := filepath.EvalSymlinks(b.dir)
-	if top, ok := git("rev-parse", "--show-toplevel"); err != nil || !ok || strings.TrimSuffix(top, "\n") != root {
+}
+
+// gitRoot reports whether dir is the root of its own Git work tree.
+// Configuration such as core.worktree can still name another work tree.
+func (b *builder) gitRoot(dir string) bool {
+	root, err := filepath.EvalSymlinks(dir)
+	top, ok := b.ownGit(dir)("rev-parse", "--show-toplevel")
+	return err == nil && ok && strings.TrimSuffix(top, "\n") == root
+}
+
+// releaseHead returns HEAD's commit in dir when dir is its Git root, Git
+// shows no changed or untracked files and a vX.Y.Z tag points at HEAD, and
+// "" otherwise. Ignored files do not count. A failed Git command, as outside
+// Git, means "".
+func (b *builder) releaseHead(dir string) string {
+	git := b.ownGit(dir)
+	if !b.gitRoot(dir) {
 		return ""
 	}
 	if status, ok := git("status", "--porcelain", "--untracked-files=all"); !ok || status != "" {

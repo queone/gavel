@@ -615,6 +615,7 @@ func TestRustPrepChildren(t *testing.T) {
 			if !tc.noCrate {
 				writeFiles(t, kid, map[string]string{"Cargo.toml": "[package]\nname = \"kidcrate\"\nversion = \"1.0.0\"\n"})
 			}
+			releasedChild(t, kid)
 			writeFiles(t, f.dir, map[string]string{registry: "gavel-children-v1\n../kid\n"})
 			f.commitAll(t)
 			writeFiles(t, f.dir, tc.files)

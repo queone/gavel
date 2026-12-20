@@ -930,6 +930,7 @@ func TestGoChildren(t *testing.T) {
 			f := newGoFix(t, goModFile, "widget")
 			kid := filepath.Join(filepath.Dir(f.dir), "kid")
 			writeFiles(t, kid, map[string]string{"go.mod": "module example.com/kid\n"})
+			releasedChild(t, kid)
 			files := map[string]string{registry: "gavel-children-v1\n../kid\n"}
 			found := "go.mod replace ../kid"
 			if kind == "replace" {
