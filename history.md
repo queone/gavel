@@ -4,6 +4,16 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.81.1
+
+Decisions:
+- Every `internal/build` test fixture runs Git with maintenance and automatic garbage
+  collection off. A commit's background maintenance changed `.git` while a test read it,
+  and failed two builds.
+
+Risks:
+- No test can force that race, so only later builds can show the failure is gone.
+
 ## v0.81.0
 
 Decisions:

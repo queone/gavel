@@ -16,11 +16,29 @@ import (
 const planHead = "# Plan\n\n## Ideas To Explore\n\nHighest IE number used: 3\n\n### Deferred\n\n### Open\n\n"
 
 // fixtureEnv is the environment of the parity fixtures: no Git config from
-// the host and no color.
+// the host and no color. Git starts no background maintenance, which would
+// change .git while a test reads it, as a commit's detached
+// "git maintenance run --auto" adds and removes objects/maintenance.lock.
 func fixtureEnv() []string {
 	return append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "NO_COLOR=1", "TERM=dumb",
-		"GIT_CONFIG_COUNT=3", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Fixture",
-		"GIT_CONFIG_KEY_1=user.email", "GIT_CONFIG_VALUE_1=fixture@example.com", "GIT_CONFIG_KEY_2=init.defaultBranch", "GIT_CONFIG_VALUE_2=main")
+		"GIT_CONFIG_COUNT=5", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Fixture",
+		"GIT_CONFIG_KEY_1=user.email", "GIT_CONFIG_VALUE_1=fixture@example.com", "GIT_CONFIG_KEY_2=init.defaultBranch", "GIT_CONFIG_VALUE_2=main",
+		"GIT_CONFIG_KEY_3=maintenance.auto", "GIT_CONFIG_VALUE_3=false", "GIT_CONFIG_KEY_4=gc.auto", "GIT_CONFIG_VALUE_4=0")
+}
+
+// TestFixtureEnvStopsMaintenance checks that a fixture's Git runs no
+// automatic maintenance or garbage collection.
+func TestFixtureEnvStopsMaintenance(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	for key, want := range map[string]string{"maintenance.auto": "false", "gc.auto": "0"} {
+		cmd := exec.Command("git", "config", "--get", key)
+		cmd.Dir, cmd.Env = dir, fixtureEnv()
+		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("%s = %q (%v), want %s", key, out, err, want)
+		}
+	}
 }
 
 func git(t *testing.T, dir string, args ...string) {
