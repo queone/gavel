@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 53
+Highest IE number used: 54
 
 ### Deferred
 
@@ -50,5 +50,13 @@ Highest IE number used: 53
   the index `go test`, adding seconds to every `gavel` prep, and its dry run and restore
   command would have to cover the new writes. Deferred until a release misses either step:
   both fail loudly today.
+
+- IE54: Consider a line in the AC template that makes each Summary promise name the setup
+  it covers, such as "in a section of labels and bullets". `parle` counts a broken promise
+  as High. Two days of review reports, across `gavel` and an adopter, held 47 Highs in 20
+  reports. 8 came from a promise wider than the work, and each was fixed by narrowing it
+  in one round; most others were real defects. Such a line would have saved one round in
+  two ACs, one of them the AC that removed the width checks. Deferred until a Summary
+  promise again costs a review round.
 
 ### Open
