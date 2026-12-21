@@ -4,6 +4,20 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.86.0
+
+Decisions:
+- No build or prep step checks line width. Agents cannot count columns, so a width check made
+  them write, then refill. Width is the Director's chat preference only.
+- A history bullet takes every later line until the next bullet, label or `## ` heading
+  outside fenced code. No word escapes, so no line is refused.
+- The 150-word limit counts every word in the section but the labels.
+
+Risks:
+- A stray line can count toward a bullet.
+- Fence detection is best effort: an edge case can move words between bullets, but the
+  section limit still counts every word.
+
 ## v0.85.0
 
 Decisions:
@@ -78,7 +92,7 @@ Risks:
 
 Decisions:
 - The build checks `plan.md` and each AC, and prep the shipping `history.md` section, at a
-  90-character greedy fill, the width the Director reads in chat.
+  90-character greedy fill, the width the Director reads in chat. (replaced in v0.86.0)
 - The check refills each block and names the first line that differs, so one pass fixes
   it.
 - Code spans never break; fenced code, headings, tables, quotes and labels are exempt.

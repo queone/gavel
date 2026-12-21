@@ -125,7 +125,7 @@ func markdownBuild(t *testing.T, dir string) {
 	cmd.Dir, cmd.Env = dir, append(env, "PATH="+filepath.Dir(bin)+string(filepath.ListSeparator)+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "finds drift") || !strings.Contains(string(out), "No bare AC, AT, or IE identifiers found.") ||
-		!strings.Contains(string(out), "plan.md lines fit and its IE items sit under ### Deferred or ### Open.") {
+		!strings.Contains(string(out), "plan.md IE items sit under ### Deferred or ### Open.") {
 		t.Fatalf("migrated project's Markdown build: %v:\n%s", err, out)
 	}
 	if status := gitFixtureOutput(t, dir, "status", "--porcelain", "--untracked-files=all", "--ignored"); len(status) != 0 {

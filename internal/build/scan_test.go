@@ -19,7 +19,7 @@ const (
 	scanPlaces      = "; identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in plan.md\n"
 	scanChildPlaces = "; a child repository allows them nowhere\n"
 	listFailure     = "bare identifier scan: listing Markdown files failed"
-	planPass        = "plan.md lines fit and its IE items sit under ### Deferred or ### Open."
+	planPass        = "plan.md IE items sit under ### Deferred or ### Open."
 )
 
 // scanFinding formats one scan finding as the build prints it.
@@ -380,9 +380,9 @@ func TestMarkdownGitTrace(t *testing.T) {
 						t.Fatalf("%s: wrong trace destination:\n%s\n%s", mode, readText(log), errOut)
 					}
 				}
-				// The passing run lists twice: the bare identifier scan and the
-				// AC fill check; each failing run stops at its first listing.
-				if calls := readText(trace); calls != "scan\nscan\nscan\nscan\n" {
+				// Each run lists once, for the bare identifier scan; each failing
+				// run stops there.
+				if calls := readText(trace); calls != "scan\nscan\nscan\n" {
 					t.Fatalf("listings %q", calls)
 				}
 			})
@@ -665,109 +665,37 @@ func TestBareIDScanPlaces(t *testing.T) {
 	}
 }
 
-// fillFinding is the fill check's finding for line n of rel.
-func fillFinding(rel string, n, column int, first, last string) string {
-	return fmt.Sprintf("%s:%d: not filled at 90; this line should start at column %d with %s and end with %s; refill the block from here",
-		rel, n, column, first, last)
-}
-
-// TestFillScan is AT1 to AT4: the fill scan refills each block at 90
-// characters and names the first line that differs, with its column and
-// words, and leaves code, headings, tables, quotes and labels alone.
-func TestFillScan(t *testing.T) {
+// TestNoWidthCheck is AT1 and AT2: the DOC build, a code build and its
+// --markdown run pass an AC and a plan.md that each hold a 200-character line
+// of plain prose, run no AC line step, and name the plan.md step for its
+// layout.
+func TestNoWidthCheck(t *testing.T) {
 	t.Parallel()
-	w := func(c string, n int) string { return strings.Repeat(c, n) }
-	long := w("word ", 20) + "end"
-	url := "https://example.com/" + w("u", 75)
-	finding := func(n, column int, first, last string) []string {
-		return []string{fillFinding("gavel/ac1-x.md", n, column, first, last)}
+	long := strings.Repeat("longwords ", 20) + "end"
+	files := map[string]string{
+		"gavel/ac1-x.md": "# AC1 Example\n\n" + long + "\n",
+		"plan.md":        "# widget Plan\n\n" + long + "\n\n## Ideas To Explore\n\nHighest IE number used: 0\n\n### Deferred\n\n### Open\n",
 	}
-	for _, tc := range []struct {
-		name, text string
-		plan       bool
-		want       []string
-	}{
-		// AT1: two words fill 90 characters; one more breaks the line.
-		{"prose at 90", w("a", 45) + " " + w("b", 44), false, nil},
-		{"prose at 91", w("a", 45) + " " + w("b", 45), false, finding(1, 1, w("a", 45), w("a", 45))},
-		{"multibyte at 90", w("é", 45) + " " + w("é", 44), false, nil},
-		{"multibyte at 91", w("é", 45) + " " + w("é", 45), false, finding(1, 1, w("é", 45), w("é", 45))},
-		// AT2: a word too long for a fresh line stands alone.
-		{"long word", "- " + w("x", 95) + "\n  next", false, nil},
-		{"long word with its label", "- IE1: " + w("x", 95) + "\n  next", true, nil},
-		{"long pointer", "- IE1: x\n  → gavel/ac1-" + w("p", 100) + ".md", true, nil},
-		{"item that is a long pointer", "- IE1: → gavel/ac1-" + w("p", 100) + ".md", true, nil},
-		{"label without plan.md", "- IE1: " + w("x", 95), false, finding(1, 3, "IE1:", "IE1:")},
-		{"URL then a word", url + " today", false, finding(1, 1, url, url)},
-		{"exempt lines", "Short.\n| " + long + " |\nShort.\n> " + long + "\nShort.\n# " + long + "\nShort.\n```\n" + long +
-			"\n```\n- Item.\n  | " + long + " |\n- Item.\n  > " + long + "\n- Item.\n  # " + long + "\n- Item.\n  ```\n  " + long +
-			"\n  ```\n- Item.\nRisks:\n- Item.\n", false, nil},
-		// AT3: the refill moves a word up and the next line's word with it.
-		{"one pass", w("p", 85) + "\na " + w("q", 87) + "\nxx", false, finding(1, 1, w("p", 85), "a")},
-		{"one pass refilled", w("p", 85) + " a\n" + w("q", 87) + " xx", false, nil},
-		{"next word would make 91", w("a", 43) + " " + w("b", 44) + "\ncc", false, nil},
-		{"arrow in an AC", w("x", 88) + " →\nnext", false, nil},
-		{"arrow in plan.md", w("x", 88) + " →\nnext", true, finding(1, 1, w("x", 88), w("x", 88))},
-		// AT4: each later line starts at the item's text or the paragraph's indent.
-		{"item indent", "- " + w("p", 85) + "\n more", false, finding(2, 3, "more", "more")},
-		{"nested item indent", "- a\n  - " + w("p", 85) + "\n   more", false, finding(3, 5, "more", "more")},
-		{"nested markers", "- - 1. " + w("p", 82) + "\n       more", false, nil},
-		{"paragraph indent", "  " + w("p", 85) + "\n more", false, finding(2, 3, "more", "more")},
-		{"broken code span", "x " + w("p", 84) + " `a\nb`", false, finding(1, 1, "x", w("p", 84))},
-		{"whole code span", "x " + w("p", 84) + "\n`a b`", false, nil},
-	} {
-		if got := fillScan("gavel/ac1-x.md", lines([]byte(tc.text)), 0, tc.plan); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
-		}
-	}
-}
-
-// TestACFillCheck is AT5: the DOC build, a code build and its --markdown run
-// fail on an AC line that passes 90 characters, in a child and in a
-// repository that is not one, and leave gavel/ac-template.md alone.
-func TestACFillCheck(t *testing.T) {
-	t.Parallel()
-	child, err := os.ReadFile("../../canon/child/AGENTS.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a45 := strings.Repeat("a", 45)
-	text := "# Example\n\n" + a45 + " " + strings.Repeat("b", 45) + "\n"
-	finding := "\n==> Check AC line fill\n    " + fillFinding("gavel/ac1-x.md", 3, 1, a45, a45) + "\n"
-	for _, tc := range []struct {
-		name  string
-		files map[string]string
-		pass  bool
-	}{
-		{"AC", map[string]string{"gavel/ac1-x.md": text}, false},
-		{"child AC", map[string]string{"AGENTS.md": string(child), "gavel/ac1-x.md": text}, false},
-		{"template", map[string]string{"gavel/ac-template.md": text}, true},
-	} {
-		for _, mode := range []string{"doc", "code", "markdown"} {
-			t.Run(tc.name+" "+mode, func(t *testing.T) {
-				t.Parallel()
-				dir := t.TempDir()
-				git(t, dir, "init", "-q")
-				var args []string
-				if mode != "doc" {
-					writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n"})
-					git(t, dir, "add", "go.mod")
-					git(t, dir, "commit", "-qm", "module")
-				}
-				if mode == "markdown" {
-					args = []string{"--markdown"}
-				}
-				writeFiles(t, dir, tc.files)
-				out, errOut, code := scanRun(dir, scanEnv("GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), args...)
-				all := out + errOut
-				switch {
-				case tc.pass && (code != 0 || !strings.Contains(out, "\n==> Check AC line fill\n    No AC; nothing to check.\n")):
-					t.Errorf("exit %d, want a pass:\n%s", code, all)
-				case !tc.pass && (code == 0 || !strings.Contains(out, finding) || !strings.Contains(all, "AC fill check found 1 issue(s)")):
-					t.Errorf("exit %d, want the finding:\n%s", code, all)
-				}
-			})
-		}
+	for _, mode := range []string{"doc", "code", "markdown"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			git(t, dir, "init", "-q")
+			var args []string
+			if mode != "doc" {
+				writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n"})
+				git(t, dir, "add", "go.mod")
+				git(t, dir, "commit", "-qm", "module")
+			}
+			if mode == "markdown" {
+				args = []string{"--markdown"}
+			}
+			writeFiles(t, dir, files)
+			out, errOut, code := scanRun(dir, scanEnv("GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), args...)
+			if code != 0 || strings.Contains(out, "Check AC line") || !strings.Contains(out, "\n==> Check plan.md layout\n    "+planPass+"\n") {
+				t.Errorf("exit %d:\n%s%s", code, out, errOut)
+			}
+		})
 	}
 }
 
@@ -920,7 +848,7 @@ func TestStarterBlanks(t *testing.T) {
 	}
 }
 
-// The plan.md check: line width, the ideas layout, IE numbering and its
+// The plan.md check: the ideas layout, IE numbering and its
 // committed line, in Git and outside it.
 func TestPlanCheck(t *testing.T) {
 	t.Parallel()
@@ -935,8 +863,8 @@ func TestPlanCheck(t *testing.T) {
 	badStart := func(line int, heading string) string {
 		return fmt.Sprintf(`plan.md:%d: line under %s does not start an IE item; start it with "- IE<N>: " or indent it to continue the item above`, line, heading)
 	}
-	// A line of these with one more word or a space passes 90 characters.
-	o80, a45, e45 := strings.Repeat("o", 80), strings.Repeat("a", 45), strings.Repeat("é", 45)
+	// No line width is checked, so a long line of many words passes.
+	o80, long := strings.Repeat("o", 80), strings.Repeat("longwords ", 20)+"end"
 	starter, err := os.ReadFile("../../canon/starters/plan.md")
 	if err != nil {
 		t.Fatal(err)
@@ -951,13 +879,11 @@ func TestPlanCheck(t *testing.T) {
 		{"pointer only", head + "- IE1: x\n  → gavel/ac1-" + strings.Repeat("p", 110) + ".md\n", "", ""},
 		{"fenced line", head + "```\n" + strings.Repeat("f ", 55) + "f\n```\n", "", ""},
 		{"nested fence", head + "````\n```\n" + strings.Repeat("n ", 55) + "n\n````\n", "", ""},
-		{"multibyte at 90", prose(strings.Repeat("é", 45) + " " + strings.Repeat("é", 44)), "", ""},
-		{"prose at 90", prose(a45 + " " + strings.Repeat("b", 44)), "", ""},
+		{"long prose", prose(long), "", ""},
+		{"long item line", head + "- IE1: " + long + "\n", "", ""},
 		{"one blank line", numberedPlan(2) + "- IE1: One.\n\n- IE2: Two.\n", "", ""},
 		{"line and no item", numberedPlan(0), "", ""},
 		{"fenced items", numberedPlan(0) + "```\n- IE1: One.\n- IE1: Two.\nHighest IE number used: 9\n```\n", "", ""},
-		{"91 characters", prose(a45 + " " + strings.Repeat("b", 45)), "", fillFinding("plan.md", 3, 1, a45, a45)},
-		{"multibyte 91", prose(e45 + " " + e45), "", fillFinding("plan.md", 3, 1, e45, e45)},
 		{"item without a colon", head + "- IE1 One.\n", "", badStart(13, "### Open")},
 		{"item with another marker", numberedPlan(1) + "- IE1: One.\n\n* IE2: Two.\n", "", badStart(15, "### Open")},
 		{"unnumbered item", strings.Replace(head, "### Deferred\n\n", "### Deferred\n\n- One idea.\n\n", 1), "", badStart(11, "### Deferred")},

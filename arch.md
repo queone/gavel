@@ -171,23 +171,19 @@ checks for inaccessible parents when a listed file appears to be missing. It rep
 listing failures separately from errors reading a listed file.
 
 In every stack, prep and its dry run refuse, before any write, a `history.md` section for the shipping
-version with a bullet over 30 words, or with over 150 words in its bullets. A bullet starts with `- `,
-`* ` or `+ ` and takes each later indented line, across blank lines, so a nested list counts toward it;
-list markers are no words. A `Decisions:` or `Risks:` label, indented or not, ends a bullet. Each long
+version with a bullet over 30 words, or with over 150 words in all. Outside fenced code, a bullet starts
+at an unindented `- `, `* ` or `+ ` line. It takes every later line, indented or not, fenced or not, and
+across blank lines, until the next such line, a `Decisions:` or `Risks:` label, or a `## ` heading, each
+outside fenced code. A label may be indented. The section limit counts every word but the labels, in a
+bullet or not, so no word escapes both limits. List markers and a fence's own marker lines are no words.
+A stray line can count toward a bullet, and fence detection is best effort: an edge case can move words
+between bullets, but the section still counts every word. No line is refused for its indent. Each long
 bullet's line names its first five words. A project with no `history.md`, or no section for the version,
-passes; an unreadable `history.md` stops prep. The full build and older sections are not checked.
+passes; an unreadable `history.md` stops prep. The full build and older sections are not checked. The
+section ends at the next `## ` heading outside fenced code. A `## ` heading may sit up to three spaces in.
 
-The fill check holds `plan.md`, each `gavel/ac<N>-<slug>.md` and the shipping `history.md` section to a
-greedy fill at 90 characters. It refills each block, a paragraph or the text of one list item, and names
-the first line that differs: its column and the words it should start and end with. Each later line
-starts at the item's text, after its last marker, or at the paragraph's indent. A blank line, a heading,
-a fence line, a table row, a quote line, a `Decisions:` or `Risks:` label, and a new list item end a
-block; fenced code, headings, tables, quotes and labels are not checked. A code span is one word that
-never breaks, and a word too long for a fresh line stands alone. In `plan.md` only, a `→` and an item's
-`IE<N>: ` label join the word after them. Characters count one per UTF-8 character. The `plan.md` check
-runs it in every build, `--markdown` and prep; the AC check, a step of its own, runs in every build and
-`--markdown` but not in prep, which deletes the ACs it ships; prep runs it on the shipping section, with
-the word limits. Hard line breaks and HTML blocks read as plain lines. Other Markdown files keep their fill.
+No build or prep step checks line width, in `plan.md`, an AC, `history.md` or any other file. Width is a
+matter of each writer's own preference.
 
 The scan and the code stacks' `--markdown` change lists keep Git diagnostics separate
 from paths. Git warnings and errors stop the check even on exit zero. Traces remain

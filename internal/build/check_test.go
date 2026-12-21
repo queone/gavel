@@ -132,7 +132,7 @@ func TestProjectCheck(t *testing.T) {
 			}
 			last := "stay as they were."
 			if stack == "doc" {
-				last = "plan.md lines fit"
+				last = "plan.md IE items sit"
 			}
 			full("default", last)
 			full("sweep", last, "-c", "sweep")
@@ -141,7 +141,7 @@ func TestProjectCheck(t *testing.T) {
 				for _, flag := range []string{"--markdown", "-m"} {
 					out, errOut, code := checkBuild(dir, env, flag)
 					first, after, found := strings.Cut(out, call("after", "markdown"))
-					if code != 0 || !found || !strings.Contains(first, "plan.md lines fit") || strings.Count(out, "\nran ") != 1 {
+					if code != 0 || !found || !strings.Contains(first, "plan.md IE items sit") || strings.Count(out, "\nran ") != 1 {
 						t.Fatalf("%s: exit %d:\n%s%s", flag, code, out, errOut)
 					}
 					tail(out, after, false)
@@ -180,9 +180,9 @@ func TestProjectCheckAbsent(t *testing.T) {
 	const scans = `==> Check markdown for bare AC, AT, and IE identifiers
     No bare AC, AT, or IE identifiers found.
 
-==> Check plan.md line width and layout
+==> Check plan.md layout
 `
-	const plan = "    plan.md lines fit and its IE items sit under ### Deferred or ### Open.\n"
+	const plan = "    plan.md IE items sit under ### Deferred or ### Open.\n"
 	const markdown = "\n==> Markdown checks only; run ./build.sh before Package\n\n"
 	const next = "\nNext: ./build.sh prep v1.2.4 \"<release message>\"\n"
 	const rust = `
@@ -216,8 +216,7 @@ func TestProjectCheckAbsent(t *testing.T) {
 			t.Parallel()
 			var dir string
 			var env []string
-			const blanks = "\n==> Check AC line fill\n    No AC; nothing to check.\n" +
-				"\n==> Check root files for starter placeholders\n    No starter placeholder found.\n"
+			const blanks = "\n==> Check root files for starter placeholders\n    No starter placeholder found.\n"
 			checks, want := scans+plan+blanks, ""
 			switch stack {
 			case "go":
@@ -265,7 +264,7 @@ func TestProjectCheckAbsent(t *testing.T) {
 }
 
 // Compare a full compile and install with the output captured from v0.57.0,
-// plus the AC fill and starter placeholder steps that later releases added.
+// plus the starter placeholder step that a later release added.
 func TestProjectCheckAbsentGoUtilities(t *testing.T) {
 	t.Parallel()
 	f := newGoBuildFix(t)

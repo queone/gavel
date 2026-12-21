@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // markdownRun runs only the Markdown checks for a Markdown-only change set;
@@ -73,15 +72,12 @@ func (b *builder) markdownGit(env []string, args ...string) (string, error) {
 }
 
 // markdownChecks runs the checks that need no Go module: bare identifiers,
-// plan.md, the fill of each AC, and test naming.
+// the plan.md layout, starter placeholders, and test naming.
 func (b *builder) markdownChecks() error {
 	if err := b.bareIDCheck(); err != nil {
 		return err
 	}
 	if err := b.planCheck(); err != nil {
-		return err
-	}
-	if err := b.acFillCheck(); err != nil {
 		return err
 	}
 	if err := b.starterCheck(); err != nil {
@@ -327,9 +323,9 @@ func stripHistorical(s string) string {
 
 // --- plan.md check ---
 
-// planCheck checks plan.md's line width and layout.
+// planCheck checks plan.md's layout.
 func (b *builder) planCheck() error {
-	b.step("==> Check plan.md line width and layout")
+	b.step("==> Check plan.md layout")
 	if info, err := os.Stat(filepath.Join(b.dir, "plan.md")); err != nil || !info.Mode().IsRegular() {
 		fmt.Fprintf(b.stdout, "    %s\n", "No plan.md; nothing to check.")
 		return nil
@@ -352,48 +348,7 @@ func (b *builder) planCheck() error {
 		}
 		return fmt.Errorf("plan.md check found %d issue(s)", len(findings))
 	}
-	fmt.Fprintf(b.stdout, "    %s\n", "plan.md lines fit and its IE items sit under ### Deferred or ### Open.")
-	return nil
-}
-
-// --- AC fill check ---
-
-// acFillCheck checks that each gavel/ac<N>-<slug>.md is filled at fillWidth.
-// Prep does not run it, as prep deletes the ACs it ships.
-func (b *builder) acFillCheck() error {
-	b.step("==> Check AC line fill")
-	paths, err := b.listFiles("*.md")
-	if err != nil {
-		return errors.New("AC fill check: listing Markdown files failed; check access and retry")
-	}
-	var findings []string
-	count := 0
-	for _, rel := range paths {
-		rel = strings.TrimPrefix(rel, "./")
-		if !acDoc.MatchString(rel) {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(b.dir, rel))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("AC fill check: reading %s failed; make it readable and retry", rel)
-		}
-		count++
-		findings = append(findings, fillScan(rel, lines(data), 0, false)...)
-	}
-	if len(findings) > 0 {
-		for _, finding := range findings {
-			fmt.Fprintf(b.stdout, "    %s\n", finding)
-		}
-		return fmt.Errorf("AC fill check found %d issue(s)", len(findings))
-	}
-	if count == 0 {
-		fmt.Fprintf(b.stdout, "    %s\n", "No AC; nothing to check.")
-		return nil
-	}
-	fmt.Fprintf(b.stdout, "    %s\n", "Each AC is filled at 90 characters.")
+	fmt.Fprintf(b.stdout, "    %s\n", "plan.md IE items sit under ### Deferred or ### Open.")
 	return nil
 }
 
@@ -526,170 +481,7 @@ var (
 	highestLine = regexp.MustCompile(`^Highest IE number used: [0-9]+$`)
 	trailArrow  = regexp.MustCompile(`→[ \t]*$`)
 	itemStart   = regexp.MustCompile(`^(- IE[0-9]+: |[ \t]|$|Highest IE number used: )`)
-	ieWord      = regexp.MustCompile(`^IE[0-9]+:$`)
 )
-
-// fillWidth is the width that plan.md, each AC and the shipping history.md
-// section are filled at.
-const fillWidth = 90
-
-// fillScan returns one "<rel>:<line>: not filled at 90; ..." finding for each
-// block of text that differs from its refill. first is the file line number
-// of text[0], less one. A block is a paragraph or the text of one list item.
-// A blank line, a heading, a fence line, a table row, a quote line, a
-// history.md label and the start of a list item each end one; fenced code,
-// headings, table rows, quote lines and labels are not checked. In plan.md,
-// a → and an item's IE<N>: label join the word after them.
-func fillScan(rel string, text []string, first int, plan bool) []string {
-	var findings []string
-	var f fenced
-	var block []string
-	start, at, item := 0, 0, false
-	flush := func() {
-		if len(block) > 0 {
-			if finding := fillBlock(rel, block, first+start, at, item, plan); finding != "" {
-				findings = append(findings, finding)
-			}
-		}
-		block = nil
-	}
-	for i, line := range text {
-		line = strings.TrimRight(strings.TrimSuffix(line, "\r"), " \t")
-		rest := strings.TrimLeft(line, " \t")
-		if f.step(line) || f.mark != 0 || rest == "" || atxHeading.MatchString(line) || rest[0] == '|' || rest[0] == '>' ||
-			rest == "Decisions:" || rest == "Risks:" {
-			flush()
-			continue
-		}
-		if listStart.MatchString(line) {
-			flush()
-			// The text of "- - 1. text" starts after its last marker.
-			for at = 0; ; {
-				m := listStart.FindStringIndex(line[at:])
-				if m == nil {
-					break
-				}
-				at += m[1]
-				at = len(line) - len(strings.TrimLeft(line[at:], " \t"))
-			}
-			block, start, item = []string{line}, i, true
-			continue
-		}
-		if len(block) == 0 {
-			block, start, at, item = []string{line}, i, len(line)-len(rest), false
-			continue
-		}
-		block = append(block, line)
-	}
-	flush()
-	return findings
-}
-
-// fillBlock refills one block whose text starts at byte at of its first
-// line, and returns a finding for its first line that differs, or "". The
-// refill keeps the first line's start, puts each later line at the item's
-// text or at the paragraph's indent, and adds each word to a line while the
-// line stays within fillWidth characters.
-func fillBlock(rel string, block []string, start, at int, item, plan bool) string {
-	prefix, cont := block[0][:at], block[0][:at]
-	if item {
-		cont = strings.Repeat(" ", utf8.RuneCountInString(prefix))
-	}
-	texts := []string{block[0][at:]}
-	for _, line := range block[1:] {
-		texts = append(texts, strings.TrimLeft(line, " \t"))
-	}
-	words := fillWords(strings.Join(texts, "\n"))
-	if plan {
-		var joined []string
-		for i := 0; i < len(words); i++ {
-			// "IE1: → path" joins both pairs.
-			word, label := words[i], i == 0 && item && ieWord.MatchString(words[i])
-			for i+1 < len(words) && (label || words[i] == "→") {
-				i++
-				word += " " + words[i]
-				label = false
-			}
-			joined = append(joined, word)
-		}
-		words = joined
-	}
-	if len(words) == 0 {
-		return ""
-	}
-	type filled struct {
-		text, first, last string
-		column            int
-	}
-	line := filled{prefix + words[0], words[0], words[0], utf8.RuneCountInString(prefix) + 1}
-	var want []filled
-	for _, word := range words[1:] {
-		if utf8.RuneCountInString(line.text)+1+utf8.RuneCountInString(word) <= fillWidth {
-			line.text, line.last = line.text+" "+word, word
-			continue
-		}
-		want = append(want, line)
-		line = filled{cont + word, word, word, utf8.RuneCountInString(cont) + 1}
-	}
-	want = append(want, line)
-	for i, line := range want {
-		if i >= len(block) || block[i] != line.text {
-			return fmt.Sprintf("%s:%d: not filled at %d; this line should start at column %d with %s and end with %s; refill the block from here",
-				rel, start+i+1, fillWidth, line.column, line.first, line.last)
-		}
-	}
-	return ""
-}
-
-// fillWords splits text at spaces, tabs and line ends. A code span stays in
-// one word, with the text joined to it, and its line ends read as spaces. A
-// backslash outside a span takes the next backtick or backslash with it, as
-// outsideCode reads them.
-func fillWords(text string) []string {
-	run := func(i int) int {
-		n := 0
-		for i+n < len(text) && text[i+n] == '`' {
-			n++
-		}
-		return n
-	}
-	var words []string
-	var word strings.Builder
-	for i := 0; i < len(text); {
-		c := text[i]
-		switch {
-		case c == ' ' || c == '\t' || c == '\n':
-			if word.Len() > 0 {
-				words = append(words, word.String())
-				word.Reset()
-			}
-			i++
-		case c == '\\' && i+1 < len(text) && (text[i+1] == '`' || text[i+1] == '\\'):
-			word.WriteString(text[i : i+2])
-			i += 2
-		case c == '`':
-			n := run(i)
-			end := i + n
-			for j := i + n; j < len(text); j++ {
-				if m := run(j); m == n {
-					end = j + m
-					break
-				} else if m > 0 {
-					j += m - 1
-				}
-			}
-			word.WriteString(strings.ReplaceAll(text[i:end], "\n", " "))
-			i = end
-		default:
-			word.WriteByte(c)
-			i++
-		}
-	}
-	if word.Len() > 0 {
-		words = append(words, word.String())
-	}
-	return words
-}
 
 // fence reads a fence line: a run of 3 or more backticks or tildes. It
 // returns the mark, the run's length, and whether text follows the run.
@@ -743,7 +535,7 @@ func ieNumber(line string) int {
 // planScan returns one "plan.md:<line>: <problem>; <recovery>" finding for
 // each problem in plan, checked against the plan.md at HEAD when head holds one.
 func planScan(head, plan []byte) []string {
-	findings := fillScan("plan.md", lines(plan), 0, true)
+	var findings []string
 	problem := func(line int, text string) { findings = append(findings, fmt.Sprintf("plan.md:%d: %s", line, text)) }
 
 	// Note the line and the item numbers of the plan.md at HEAD.

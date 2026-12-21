@@ -362,8 +362,8 @@ func TestRustBuildFlagsAndFailures(t *testing.T) {
 	if out := f.pass(t, nil, "--markdown"); !strings.Contains(out, "Markdown checks only") || f.traced(t) != "" {
 		t.Fatalf("trace %q:\n%s", f.traced(t), out)
 	}
-	writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: " + strings.Repeat("word ", 30) + "end\n"})
-	if _, errOut, code := f.build(t, nil, "-m"); code != 1 || !strings.Contains(errOut, "characters") && !strings.Contains(errOut, "plan.md") {
+	writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: See →\n"})
+	if _, errOut, code := f.build(t, nil, "-m"); code != 1 || !strings.Contains(errOut, "plan.md") {
 		t.Fatalf("plan fault passed: %d %s", code, errOut)
 	}
 	writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: Keep this.\n", "src/lib.rs": "pub fn other() {}\n"})

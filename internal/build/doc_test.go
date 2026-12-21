@@ -96,7 +96,7 @@ func TestDocBuild(t *testing.T) {
 	before := f.snapshot(t)
 	out, errOut, code := f.build()
 	if code != 0 || !strings.Contains(out, "No bare AC, AT, or IE identifiers found.") ||
-		!strings.Contains(out, "plan.md lines fit") || strings.Contains(out+errOut, "Next:") || strings.Contains(out, "child") {
+		!strings.Contains(out, "plan.md IE items sit") || strings.Contains(out+errOut, "Next:") || strings.Contains(out, "child") {
 		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 	}
 	if f.snapshot(t) != before {
@@ -198,7 +198,8 @@ func TestDocArguments(t *testing.T) {
 	}
 }
 
-// TestDocFindings fails on a bare identifier and on a wide plan.md line.
+// TestDocFindings fails on a bare identifier and on a plan.md layout finding,
+// and passes a wide plan.md line.
 func TestDocFindings(t *testing.T) {
 	t.Parallel()
 	f := newDocFix(t)
@@ -206,12 +207,15 @@ func TestDocFindings(t *testing.T) {
 	if out, errOut, code := f.build(); code != 1 || !strings.Contains(out, "README.md:3:") || !strings.Contains(out, "bare identifier AC7") {
 		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 	}
-	wide := strings.Repeat("word ", 30) + "endx"
-	writeFiles(t, f.dir, map[string]string{
-		"README.md": "# Guide\n\nClean text.\n",
-		"plan.md":   "# Plan\n\nIntro.\n\n" + wide + "\n\n## Ideas To Explore\n\nHighest IE number used: 0\n\n### Deferred\n\n### Open\n",
-	})
-	if out, errOut, code := f.build(); code != 1 || !strings.Contains(out, "plan.md:5: not filled at 90") {
+	plan := func(line string) string {
+		return "# Plan\n\nIntro.\n\n" + line + "\n\n## Ideas To Explore\n\nHighest IE number used: 3\n\n### Deferred\n\n### Open\n"
+	}
+	writeFiles(t, f.dir, map[string]string{"README.md": "# Guide\n\nClean text.\n", "plan.md": plan(strings.Repeat("word ", 30) + "endx")})
+	if out, errOut, code := f.build(); code != 0 {
+		t.Fatalf("wide line: exit %d:\n%s%s", code, out, errOut)
+	}
+	writeFiles(t, f.dir, map[string]string{"plan.md": plan("See →")})
+	if out, errOut, code := f.build(); code != 1 || !strings.Contains(out, "plan.md:5: line ends with →") {
 		t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 	}
 }

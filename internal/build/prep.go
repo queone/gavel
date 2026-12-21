@@ -297,42 +297,60 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	return err
 }
 
-// The history limits: the words of one bullet, and of all the bullets in the
-// section for the shipping version.
+// The history limits: the words of one bullet, and of the whole section for
+// the shipping version.
 const (
 	historyBulletWords  = 30
 	historySectionWords = 150
 )
 
 // historyBullets returns the words of each bullet in the "## v<version>"
-// section of a history.md, up to the next "## " heading. A bullet starts with
-// "- ", "* " or "+ " and takes each later indented line, across blank lines,
-// so a nested list counts toward it. A label, indented or not, or another
-// unindented line ends it. List markers are no words.
-func historyBullets(data []byte, version string) [][]string {
-	var bullets [][]string
+// section of a history.md, up to the next "## " heading outside fenced code,
+// and the count of the section's other words. Outside fenced code, a bullet
+// starts at an unindented "- ", "* " or "+ " line and takes every later line,
+// indented or not, fenced or not, across blank lines. The next such line, a
+// label or a "## " heading, each outside fenced code, ends it. Labels, list
+// markers and a fence's own marker lines are no words. Fence detection is best
+// effort: an edge case can move words between bullets, but the section still
+// counts every word.
+func historyBullets(data []byte, version string) (bullets [][]string, other int) {
+	var f fenced
 	in, open := false, false
 	for _, line := range lines(data) {
 		line = strings.TrimSuffix(line, "\r")
 		trimmed := strings.TrimLeft(line, " \t")
+		marker := f.step(line)
+		code := marker || f.mark != 0
+		label := strings.TrimSpace(line) == "Decisions:" || strings.TrimSpace(line) == "Risks:"
+		title, heading := h2(line)
 		switch {
-		case strings.HasPrefix(line, "## "):
+		case !code && heading:
 			if in {
-				return bullets
+				return bullets, other
 			}
-			in, open = strings.TrimSpace(line[3:]) == "v"+version, false
-		case !in || trimmed == "":
-		case strings.TrimSpace(line) == "Decisions:" || strings.TrimSpace(line) == "Risks:":
+			in, open = title == "v"+version, false
+		case !in || marker:
+		case !code && label:
 			open = false
-		case trimmed == line && bulletLine(line):
+		case !code && trimmed == line && bulletLine(line):
 			bullets, open = append(bullets, listWords(line)), true
-		case trimmed == line:
-			open = false
 		case open:
 			bullets[len(bullets)-1] = append(bullets[len(bullets)-1], listWords(trimmed)...)
+		default:
+			other += len(listWords(trimmed))
 		}
 	}
-	return bullets
+	return bullets, other
+}
+
+// h2 returns the title of a "## " heading, which Markdown lets sit up to
+// three spaces in, and whether line is one.
+func h2(line string) (string, bool) {
+	rest := strings.TrimLeft(line, " ")
+	if len(line)-len(rest) > 3 || !strings.HasPrefix(rest, "## ") {
+		return "", false
+	}
+	return strings.TrimSpace(rest[3:]), true
 }
 
 // bulletLine reports whether line starts with a bullet marker and a space.
@@ -358,9 +376,8 @@ func listWords(line string) []string {
 	return words
 }
 
-// historyCheck refuses a history.md section for version whose bullets run too
-// long, one by one or in all, or that is not filled at fillWidth. A missing
-// file or section passes.
+// historyCheck refuses a history.md section for version with a bullet or a
+// whole section that runs too long. A missing file or section passes.
 func (b *builder) historyCheck(version string) error {
 	data, err := readRegular(filepath.Join(b.dir, "history.md"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -369,8 +386,9 @@ func (b *builder) historyCheck(version string) error {
 	if err != nil {
 		return b.fail("prep: read history.md failed: %v; make it a readable regular file", err)
 	}
-	failed, total := false, 0
-	for _, words := range historyBullets(data, version) {
+	bullets, total := historyBullets(data, version)
+	failed := false
+	for _, words := range bullets {
 		total += len(words)
 		if len(words) > historyBulletWords {
 			failed = true
@@ -380,31 +398,8 @@ func (b *builder) historyCheck(version string) error {
 	}
 	if total > historySectionWords {
 		failed = true
-		b.fail("prep: history.md v%s: the section's bullets have %d words; keep them to %d words or fewer in all",
+		b.fail("prep: history.md v%s: the section has %d words; keep it to %d words or fewer",
 			version, total, historySectionWords)
-	}
-	// The fill check reads every line of the section, from its heading to the
-	// next "## " heading outside fenced code.
-	text := lines(data)
-	start, end := -1, len(text)
-	var f fenced
-	for i, line := range text {
-		if f.step(line) || f.mark != 0 || !strings.HasPrefix(line, "## ") {
-			continue
-		}
-		if start >= 0 {
-			end = i
-			break
-		}
-		if strings.TrimSpace(strings.TrimSuffix(line, "\r")[3:]) == "v"+version {
-			start = i
-		}
-	}
-	if start >= 0 {
-		for _, finding := range fillScan("history.md", text[start:end], start, false) {
-			failed = true
-			b.fail("prep: %s", finding)
-		}
 	}
 	if failed {
 		return errFailed

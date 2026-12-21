@@ -452,7 +452,7 @@ func TestSwiftPrepChildren(t *testing.T) {
 	t.Run("order", func(t *testing.T) {
 		t.Parallel()
 		f, _ := swiftChildFix(t)
-		writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: " + strings.Repeat("word ", 30) + "endx\n",
+		writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: See →\n",
 			"README.md": "See AC7.\n", "Package.swift": pathManifest("../kid")})
 		_, errOut, code := f.prep(t, nil, "v1.0.0", "ship")
 		if code != 1 || errOut != "plan.md check found 2 issue(s)\n" {

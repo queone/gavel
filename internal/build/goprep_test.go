@@ -140,7 +140,7 @@ func (f *relFix) goPrepared(t *testing.T) {
 // plan.md check and end with the bare identifier check, as in every stack.
 func afterChecks(t *testing.T, out string) string {
 	t.Helper()
-	if !strings.HasPrefix(out, "\n==> Check plan.md line width and layout\n") {
+	if !strings.HasPrefix(out, "\n==> Check plan.md layout\n") {
 		t.Fatalf("the plan.md check does not come first:\n%s", out)
 	}
 	_, rest, ok := strings.Cut(out, markdownPassed)

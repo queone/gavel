@@ -319,10 +319,10 @@ func TestDocPrepRefusals(t *testing.T) {
 	t.Run("plan before bare identifier", func(t *testing.T) {
 		t.Parallel()
 		f := newPrepFix(t, true)
-		writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: " + strings.Repeat("word ", 30) + "endx\n", "README.md": "See AC7.\n"})
+		writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: See →\n", "README.md": "See AC7.\n"})
 		before := f.state(t)
 		out, errOut, code := f.prep(t, nil, "v1.0.0", "update")
-		if code != 1 || !strings.Contains(out, "\n    plan.md:11: not filled at 90") || errOut != "plan.md check found 2 issue(s)\n" || strings.Contains(out, "AC7") || f.state(t) != before {
+		if code != 1 || !strings.Contains(out, "\n    plan.md:11: line ends with →") || errOut != "plan.md check found 2 issue(s)\n" || strings.Contains(out, "AC7") || f.state(t) != before {
 			t.Fatalf("exit %d:\n%s%q", code, out, errOut)
 		}
 		writeFiles(t, f.dir, map[string]string{"plan.md": planHead})
@@ -943,18 +943,22 @@ func filled(prefix, text string) string {
 	return out.String() + line + "\n"
 }
 
-// TestPrepHistoryLimits is AT1 to AT3 of the word limits, and AT6 of the
-// fill: prep and its dry run refuse a history.md section for the shipping
-// version with a bullet over 30 words, bullets over 150 words in all, or a
-// block not filled at 90 characters, before any write, and pass the rest.
+// TestPrepHistoryLimits is AT1 to AT3 of the word limits, and AT1 and AT3 to
+// AT5 of AC85: prep and its dry run refuse a history.md section for the
+// shipping version with a bullet over 30 words, or over 150 words in all,
+// before any write, and pass the rest, long lines included. A bullet takes
+// every later line, indented or not and fenced or not, until the next bullet,
+// a label or a "## " heading outside fenced code; a fence's marker lines add
+// no words, and no line is refused for its indent.
 func TestPrepHistoryLimits(t *testing.T) {
 	t.Parallel()
 	const head = "# demo History\n\n## v1.0.0\n\nDecisions:\n"
-	six := func(last int) string {
+	// list returns count bullets of 25 words, the last of them of last words.
+	list := func(count, last int) string {
 		var s strings.Builder
-		for i := range 6 {
+		for i := range count {
 			n := 25
-			if i == 5 {
+			if i == count-1 {
 				n = last
 			}
 			s.WriteString(filled("- ", words(string(rune('a'+i)), n)))
@@ -965,16 +969,22 @@ func TestPrepHistoryLimits(t *testing.T) {
 		return "prep: history.md v1.0.0: the bullet \"" + words(prefix, 5) + " ...\" has " + strconv.Itoa(n) +
 			" words; keep each bullet to 30 words or fewer\n"
 	}
-	a45, wide := strings.Repeat("a", 45), strings.Repeat("a", 45)+" "+strings.Repeat("b", 45)+"\n"
+	long := strings.Repeat("longwords ", 20) + "end\n"
+	section := "prep: history.md v1.0.0: the section has 151 words; keep it to 150 words or fewer\n"
+	// fenced holds 6 words: "##" and y1, y2 and y3, "Risks:" and y4.
+	const fenced = "```\n## y1\n- y2 y3\nRisks:\ny4\n```\n"
 	for _, tc := range []struct{ name, history, want string }{
 		{"wrapped bullet", head + filled("* ", words("w", 30)+" more"), bullet("w", 31)},
 		{"nested after blank", head + filled("- ", words("w", 25)) + "\n" + filled("  - ", words("n", 6)) + "\nRisks:\n- short\n", bullet("w", 31)},
 		{"ten-digit number", head + filled("- ", "1234567890. "+words("w", 30)),
 			"prep: history.md v1.0.0: the bullet \"1234567890. " + words("w", 4) + " ...\" has 31 words; keep each bullet to 30 words or fewer\n"},
-		{"section", head + six(26), "prep: history.md v1.0.0: the section's bullets have 151 words; keep them to 150 words or fewer in all\n"},
-		{"paragraph not filled", head + "- short\n\n" + wide, "prep: " + fillFinding("history.md", 8, 1, a45, a45) + "\n"},
-		{"paragraph after a fenced heading", head + "- short\n\n```\n## Example\n```\n\n" + wide,
-			"prep: " + fillFinding("history.md", 12, 1, a45, a45) + "\n"},
+		{"section", head + list(6, 26), section},
+		{"indented heading", strings.Replace(head, "## v1.0.0", " ## v1.0.0", 1) + list(6, 26), section},
+		{"words before the first bullet", "# demo History\n\n## v1.0.0\n\n" + words("p", 26) + "\n\nDecisions:\n" + list(5, 25), section},
+		{"bullet after a fenced heading", head + "- short\n\n```\n## Example\n```\n\n" + filled("- ", words("w", 31)), bullet("w", 31)},
+		{"unindented later line", head + "- " + words("w", 25) + "\n" + words("x", 6) + "\n", bullet("w", 31)},
+		{"later line after a blank line", head + "- " + words("w", 25) + "\n\n" + words("x", 6) + "\n", bullet("w", 31)},
+		{"fenced prose", head + "- " + words("w", 25) + "\n\n" + fenced + "\n- short\n", bullet("w", 31)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -990,13 +1000,20 @@ func TestPrepHistoryLimits(t *testing.T) {
 		})
 	}
 	for _, tc := range []struct{ name, history string }{
-		{"six short bullets", head + six(25)},
+		{"six short bullets", head + list(6, 25)},
 		{"nested list", head + filled("- ", words("w", 20)) + filled("  1. ", words("n", 10)) + "Risks:\n" + filled("", words("prose", 40))},
 		{"indented label", head + filled("- ", words("w", 30)) + "  Risks: \n"},
 		{"nested markers", head + filled("- - 1. ", words("w", 30))},
 		{"older section", head + "- short\n\n## v0.9.0\n\nDecisions:\n- " + words("w", 40) + "\n"},
-		{"older section not filled", head + "- short\n\n## v0.9.0\n\n" + wide},
-		{"AC not filled", head + "- short\n"},
+		{"indented older heading", head + "- short\n\n   ## v0.9.0\n\nDecisions:\n- " + words("w", 40) + "\n"},
+		{"later lines with any indent", head + "- one\n two\n\nRisks:\n- three\n\tfour\n- five\n   six\nseven\n| eight\n<span>nine</span>\n2. ten\n"},
+		{"unindented later line at 30", head + "- " + words("w", 25) + "\n" + words("x", 5) + "\n"},
+		{"later line after a blank line at 30", head + "- " + words("w", 25) + "\n\n" + words("x", 5) + "\n"},
+		{"each boundary ends a bullet", head + "- " + words("a", 20) + "\n- " + words("b", 20) + "\nRisks:\n" + words("c", 20) +
+			"\n- " + words("d", 20) + "\n## v0.9.0\n\n" + words("e", 20) + "\n"},
+		{"30-word bullet around a fence", head + "- " + words("w", 15) + "\n```go\n" + words("x", 10) + "\n```\n" + words("y", 5) + "\n"},
+		{"long lines", head + "- " + long + "Risks:\n" + long},
+		{"long AC line", head + "- short\n"},
 		{"older section alone", "# demo History\n\n## v0.9.0\n\nDecisions:\n- " + words("w", 40) + "\n"},
 		{"no section", "# demo History\n"},
 		{"no history", ""},
@@ -1007,12 +1024,13 @@ func TestPrepHistoryLimits(t *testing.T) {
 			if tc.history != "" {
 				writeFiles(t, f.dir, map[string]string{"history.md": tc.history})
 			}
-			// Prep deletes the ACs it ships, so it does not check their fill.
-			if tc.name == "AC not filled" {
-				writeFiles(t, f.dir, map[string]string{"gavel/ac1-x.md": "# Example\n\n" + wide})
+			if tc.name == "long AC line" {
+				writeFiles(t, f.dir, map[string]string{"gavel/ac1-x.md": "# Example\n\n" + long})
 			}
-			if out, errOut, code := f.prep(t, nil, "v1.0.0", "ship"); code != 0 || errOut != "" {
-				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
+			for _, args := range [][]string{{"-n", "v1.0.0", "ship"}, {"v1.0.0", "ship"}} {
+				if out, errOut, code := f.prep(t, nil, args...); code != 0 || errOut != "" {
+					t.Fatalf("%v: exit %d:\n%s%s", args, code, out, errOut)
+				}
 			}
 		})
 	}

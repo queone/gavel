@@ -49,7 +49,7 @@ func TestDocCheck(t *testing.T) {
 	dir := docFixture(t)
 	before := pathSnapshot(t, dir)
 	out := docRun(t, dir, true)
-	if !strings.Contains(out, "No bare AC, AT, or IE identifiers found.") || !strings.Contains(out, "plan.md lines fit") {
+	if !strings.Contains(out, "No bare AC, AT, or IE identifiers found.") || !strings.Contains(out, "plan.md IE items sit") {
 		t.Fatal(out)
 	}
 	for _, flag := range []string{"-h", "-?", "--help"} {

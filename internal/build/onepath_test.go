@@ -421,7 +421,7 @@ func TestSharedForm(t *testing.T) {
 		t.Run(stack+"/order", func(t *testing.T) {
 			t.Parallel()
 			f := stackFix(t, stack)
-			writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: " + strings.Repeat("word ", 30) + "endx\n",
+			writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: See →\n",
 				"README.md": "See AC7.\n", "CHANGELOG.md": "# Changes\n"})
 			for _, step := range []struct{ want, fix, text string }{
 				{"prep: message must be non-empty\n", "", ""},
