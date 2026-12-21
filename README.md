@@ -125,7 +125,8 @@ ignores it.
    `./build.sh`, move only its checks into the script to avoid starting another build.
 2. Read both arguments. The first is `before` or `after`. The second is the tier: `default`, or
    the word you pass with `./build.sh -c TIER`. `./build.sh --markdown` makes only the `after`
-   call, with `markdown`. Choose the checks of each tier in the script. Exit nonzero for a tier
+   call, with `markdown`, when only Markdown changed; when another file changed, it runs the full
+   build with `default`. Choose the checks of each tier in the script. Exit nonzero for a tier
    you do not know, and when a check fails, so the build fails too.
 3. Test utilities in the `after` call of a full build. When the build made utilities,
    `$GAVEL_CHECK_BIN` is a folder with them there, and `PATH` starts with it. Every other call

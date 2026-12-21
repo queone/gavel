@@ -416,7 +416,11 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   a Go project with no Go files and in a DOC project, or the word after `-c` or `--check=`: a
   lower-case letter, then up to 31 lower-case letters, digits or hyphens. On Go, Rust and Swift,
   `--markdown` or `-m` makes only the `after` call, with `markdown`, after the Markdown checks, and
-  skips child builds.
+  skips child builds, when every changed path ends in `.md`. When another path changed, it prints
+  `==> Full build: <path> changed, and --markdown covers only Markdown` on standard output, naming
+  the first such path in Git's change list, then runs the full build with the tier `default`: both
+  calls, child builds, every step and, on Rust and Swift, the next prep command. The build settles
+  this once, after the script checks above and before its interrupt handling and any call.
 - The build exits 2, before any call, for a tier of another form, for `markdown` as a named tier,
   for a tier with `--markdown`, for a second tier, and for a tier in a project with no entry at
   `gavel/check.sh`. A call that exits nonzero stops the build with exit 1. No exit status of the
@@ -737,9 +741,10 @@ change and makes the decisions. A review exchange with another reviewer runs thr
 | 7 | Change stop | The agent has recorded approval, work and open items in the AC's Status section. The report names the release batch. Each reply ends with `Awaiting Package or rel.` while the change waits for release. The agent stops for the Director's review. | - |
 | 8 | `Package` or `rel` | `Package` prepares the release and stops. `rel` runs the whole release, including preparation. | - |
 
-The agent runs `./build.sh --markdown` when all changes since the last commit are Markdown.
-Otherwise the agent runs `./build.sh`, unless a full build passed and only the active AC changed
-since then. Release preparation requires a full build that covers the latest edit.
+The agent runs `./build.sh --markdown` when all changes since the last commit are Markdown; if
+another file changed, that run becomes the full build. Otherwise the agent runs `./build.sh`,
+unless a full build passed and only the active AC changed since then. Release preparation
+requires a full build that covers the latest edit.
 
 `parle guide` sets the round limits and says when to stop each exchange. The Director can request
 one extra exchange at any point with `consult`.

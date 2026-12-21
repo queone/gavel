@@ -4,6 +4,20 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.87.0
+
+Decisions:
+- `--markdown` names the first changed file that is not Markdown, then runs the full build with
+  the tier `default`. A month's audit found 27 refusals, each a wasted run.
+- Plain `./build.sh` stays the full build. The Director dropped automatic Markdown detection: each
+  review round found another way for it to skip tests.
+- `--markdown` stays: making every Markdown-only build full would cost up to about 1h 48m a month.
+- A named tier with `--markdown` still exits 2, and the full build before prep stays.
+
+Risks:
+- A `--markdown` run that falls back still never counts as release evidence, so an agent may run
+  a second full build before Package.
+
 ## v0.86.1
 
 Decisions:

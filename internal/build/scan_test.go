@@ -413,8 +413,8 @@ func childBuild(t *testing.T, dir string, env []string, path string) (string, st
 	return stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()
 }
 
-// A Rust or Swift --markdown build refuses a change to a file that is not
-// Markdown, before any check, and runs the Markdown checks on a Markdown-only
+// A Rust or Swift --markdown build names a changed file that is not Markdown
+// and runs the full build, and runs the Markdown checks on a Markdown-only
 // change.
 func TestMarkdownStacks(t *testing.T) {
 	t.Parallel()
@@ -431,10 +431,13 @@ func TestMarkdownStacks(t *testing.T) {
 				t.Fatalf("Markdown-only change: exit %d:\n%s%s", code, out, errOut)
 			}
 			for name := range manifest {
+				// The full build then stops at once on the missing cargo or
+				// swift, so no real toolchain runs.
 				writeFiles(t, dir, map[string]string{name: manifest[name] + "\n"})
-				out, errOut, code = scanRun(dir, scanEnv(), "--markdown")
-				want := "build: --markdown covers Markdown-only changes; " + name + " changed; run ./build.sh"
-				if code != 1 || !strings.Contains(errOut, want) || strings.Contains(out, scanHeader) {
+				out, errOut, code = scanRun(dir, scanEnv("PATH="+toolOnly(t, "git")), "--markdown")
+				want := "\n==> Full build: " + name + " changed, and --markdown covers only Markdown\n"
+				if code == 0 || !strings.HasPrefix(out, want) || strings.Contains(out, "Markdown checks only") ||
+					strings.Contains(errOut, "covers Markdown-only changes") {
 					t.Fatalf("%s changed: exit %d:\n%s%s", name, code, out, errOut)
 				}
 				writeFiles(t, dir, map[string]string{name: manifest[name]})
@@ -506,11 +509,13 @@ func TestMarkdownChangeLists(t *testing.T) {
 				if err := os.WriteFile(file, []byte("package pkg\n// changed\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				want = "pkg/source.go changed"
+				// The changed file sends the build to its full steps, which
+				// then stop on the locked folder; no Go toolchain runs.
+				want = "\n==> Full build: pkg/source.go changed, and --markdown covers only Markdown\n"
 			}
 			lockDir(t, filepath.Dir(file))
-			out, errOut, code := scanRun(dir, scanEnv(), "--markdown")
-			if code == 0 || !strings.Contains(errOut, want) || strings.Contains(out, scanClean) {
+			out, errOut, code := scanRun(dir, scanEnv("PATH="+toolOnly(t, "git")), "--markdown")
+			if code == 0 || !strings.Contains(out+errOut, want) || strings.Contains(out, "Markdown checks only") {
 				t.Fatalf("exit %d:\n%s%s", code, out, errOut)
 			}
 			if tracked {
@@ -548,7 +553,10 @@ func TestMarkdownChangeLists(t *testing.T) {
 				t.Fatalf("other warning: exit %d:\n%s%s", code, out, errOut)
 			}
 			writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n// changed\n"})
-			if out, errOut, code := scanRun(dir, scanEnv(), "-m"); code == 0 || !strings.Contains(errOut, "covers Markdown-only changes") {
+			// The full build skips the Go steps with no Go file, and passes.
+			const fallback = "\n==> Full build: go.mod changed, and --markdown covers only Markdown\n"
+			if out, errOut, code := scanRun(dir, scanEnv(), "-m"); code != 0 || !strings.HasPrefix(out, fallback) ||
+				!strings.Contains(out, "no .go files yet") || strings.Contains(out, "Markdown checks only") {
 				t.Fatalf("code change: exit %d:\n%s%s", code, out, errOut)
 			}
 		})

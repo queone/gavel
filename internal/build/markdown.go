@@ -13,21 +13,32 @@ import (
 	"strings"
 )
 
-// markdownRun runs only the Markdown checks for a Markdown-only change set;
-// it is never Package evidence.
-func (b *builder) markdownRun() error {
+// markdownMode settles a --markdown build: it stays Markdown-only while
+// every change since the last commit is a .md file. A change to any other
+// file prints one line that names the first such path, and the build falls
+// back to its full steps. Outside Git, or on a failed listing, it stays
+// Markdown-only with the error, which markdownRun's place in the build
+// reports.
+func (b *builder) markdownMode() (bool, error) {
 	if !b.inWorkTree() {
-		return errors.New("build: --markdown needs a Git work tree; run ./build.sh")
+		return true, errors.New("build: --markdown needs a Git work tree; run ./build.sh")
 	}
 	changes, err := b.changeSet()
 	if err != nil {
-		return errors.New("build: --markdown could not list the changed files; check Git diagnostics and file access, then retry")
+		return true, errors.New("build: --markdown could not list the changed files; check Git diagnostics and file access, then retry")
 	}
 	for path := range strings.SplitSeq(changes, "\n") {
 		if path != "" && !strings.HasSuffix(path, ".md") {
-			return fmt.Errorf("build: --markdown covers Markdown-only changes; %s changed; run ./build.sh", path)
+			fmt.Fprintf(b.stdout, "\n%s\n", b.yel7("==> Full build: "+path+" changed, and --markdown covers only Markdown"))
+			return false, nil
 		}
 	}
+	return true, nil
+}
+
+// markdownRun runs only the Markdown checks for a Markdown-only change set;
+// it is never Package evidence.
+func (b *builder) markdownRun() error {
 	fmt.Fprintf(b.stdout, "\n%s\n\n", b.yel7("==> Markdown checks only; run ./build.sh before Package"))
 	return b.markdownChecks()
 }

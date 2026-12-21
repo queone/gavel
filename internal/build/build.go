@@ -89,8 +89,10 @@ func (b *builder) main(version string, args []string) int {
 
 // build checks the project script before any child. A full build runs it
 // before the stack's first step, and every build after the last successful
-// one, with the tier: the named one, default, or markdown under --markdown.
-// Help, prep and release never come here.
+// one, with the tier: the named one, default, or markdown for a Markdown-only
+// --markdown build. A --markdown build that finds another changed file falls
+// back to the full build, with the tier default. Help, prep and release never
+// come here.
 func (b *builder) build(verbose, markdown bool, tier string) error {
 	// Only the after call names this run's utilities.
 	b.dropenv(checkBinVar)
@@ -103,6 +105,11 @@ func (b *builder) build(verbose, markdown bool, tier string) error {
 		if err := b.checkDirection(); err != nil {
 			return err
 		}
+	}
+	// Settle the mode once, before the signal trap and any call.
+	var modeErr error
+	if markdown {
+		markdown, modeErr = b.markdownMode()
 	}
 	if check || !markdown && b.stack != "doc" {
 		stop := b.trapSignals()
@@ -121,6 +128,8 @@ func (b *builder) build(verbose, markdown bool, tier string) error {
 	if err == nil {
 		begin := b.now()
 		switch {
+		case markdown && modeErr != nil:
+			err = modeErr
 		case markdown:
 			err = b.markdownRun()
 		case b.stack == "doc":
@@ -251,7 +260,7 @@ func (b *builder) usage() {
 	fmt.Fprintf(b.stdout, "%s %s\n", b.bold(b.whi5("Usage:")), "build [-v|--verbose] [-m|--markdown] [-c TIER|--check=TIER]")
 	for _, line := range [][2]string{
 		{"-v, --verbose", verboseHelp[b.stack]},
-		{"-m, --markdown", "run only the Markdown checks for a Markdown-only change"},
+		{"-m, --markdown", "run only the Markdown checks for a Markdown-only change, else the full build"},
 		{"-c, --check=TIER", tierHelp},
 		{"-h, -?, --help", "show this help"},
 	} {
@@ -261,7 +270,8 @@ func (b *builder) usage() {
 		}
 		fmt.Fprintf(b.stdout, "  %s%s%s\n", line[0], pad, line[1])
 	}
-	fmt.Fprint(b.stdout, "\n"+checkHelp+"--markdown runs only the second, with the tier markdown.\n")
+	fmt.Fprint(b.stdout, "\n"+checkHelp+"--markdown runs only the second, with the tier markdown, when only Markdown\n"+
+		"changed; when another file changed, it runs the full build with the tier default.\n")
 }
 
 // docArgs reads a DOC build's arguments, which take only a tier.

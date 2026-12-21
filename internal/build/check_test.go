@@ -120,12 +120,16 @@ func TestProjectCheck(t *testing.T) {
 					t.Fatalf("unexpected text after the last call: %q\n%s", after, out)
 				}
 			}
+			// lead is what comes before the before call: nothing, or the
+			// fallback line of a --markdown build.
+			lead := ""
 			full := func(tier, last string, args ...string) {
 				t.Helper()
 				out, errOut, code := checkBuild(dir, env, args...)
 				first, rest, began := strings.Cut(out, call("before", tier))
 				middle, after, ended := strings.Cut(rest, call("after", tier))
-				if code != 0 || !began || !ended || first != "" || !strings.Contains(middle, last) || strings.Count(out, "\nran ") != 2 {
+				if code != 0 || !began || !ended || first != lead || !strings.Contains(middle, last) || strings.Count(out, "\nran ") != 2 ||
+					strings.Contains(errOut, "covers Markdown-only") {
 					t.Fatalf("%v: exit %d:\n%s%s", args, code, out, errOut)
 				}
 				tail(out, after, stack == "rust" || stack == "swift")
@@ -146,11 +150,12 @@ func TestProjectCheck(t *testing.T) {
 					}
 					tail(out, after, false)
 				}
+				// A change outside Markdown makes --markdown name it and run the
+				// full build with the tier default.
 				writeFiles(t, dir, map[string]string{"notes.txt": "note\n"})
-				if out, errOut, code := checkBuild(dir, env, "-m"); code != 1 || strings.Contains(out, "\nran ") ||
-					!strings.Contains(errOut, "notes.txt changed") {
-					t.Fatalf("a change outside Markdown: exit %d:\n%s%s", code, out, errOut)
-				}
+				lead = "\n==> Full build: notes.txt changed, and --markdown covers only Markdown\n"
+				full("default", last, "-m")
+				lead = ""
 				if err := os.Remove(filepath.Join(dir, "notes.txt")); err != nil {
 					t.Fatal(err)
 				}
@@ -1106,6 +1111,27 @@ func TestProjectCheckChild(t *testing.T) {
 	if code != 0 || strings.Contains(out, "Build child") || strings.Count(out, "checked ") != 1 ||
 		!strings.Contains(out, "checked "+root+"/repo after markdown\n") {
 		t.Fatalf("markdown: exit %d:\n%s%s", code, out, errOut)
+	}
+	// A change to a file that is not Markdown sends --markdown to the full
+	// build: the child builds, and the after call gets this run's utilities.
+	putCheck(t, child, "#!/bin/sh\necho \"checked $(pwd -P) $*\"\n", 0o755)
+	// The after call names the folder only when it holds this build's
+	// three utilities.
+	putCheck(t, f.dir, "#!/bin/sh\necho \"checked $(pwd -P) $*\"\n[ \"$1\" = after ] || exit 0\n"+
+		"for name in alpha widget zeta; do test -x \"$GAVEL_CHECK_BIN/$name\" || exit 0; done\necho \"bin $GAVEL_CHECK_BIN\"\n", 0o755)
+	out, errOut, code = f.build(t, nil, "--markdown")
+	calls = calls[:0]
+	for line := range strings.Lines(out) {
+		if rest, ok := strings.CutPrefix(line, "checked "+root+"/"); ok {
+			calls = append(calls, strings.TrimSuffix(rest, "\n"))
+		}
+	}
+	want = []string{"repo before default", "child before default", "child after default", "repo after default"}
+	_, bin, _ = strings.Cut(out, "\nbin ")
+	bin, _, _ = strings.Cut(bin, "\n")
+	if code != 0 || !strings.HasPrefix(out, "\n==> Full build: gavel/check.sh changed, and --markdown covers only Markdown\n") ||
+		!slices.Equal(calls, want) || !filepath.IsAbs(bin) || bin == "/caller/value" {
+		t.Fatalf("fallback: exit %d, calls %q, bin %q:\n%s%s", code, calls, bin, out, errOut)
 	}
 }
 

@@ -353,8 +353,9 @@ func TestRustBuildRefusals(t *testing.T) {
 	})
 }
 
-// --markdown runs only for a Markdown-only change, the flags exit 2 on a
-// refused argument, and a failed Cargo step exits 1 and says why.
+// --markdown runs only the Markdown checks for a Markdown-only change and the
+// full build after another change, the flags exit 2 on a refused argument,
+// and a failed Cargo step exits 1 and says why.
 func TestRustBuildFlagsAndFailures(t *testing.T) {
 	t.Parallel()
 	f := newRustFix(t, "lib")
@@ -367,8 +368,11 @@ func TestRustBuildFlagsAndFailures(t *testing.T) {
 		t.Fatalf("plan fault passed: %d %s", code, errOut)
 	}
 	writeFiles(t, f.dir, map[string]string{"plan.md": planHead + "- IE1: Keep this.\n", "src/lib.rs": "pub fn other() {}\n"})
-	if _, errOut, code := f.build(t, nil, "-m"); code != 1 || !strings.Contains(errOut, "src/lib.rs changed") {
-		t.Fatalf("a .rs change passed --markdown: %d %s", code, errOut)
+	const fallback = "\n==> Full build: src/lib.rs changed, and --markdown covers only Markdown\n"
+	git(t, f.dir, "tag", "v0.1.0")
+	if out := f.pass(t, nil, "-m"); !strings.HasPrefix(out, fallback) || !strings.Contains(f.traced(t), "test") ||
+		!strings.Contains(out, "\nNext: ./build.sh prep ") || strings.Contains(out, "Markdown checks only") {
+		t.Fatalf("a .rs change: trace %q:\n%s", f.traced(t), out)
 	}
 	for _, arg := range []string{"sample", "refresh-validation-token", "-x"} {
 		if _, _, code := f.build(t, nil, arg); code != 2 {

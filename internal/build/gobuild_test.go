@@ -719,8 +719,9 @@ func TestGoBuildNoPackage(t *testing.T) {
 }
 
 // -m and --markdown run only the Markdown checks, for a Markdown-only change
-// in Git; any other change, a finding, a target name or a folder outside Git
-// stops them. An unsupported option exits 2 and names the flags.
+// in Git; any other change runs the full build, and a finding, a target name
+// or a folder outside Git stops them. An unsupported option exits 2 and names
+// the flags.
 func TestGoBuildMarkdownMode(t *testing.T) {
 	t.Parallel()
 	const notice = "==> Markdown checks only; run ./build.sh before Package"
@@ -762,8 +763,11 @@ func TestGoBuildMarkdownMode(t *testing.T) {
 			if code != tc.code {
 				t.Fatalf("exit %d, want %d:\n%s%s", code, tc.code, out, errOut)
 			}
-			if tc.changed != "" && !strings.Contains(errOut, "build: --markdown covers Markdown-only changes; "+tc.changed+" changed; run ./build.sh") {
-				t.Fatalf("the refusal does not name %s:\n%s", tc.changed, errOut)
+			// The fixture has no Go toolchain, so the full build it falls
+			// back to stops after the line that names the changed file.
+			if tc.changed != "" && (!strings.HasPrefix(out, "\n==> Full build: "+tc.changed+" changed, and --markdown covers only Markdown\n") ||
+				strings.Contains(out, notice)) {
+				t.Fatalf("the fallback does not name %s:\n%s%s", tc.changed, out, errOut)
 			}
 		})
 	}

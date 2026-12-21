@@ -290,8 +290,8 @@ func TestProjectCheckDocs(t *testing.T) {
 		}
 		for _, want := range []string{
 			"runs\n  `gavel/check.sh before TIER` ahead of its first step and `gavel/check.sh after TIER` after its last",
-			"`./build.sh --markdown` runs only the second",
-			"TIER is `default`, `markdown` under `--markdown`, or\n  the word after `-c` or `--check=`",
+			"a Markdown-only `./build.sh --markdown` runs only the second",
+			"TIER is `markdown` in that run, the\n  word after `-c` or `--check=`, or else `default`",
 			"The script chooses what each TIER runs.",
 			"\n- Only the `after` call of a full build that built a utility has `$GAVEL_CHECK_BIN`",
 			"in that call `PATH` starts with that folder",

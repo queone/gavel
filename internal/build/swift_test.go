@@ -554,8 +554,9 @@ func TestSwiftProductRefusals(t *testing.T) {
 	})
 }
 
-// AT4: --markdown runs only for a Markdown-only change, a product name or an
-// unknown flag exits 2, and -v adds --verbose to the build steps only.
+// AT4: --markdown runs only the Markdown checks for a Markdown-only change and
+// the full build after another change, a product name or an unknown flag
+// exits 2, and -v adds --verbose to the build steps only.
 func TestSwiftBuildFlags(t *testing.T) {
 	t.Parallel()
 	f := newSwiftFix(t, "bin")
@@ -563,9 +564,14 @@ func TestSwiftBuildFlags(t *testing.T) {
 	if out := f.pass(t, nil, "--markdown"); !strings.Contains(out, "Markdown checks only") || f.read(t, f.trace) != "" {
 		t.Fatalf("trace %q:\n%s", f.read(t, f.trace), out)
 	}
-	writeFiles(t, f.dir, map[string]string{"Sources/sample/main.swift": "print(1)\n"})
-	if _, errOut, code := f.build(t, nil, "-m"); code != 1 || !strings.Contains(errOut, "Sources/sample/main.swift changed") {
-		t.Fatalf("a .swift change passed --markdown: %d %s", code, errOut)
+	// A fixture of its own, since the full build runs swift and installs.
+	g := newSwiftFix(t, "bin")
+	git(t, g.dir, "tag", "v0.1.0")
+	writeFiles(t, g.dir, map[string]string{"notes.md": "notes\n", "Sources/sample/main.swift": "print(1)\n"})
+	const fallback = "\n==> Full build: Sources/sample/main.swift changed, and --markdown covers only Markdown\n"
+	if out := g.pass(t, nil, "-m"); !strings.HasPrefix(out, fallback) || !strings.Contains(g.read(t, g.trace), "\ntest\n") ||
+		!strings.Contains(out, "\nNext: ./build.sh prep ") || strings.Contains(out, "Markdown checks only") {
+		t.Fatalf("a .swift change: trace %q:\n%s", g.read(t, g.trace), out)
 	}
 	for _, args := range [][]string{{"sample"}, {"-v", "sample"}, {"-x"}, {"--"}} {
 		if _, _, code := f.build(t, nil, args...); code != 2 {
