@@ -4,6 +4,22 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.86.1
+
+Decisions:
+- `gavel`'s own build warns on a stale launcher pin and goes on to its tests. Only Package
+  can fix a stale pin, so failing there hid every later step.
+- Prep and its dry run stop on a stale pin, and on an untagged pin that is not the version
+  being prepared, so no release ships one.
+- A missing pin line, a shipped pin without its tag, and a file or commit Git cannot read
+  still fail the build: Package fixes none of them.
+
+Risks:
+- The compare reads the tag's copies only until the first change, so a missing Git object
+  after it goes unseen. Reading every copy costs a Git call per file.
+- The release command does not check the pin again: a tag deleted between prep and release
+  goes unseen.
+
 ## v0.86.0
 
 Decisions:

@@ -21,46 +21,96 @@ const indexPath = "internal/gavel/releases/index.json"
 var pinLine = regexp.MustCompile(`(?m)^_build_pin=(v[0-9]+\.[0-9]+\.[0-9]+)$`)
 
 // checkPin keeps the launcher's pin in step with the build code when gavel
-// builds itself. A pin with a tag must still describe the build code: the
-// non-test files under internal/build match that tag. A pin without a tag is
-// the next release, so it must be the newest version in the release index.
+// builds itself. A stale pin, which only Package can fix, prints a warning and
+// the build goes on to its tests; prep stops on it. Any other fault fails.
 func (b *builder) checkPin() error {
 	b.step("==> Check the launcher's gavel pin")
+	pin, tagged, stale, err := b.pinState()
+	switch {
+	case err != nil:
+		return fmt.Errorf("build: %v", err)
+	case stale != "":
+		fmt.Fprintf(b.stdout, "    warning: %s; prep stops until then.\n", stale)
+	case tagged:
+		fmt.Fprintf(b.stdout, "    _build_pin=%s; internal/build matches that tag.\n", pin)
+	default:
+		fmt.Fprintf(b.stdout, "    _build_pin=%s is the next release.\n", pin)
+	}
+	return nil
+}
+
+// prepPin stops gavel's prep of version, before any write, on every pin that
+// checkPin warns or fails on, and on an untagged pin that is not version.
+func (b *builder) prepPin(version string) error {
+	pin, tagged, stale, err := b.pinState()
+	switch {
+	case err != nil:
+		return b.fail("prep: %v", err)
+	case stale != "":
+		return b.fail("prep: %s", stale)
+	case !tagged && pin != version:
+		return b.fail("prep: _build_pin=%s is not the version being prepared, %s; move the pin to %s and write its release index entry",
+			pin, version, version)
+	}
+	return nil
+}
+
+// pinState reads the launcher's pin and whether its tag exists. A pin with a
+// tag must still describe the build code: the non-test files under
+// internal/build match that tag. A pin without a tag is the next release, so
+// it must be the newest version in the release index. stale names the fix for
+// a pin that breaks either rule; err reports a fault that Package cannot fix.
+func (b *builder) pinState() (pin string, tagged bool, stale string, err error) {
 	data, err := os.ReadFile(filepath.Join(b.dir, launcherMaster))
 	match := pinLine.FindSubmatch(data)
 	if err != nil || match == nil {
-		return fmt.Errorf("build: %s has no _build_pin=vX.Y.Z line; restore it", launcherMaster)
+		return "", false, "", fmt.Errorf("%s has no _build_pin=vX.Y.Z line; restore it", launcherMaster)
 	}
-	pin := string(match[1])
+	pin = string(match[1])
 	if b.run(b.command("git", "rev-parse", "-q", "--verify", "refs/tags/"+pin)) == nil {
 		changed, err := b.buildCodeChanged(pin)
 		if err != nil {
-			return err
+			return pin, true, "", err
 		}
 		if changed {
-			return fmt.Errorf("build: internal/build changed since %s; move _build_pin in %s to the shipping version and write its release index entry", pin, launcherMaster)
+			stale = fmt.Sprintf("internal/build changed since %s; move _build_pin in %s to the shipping version and write its release index entry", pin, launcherMaster)
 		}
-		fmt.Fprintf(b.stdout, "    _build_pin=%s; internal/build matches that tag.\n", pin)
-		return nil
+		return pin, true, stale, nil
 	}
 	// A pin in the last commit's index has shipped, or failed to ship, so a
-	// missing tag cannot mean the next release.
+	// missing tag cannot mean the next release. gavel always has a last
+	// commit. One with no index holds no pin; any other failure to read the
+	// index there fails the check.
 	show := b.command("git", "show", "HEAD:"+indexPath)
 	var committed bytes.Buffer
 	show.Stdout = &committed
 	var shipped map[string]json.RawMessage
-	if b.run(show) == nil && json.Unmarshal(committed.Bytes(), &shipped) == nil && shipped[pin] != nil {
-		return fmt.Errorf("build: _build_pin=%s is in the last commit's release index but has no tag here; fetch the tags, or after a failed release move the pin to the roll-forward version", pin)
+	if b.run(show) == nil {
+		if err := json.Unmarshal(committed.Bytes(), &shipped); err != nil {
+			return pin, false, "", fmt.Errorf("read the last commit's release index: %v", err)
+		}
+	} else {
+		// The index is absent only when Git can list the last commit's tree
+		// and finds no index there.
+		list := b.command("git", "ls-tree", "-r", "-z", "HEAD", "--", indexPath)
+		list.Env = b.with("GIT_LITERAL_PATHSPECS=1")
+		var out bytes.Buffer
+		list.Stdout = &out
+		if b.run(list) != nil || out.Len() > 0 {
+			return pin, false, "", fmt.Errorf("read the last commit's release index: git show HEAD:%s failed", indexPath)
+		}
+	}
+	if shipped[pin] != nil {
+		return pin, false, "", fmt.Errorf("_build_pin=%s is in the last commit's release index but has no tag here; fetch the tags, or after a failed release move the pin to the roll-forward version", pin)
 	}
 	newest, err := newestRelease(filepath.Join(b.dir, indexPath))
 	if err != nil {
-		return fmt.Errorf("build: read the release index: %v", err)
+		return pin, false, "", fmt.Errorf("read the release index: %v", err)
 	}
 	if newest != pin {
-		return fmt.Errorf("build: _build_pin=%s has no tag, so it must be the newest release index entry, %s; write the shipping version's entry or move the pin", pin, newest)
+		stale = fmt.Sprintf("_build_pin=%s has no tag, so it must be the newest release index entry, %s; write the shipping version's entry or move the pin", pin, newest)
 	}
-	fmt.Fprintf(b.stdout, "    _build_pin=%s is the next release.\n", pin)
-	return nil
+	return pin, false, stale, nil
 }
 
 // buildCodeChanged reports whether the non-test files under internal/build
@@ -69,22 +119,25 @@ func (b *builder) checkPin() error {
 // reads them.
 func (b *builder) buildCodeChanged(tag string) (bool, error) {
 	code := func(rel string) bool { return !strings.HasSuffix(rel, "_test.go") }
-	list := b.command("git", "ls-tree", "-r", "-z", "--name-only", tag, "--", "internal/build")
+	list := b.command("git", "ls-tree", "-r", "-z", tag, "--", "internal/build")
 	list.Env = b.with("GIT_LITERAL_PATHSPECS=1")
 	var out bytes.Buffer
 	list.Stdout = &out
 	if err := b.run(list); err != nil {
-		return false, fmt.Errorf("build: list internal/build at %s: %v", tag, err)
+		return false, fmt.Errorf("list internal/build at %s: %v", tag, err)
 	}
+	// tagged maps each file at tag to whether Git stores it as a link, so a
+	// link that replaces a file whose text is its target still counts.
 	tagged := map[string]bool{}
-	for rel := range strings.SplitSeq(strings.TrimSuffix(out.String(), "\x00"), "\x00") {
-		if rel != "" && code(rel) {
-			tagged[rel] = true
+	for entry := range strings.SplitSeq(strings.TrimSuffix(out.String(), "\x00"), "\x00") {
+		meta, rel, ok := strings.Cut(entry, "\t")
+		if ok && code(rel) {
+			tagged[rel] = strings.HasPrefix(meta, "120000 ")
 		}
 	}
 	changed := false
 	err := filepath.WalkDir(filepath.Join(b.dir, "internal", "build"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || changed || d.IsDir() {
+		if err != nil || d.IsDir() {
 			return err
 		}
 		rel, _ := filepath.Rel(b.dir, path)
@@ -92,7 +145,31 @@ func (b *builder) buildCodeChanged(tag string) (bool, error) {
 		if !code(rel) {
 			return nil
 		}
-		if !tagged[rel] {
+		// Git stores a link as its target path. Every file on disk is read,
+		// even after a change: one that cannot be read fails the check, since
+		// it is no stale pin and Package cannot fix it. The tag's copies are
+		// read only until the first change.
+		var data []byte
+		link := d.Type()&fs.ModeSymlink != 0
+		if !d.Type().IsRegular() && !link {
+			// A pipe or device could block the read.
+			return fmt.Errorf("%s is not a regular file", rel)
+		}
+		if link {
+			var target string
+			target, err = os.Readlink(path)
+			data = []byte(target)
+		} else {
+			data, err = os.ReadFile(path)
+		}
+		if err != nil {
+			return err
+		}
+		if changed {
+			return nil
+		}
+		wasLink, ok := tagged[rel]
+		if !ok || wasLink != link {
 			changed = true
 			return nil
 		}
@@ -103,20 +180,11 @@ func (b *builder) buildCodeChanged(tag string) (bool, error) {
 		if err := b.run(show); err != nil {
 			return fmt.Errorf("read %s at %s: %v", rel, tag, err)
 		}
-		// Git stores a link as its target path.
-		var data []byte
-		if d.Type()&fs.ModeSymlink != 0 {
-			var target string
-			target, err = os.Readlink(path)
-			data = []byte(target)
-		} else {
-			data, err = os.ReadFile(path)
-		}
-		changed = err != nil || !bytes.Equal(data, blob.Bytes())
+		changed = !bytes.Equal(data, blob.Bytes())
 		return nil
 	})
 	if err != nil {
-		return false, fmt.Errorf("build: compare internal/build with %s: %v", tag, err)
+		return false, fmt.Errorf("compare internal/build with %s: %v", tag, err)
 	}
 	return changed || len(tagged) > 0, nil
 }

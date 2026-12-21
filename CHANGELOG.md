@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.86.1 | gavel's build warns on a stale launcher pin; prep stops on it (AC86) |
 | 0.86.0 | Build and prep check no line width; history bullets take every line (AC85) |
 | 0.85.0 | Review reports follow parle's layout and time the whole review (AC84) |
 | 0.84.0 | ACs and design advice name the known solutions first (AC83) |

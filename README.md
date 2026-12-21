@@ -217,6 +217,6 @@ when that finds a change. Otherwise the root keeps its older version; an older v
 drift. Rerun the command after a later change to the root's shared text. The master keeps `vX.Y.Z`.
 In the same way, a release that changes the code under `internal/build` sets `_build_pin` in
 `canon/build.sh` to the shipping tag, so projects drift only when that code changes.
-The full build fails until you do. When such a release rolls forward, move the pin to the new version too.
+Until you do, the full build warns and prep stops. When such a release rolls forward, move the pin to the new version too.
 Run the full build from a checkout with all tags. Prep sets the binary version.
 A development build refuses writes if its embedded files differ from its version's fingerprints.

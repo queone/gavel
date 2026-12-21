@@ -3,6 +3,7 @@ package gavel
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -54,7 +55,32 @@ func TestGavelInstall(t *testing.T) {
 	writeBuildFixture(t, filepath.Join(dir, "plan.md"),
 		[]byte("# Plan\n\n## Ideas To Explore\n\nHighest IE number used: 3\n\n### Deferred\n\n### Open\n\n- IE3: Keep this idea.\n"), 0644)
 	writeBuildFixture(t, filepath.Join(dir, "gavel/ac29-fixture.md"), []byte("fixture\n"), 0644)
+	// Prep refuses a launcher pin that the last commit's index holds without
+	// a tag. A pin at the shipping version is the next release, so the
+	// baseline commit's index stops before that version, as it does before
+	// Package. An older pin gets its tag on the baseline commit, whose
+	// internal/build it describes.
+	index := filepath.Join(dir, "internal/gavel/releases/index.json")
+	full := mustRead(t, index)
+	var releases map[string]json.RawMessage
+	if err := json.Unmarshal(full, &releases); err != nil {
+		t.Fatal(err)
+	}
+	delete(releases, version)
+	earlier, err := json.Marshal(releases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeBuildFixture(t, index, earlier, 0644)
 	gitCommitAll(t, dir)
+	writeBuildFixture(t, index, full, 0644)
+	pin := regexp.MustCompile(`(?m)^_build_pin=(v[0-9.]+)$`).FindSubmatch(mustRead(t, filepath.Join(dir, "canon/build.sh")))
+	if pin == nil {
+		t.Fatal("canon/build.sh has no _build_pin line")
+	}
+	if string(pin[1]) != version {
+		gitFixture(t, dir, "tag", string(pin[1]))
+	}
 	// The fixture's own gavel, as its build.sh would launch it, preps the
 	// shipping version into programVersion and the usage line.
 	prepEnv := fixtureEnv("NO_COLOR=1", "GOFLAGS=-modcacherw", "GOWORK=off", "GOTOOLCHAIN=local")

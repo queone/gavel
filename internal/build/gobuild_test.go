@@ -42,7 +42,8 @@ exit 0
 // test exits 1 when FAKE_TEST_EVENTS or FAKE_TEST_ERROR is set, after it
 // prints the first on standard output and the second on standard error. A
 // built utility runs VERSION_FIXTURE for --version when
-// set, and its help sends TERM to the build when FAKE_HELP_SIGNAL is set.
+// set, and its help sends TERM to the build when FAKE_HELP_SIGNAL is set and
+// names FAKE_URL, when set, as its URL.
 const goBuildFake = `#!/bin/bash
 set -euo pipefail
 if [ "${1:-}" = mod ] && [ "${2:-}" = edit ]; then exec "$REAL_GO" "$@"; fi
@@ -119,7 +120,7 @@ build)
   # writes those that the utility reads into it.
   {
     printf '#!/bin/bash\n'
-    for v in PATH FAKE_TRACE VERSION_FIXTURE FAKE_HELP_SIGNAL PROBE_PIDS FINISH_PROBE; do
+    for v in PATH FAKE_TRACE VERSION_FIXTURE FAKE_HELP_SIGNAL PROBE_PIDS FINISH_PROBE FAKE_URL; do
       [ -z "${!v+x}" ] || printf 'export %s=%q\n' "$v" "${!v}"
     done
   } >"$output"
@@ -131,7 +132,7 @@ if [ "\${1:-}" = --version ]; then
   exit 0
 fi
 if [ -n "\${FAKE_HELP_SIGNAL:-}" ]; then kill -TERM "\$PPID"; sleep 5; fi
-printf '%s\n' '$target v$version' 'Fake $target utility' 'example.com/widget' '' 'Usage' '  $target [options]' '' 'Options' '  -h, -?, --help  show this help'
+printf '%s\n' '$target v$version' 'Fake $target utility' "\${FAKE_URL:-example.com/widget}" '' 'Usage' '  $target [options]' '' 'Options' '  -h, -?, --help  show this help'
 EOF
   chmod +x "$output"
   ;;
@@ -286,6 +287,42 @@ func TestGoBuildFixFailure(t *testing.T) {
 				}
 			}
 			f.noArtifacts(t)
+		})
+	}
+}
+
+// TestGoBuildStalePin is AT1 and AT2 of AC86: in gavel's own build, a stale
+// launcher pin prints its warning, and vet and the tests run; a pin that
+// Package cannot fix stops the build before vet.
+func TestGoBuildStalePin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, launcher, want string }{
+		{"stale", "#!/bin/sh\n_build_pin=v1.0.0\n",
+			"    warning: internal/build changed since v1.0.0; move _build_pin in canon/build.sh to the shipping version and write its release index entry; prep stops until then.\n"},
+		{"no pin line", "#!/bin/sh\n", "build: canon/build.sh has no _build_pin=vX.Y.Z line; restore it\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newGoBuildFix(t)
+			writeFiles(t, f.dir, map[string]string{"go.mod": "module " + Module + "\n\ngo 1.27.0\n",
+				"cmd/gavel/main.go": "package main\n\nconst programVersion = \"1.0.0\"\n\nfunc main() {}\n",
+				launcherMaster:      "#!/bin/sh\n_build_pin=v1.0.0\n", "internal/build/b.go": "package build\n",
+				indexPath: `{"v1.0.0": {}}` + "\n"})
+			git(t, f.dir, "init", "-q")
+			git(t, f.dir, "add", "-A")
+			git(t, f.dir, "commit", "-qm", "fixture")
+			git(t, f.dir, "tag", "v1.0.0")
+			writeFiles(t, f.dir, map[string]string{launcherMaster: tc.launcher, "internal/build/b.go": "package build\n\n// more\n"})
+			var stdout, stderr bytes.Buffer
+			b := newBuilder(f.dir, &stdout, &stderr)
+			b.env, b.color = append(slices.Clone(f.env), "FAKE_URL="+Module), false
+			code := b.main("v1.0.0", []string{worktree})
+			ran := strings.Contains(f.traced(), "\nvet ") && strings.Contains(f.traced(), "\ntest ") &&
+				strings.Contains(f.traced(), "\nstaticcheck ") && strings.Contains(f.traced(), "\nbuild ")
+			if tc.name == "stale" && (code != 0 || !strings.Contains(stdout.String(), tc.want) || !ran) ||
+				tc.name != "stale" && (code != 1 || stderr.String() != tc.want || strings.Contains(f.traced(), "\nvet ")) {
+				t.Fatalf("exit %d, vet and test ran %v:\n%s%s", code, ran, &stdout, &stderr)
+			}
 		})
 	}
 }

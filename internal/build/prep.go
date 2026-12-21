@@ -225,6 +225,12 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	if err := b.historyCheck(p.stripped); err != nil {
 		return err
 	}
+	// gavel's own build only warns on a stale launcher pin; prep stops.
+	if b.worktree {
+		if err := b.prepPin(p.version); err != nil {
+			return err
+		}
+	}
 	switch b.stack {
 	case "rust":
 		// The saved tree would hold a link, not the manifest, and prep may

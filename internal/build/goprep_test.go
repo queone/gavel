@@ -534,6 +534,45 @@ func TestGoPrepDryRun(t *testing.T) {
 	}
 }
 
+// TestGoPrepGavelPin is AT3 of AC86: in gavel's own repository, prep and its
+// dry run stop on a stale launcher pin with no write, and pass with a pin that
+// is the version being prepared.
+func TestGoPrepGavelPin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, pin, code, want string }{
+		{"stale code", "v0.1.0", "package build\n\n// more\n",
+			"prep: internal/build changed since v0.1.0; move _build_pin in canon/build.sh to the shipping version and write its release index entry\n"},
+		{"current pin", "v1.0.0", "package build\n\n// more\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newGoFix(t, "module "+Module+"\n\ngo 1.22\n", "gavel")
+			writeFiles(t, f.dir, map[string]string{launcherMaster: "#!/bin/sh\n_build_pin=v0.1.0\n",
+				"internal/build/b.go": "package build\n", indexPath: `{"v0.1.0": {}}` + "\n"})
+			f.commitAll(t)
+			git(t, f.dir, "tag", "v0.1.0")
+			writeFiles(t, f.dir, map[string]string{launcherMaster: "#!/bin/sh\n_build_pin=" + tc.pin + "\n",
+				"internal/build/b.go": tc.code, indexPath: `{"v0.1.0": {}, "v1.0.0": {}}` + "\n"})
+			for _, args := range [][]string{{"-n", "v1.0.0", "ship"}, {"v1.0.0", "ship"}} {
+				before, objects := f.state(t), f.gitObjects(t)
+				var stdout, stderr bytes.Buffer
+				b := fixtureBuilder(f.dir, f.env, &stdout, &stderr)
+				b.stdin = strings.NewReader("")
+				code := b.main("v1.0.0", append([]string{worktree, "prep"}, args...))
+				if tc.want == "" {
+					if code != 0 || stderr.Len() != 0 {
+						t.Fatalf("%v: exit %d:\n%s%s", args, code, &stdout, &stderr)
+					}
+					continue
+				}
+				if code != 1 || stderr.String() != tc.want || f.state(t) != before || !slices.Equal(f.gitObjects(t), objects) {
+					t.Fatalf("%v: exit %d:\n%s%s", args, code, &stdout, &stderr)
+				}
+			}
+		})
+	}
+}
+
 // TestGoPrepRestore fails prep after its first write. The restore command it
 // prints brings back every planned file, an unstaged edit included.
 func TestGoPrepRestore(t *testing.T) {

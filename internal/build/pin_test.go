@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -176,52 +177,136 @@ func TestCompilesForWindows(t *testing.T) {
 	}
 }
 
-// TestCheckPin passes a pin that still describes the build code, and fails
-// each way the code can change while the pin stays.
-func TestCheckPin(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		files map[string]string
-		setup func(t *testing.T, dir string)
-		want  string // "" passes
-	}{
-		{name: "unchanged"},
-		{name: "test file changed", files: map[string]string{"internal/build/b_test.go": "package build\n\n// more\n"}},
-		{name: "code changed", files: map[string]string{"internal/build/b.go": "package build\n\n// more\n"}, want: "internal/build changed since v1.0.0"},
-		{name: "untracked code", files: map[string]string{"internal/build/new.go": "package build\n"}, want: "internal/build changed since v1.0.0"},
-		{name: "manifest package code", files: map[string]string{"internal/build/manifest/new.go": "package manifest\n"}, want: "internal/build changed since v1.0.0"},
-		{name: "ignored code", files: map[string]string{".gitignore": "new.go\n", "internal/build/new.go": "package build\n"}, want: "internal/build changed since v1.0.0"},
-		{name: "next pin is the newest entry", files: map[string]string{
-			launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n",
-			indexPath:      `{"v1.0.0": {}, "v1.1.0": {}}` + "\n",
-		}},
-		{name: "next pin without its entry", files: map[string]string{
-			launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n"},
-			want: "_build_pin=v1.1.0 has no tag, so it must be the newest release index entry, v1.0.0"},
-		{name: "released pin without its tag", setup: func(t *testing.T, dir string) { git(t, dir, "tag", "-d", "v1.0.0") },
-			want: "_build_pin=v1.0.0 is in the last commit's release index but has no tag here"},
-		{name: "skipped edit", files: map[string]string{"internal/build/b.go": "package build\n\n// more\n"},
-			setup: func(t *testing.T, dir string) {
-				git(t, dir, "update-index", "--assume-unchanged", "internal/build/b.go")
-			},
-			want: "internal/build changed since v1.0.0"},
-		{name: "spaced index without its tag", files: map[string]string{indexPath: `{"v1.0.0" : {}}` + "\n"},
-			setup: func(t *testing.T, dir string) {
-				git(t, dir, "commit", "-qam", "spaced")
-				git(t, dir, "tag", "-d", "v1.0.0")
-			},
-			want: "_build_pin=v1.0.0 is in the last commit's release index but has no tag here"},
-		{name: "unchanged link", setup: func(t *testing.T, dir string) {
-			if err := os.Symlink("b.go", filepath.Join(dir, "internal/build/link.go")); err != nil {
+// The stale-pin warnings of the pin repository.
+const (
+	staleCode  = "internal/build changed since v1.0.0; move _build_pin in canon/build.sh to the shipping version and write its release index entry"
+	staleEntry = "_build_pin=v1.1.0 has no tag, so it must be the newest release index entry, v1.0.0; write the shipping version's entry or move the pin"
+	// shippedNoTag is the failure for a released pin whose tag is missing.
+	shippedNoTag = "_build_pin=v1.0.0 is in the last commit's release index but has no tag here; " +
+		"fetch the tags, or after a failed release move the pin to the roll-forward version"
+)
+
+// pinCases are the pin states of AC86: a stale pin warns, and every other
+// fault fails. warn and fail hold the message, or "" when the pin passes.
+var pinCases = []struct {
+	name       string
+	files      map[string]string
+	setup      func(t *testing.T, dir string)
+	warn, fail string
+}{
+	{name: "unchanged"},
+	{name: "test file changed", files: map[string]string{"internal/build/b_test.go": "package build\n\n// more\n"}},
+	{name: "code changed", files: map[string]string{"internal/build/b.go": "package build\n\n// more\n"}, warn: staleCode},
+	{name: "untracked code", files: map[string]string{"internal/build/new.go": "package build\n"}, warn: staleCode},
+	{name: "manifest package code", files: map[string]string{"internal/build/manifest/new.go": "package manifest\n"}, warn: staleCode},
+	{name: "ignored code", files: map[string]string{".gitignore": "new.go\n", "internal/build/new.go": "package build\n"}, warn: staleCode},
+	{name: "next pin is the newest entry", files: map[string]string{
+		launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n",
+		indexPath:      `{"v1.0.0": {}, "v1.1.0": {}}` + "\n",
+	}},
+	{name: "next pin without its entry", files: map[string]string{launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n"}, warn: staleEntry},
+	{name: "released pin without its tag", setup: func(t *testing.T, dir string) { git(t, dir, "tag", "-d", "v1.0.0") },
+		fail: shippedNoTag},
+	{name: "skipped edit", files: map[string]string{"internal/build/b.go": "package build\n\n// more\n"},
+		setup: func(t *testing.T, dir string) {
+			git(t, dir, "update-index", "--assume-unchanged", "internal/build/b.go")
+		},
+		warn: staleCode},
+	{name: "spaced index without its tag", files: map[string]string{indexPath: `{"v1.0.0" : {}}` + "\n"},
+		setup: func(t *testing.T, dir string) {
+			git(t, dir, "commit", "-qam", "spaced")
+			git(t, dir, "tag", "-d", "v1.0.0")
+		},
+		fail: shippedNoTag},
+	{name: "unchanged link", setup: func(t *testing.T, dir string) {
+		if err := os.Symlink("b.go", filepath.Join(dir, "internal/build/link.go")); err != nil {
+			t.Fatal(err)
+		}
+		git(t, dir, "add", "-A")
+		git(t, dir, "commit", "-qm", "link")
+		git(t, dir, "tag", "-f", "v1.0.0")
+	}},
+	{name: "link with the file's text as its target", setup: func(t *testing.T, dir string) {
+		writeFiles(t, dir, map[string]string{"internal/build/x.go": "x.txt"})
+		git(t, dir, "add", "-A")
+		git(t, dir, "commit", "-qm", "file")
+		git(t, dir, "tag", "-f", "v1.0.0")
+		path := filepath.Join(dir, "internal/build/x.go")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("x.txt", path); err != nil {
+			t.Fatal(err)
+		}
+	}, warn: staleCode},
+	{name: "no pin line", files: map[string]string{launcherMaster: "#!/bin/sh\n"}, fail: "canon/build.sh has no _build_pin=vX.Y.Z line; restore it"},
+	{name: "unreadable code", setup: func(t *testing.T, dir string) {
+		if os.Geteuid() == 0 {
+			t.Skip("root reads an unreadable file")
+		}
+		if err := os.Chmod(filepath.Join(dir, "internal/build/b.go"), 0); err != nil {
+			t.Fatal(err)
+		}
+	}, fail: "compare internal/build with v1.0.0: open " + "DIR/internal/build/b.go: permission denied"},
+	{name: "unreadable code after a change", files: map[string]string{"internal/build/a.go": "package build\n"},
+		setup: func(t *testing.T, dir string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root reads an unreadable file")
+			}
+			if err := os.Chmod(filepath.Join(dir, "internal/build/b.go"), 0); err != nil {
 				t.Fatal(err)
 			}
-			git(t, dir, "add", "-A")
-			git(t, dir, "commit", "-qm", "link")
-			git(t, dir, "tag", "-f", "v1.0.0")
-		}},
-		{name: "no pin line", files: map[string]string{launcherMaster: "#!/bin/sh\n"}, want: "has no _build_pin=vX.Y.Z line"},
-	} {
+		}, fail: "compare internal/build with v1.0.0: open " + "DIR/internal/build/b.go: permission denied"},
+	{name: "unreadable committed index", setup: func(t *testing.T, dir string) {
+		writeFiles(t, dir, map[string]string{indexPath: "{"})
+		git(t, dir, "commit", "-qam", "broken index")
+		git(t, dir, "tag", "-d", "v1.0.0")
+		writeFiles(t, dir, map[string]string{indexPath: `{"v1.0.0": {}}` + "\n"})
+	}, fail: "read the last commit's release index: unexpected end of JSON input"},
+	{name: "missing committed index object", setup: func(t *testing.T, dir string) {
+		git(t, dir, "tag", "-d", "v1.0.0")
+		blob := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD:"+indexPath))
+		if err := os.Remove(filepath.Join(dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
+			t.Fatal(err)
+		}
+	}, fail: "read the last commit's release index: git show HEAD:internal/gavel/releases/index.json failed"},
+	{name: "pipe after a change", files: map[string]string{"internal/build/a.go": "package build\n"},
+		setup: func(t *testing.T, dir string) {
+			if err := syscall.Mkfifo(filepath.Join(dir, "internal/build/c.go"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, fail: "compare internal/build with v1.0.0: internal/build/c.go is not a regular file"},
+	{name: "unreadable HEAD", setup: func(t *testing.T, dir string) {
+		git(t, dir, "tag", "-d", "v1.0.0")
+		git(t, dir, "update-ref", "-d", "HEAD")
+	}, fail: "read the last commit's release index: git show HEAD:internal/gavel/releases/index.json failed"},
+	{name: "missing committed tree", setup: func(t *testing.T, dir string) {
+		git(t, dir, "tag", "-d", "v1.0.0")
+		tree := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD:internal/gavel"))
+		if err := os.Remove(filepath.Join(dir, ".git", "objects", tree[:2], tree[2:])); err != nil {
+			t.Fatal(err)
+		}
+	}, fail: "read the last commit's release index: git show HEAD:internal/gavel/releases/index.json failed"},
+}
+
+// gitOutput runs git in dir and returns its standard output.
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir, cmd.Env = dir, fixtureEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
+}
+
+// TestCheckPin passes a pin that still describes the build code, warns and
+// goes on for each way the code or the pin can be stale, and fails on every
+// other fault.
+func TestCheckPin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range pinCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := pinRepo(t)
@@ -232,12 +317,60 @@ func TestCheckPin(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			b := newBuilder(dir, &stdout, &stderr)
 			err := b.checkPin()
+			warning := "    warning: " + tc.warn + "; prep stops until then.\n"
 			switch {
-			case tc.want == "" && err != nil:
+			case tc.fail != "":
+				if want := "build: " + strings.ReplaceAll(tc.fail, "DIR", dir); err == nil || err.Error() != want {
+					t.Fatalf("got %v, want %q", err, want)
+				}
+			case err != nil:
 				t.Fatalf("failed: %v\n%s", err, stderr.String())
-			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
-				t.Fatalf("got %v, want an error with %q", err, tc.want)
+			case tc.warn != "" && !strings.HasSuffix(stdout.String(), warning):
+				t.Fatalf("no warning %q:\n%s", warning, stdout.String())
+			case tc.warn == "" && strings.Contains(stdout.String(), "warning"):
+				t.Fatalf("a current pin warned:\n%s", stdout.String())
 			}
 		})
+	}
+}
+
+// TestPrepPin stops gavel's prep on every pin that the build warns or fails
+// on, and on an untagged pin that is not the version being prepared.
+func TestPrepPin(t *testing.T) {
+	t.Parallel()
+	for _, tc := range pinCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := pinRepo(t)
+			writeFiles(t, dir, tc.files)
+			if tc.setup != nil {
+				tc.setup(t, dir)
+			}
+			var stdout, stderr bytes.Buffer
+			b := newBuilder(dir, &stdout, &stderr)
+			b.color = false
+			version := "v1.0.0"
+			if strings.Contains(tc.name, "next pin") {
+				version = "v1.1.0"
+			}
+			want := "prep: " + strings.ReplaceAll(tc.warn+tc.fail, "DIR", dir) + "\n"
+			if err := b.prepPin(version); tc.warn+tc.fail == "" && (err != nil || stderr.Len() != 0) ||
+				tc.warn+tc.fail != "" && (err == nil || stderr.String() != want) {
+				t.Fatalf("got %v:\n%s", err, stderr.String())
+			}
+		})
+	}
+	// An untagged pin below or above the prepared version stops prep.
+	for _, version := range []string{"v1.2.0", "v1.0.1"} {
+		dir := pinRepo(t)
+		writeFiles(t, dir, map[string]string{launcherMaster: "#!/bin/sh\n_build_pin=v1.1.0\n", indexPath: `{"v1.0.0": {}, "v1.1.0": {}}` + "\n"})
+		var stderr bytes.Buffer
+		b := newBuilder(dir, &bytes.Buffer{}, &stderr)
+		b.color = false
+		want := "prep: _build_pin=v1.1.0 is not the version being prepared, " + version + "; move the pin to " + version +
+			" and write its release index entry\n"
+		if err := b.prepPin(version); err == nil || stderr.String() != want {
+			t.Fatalf("%s: got %v:\n%s", version, err, stderr.String())
+		}
 	}
 }

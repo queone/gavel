@@ -331,8 +331,17 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - The pin moves only in a release that changes the code under `internal/build`. When `gavel`
   builds itself, the step "Check the launcher's gavel pin" reads the pin from `canon/build.sh`. If
   that tag exists, the non-test files under `internal/build`, untracked and ignored ones too,
-  must match it. A pin that the last commit's index holds must have its tag. Otherwise the pin
-  must equal the newest release in the index. `internal/build` imports only the standard
+  must match it, in bytes and in file or link type. A pin that the last commit's index holds
+  must have its tag. Otherwise the pin
+  must equal the newest release in the index. A pin that breaks either rule is stale: only
+  Package fixes it, so the build prints a warning that names the fix and goes on to vet and
+  the tests. A missing pin line, a shipped pin without its tag, a file under
+  `internal/build` that the compare with a tagged pin cannot read on disk, even after a change,
+  or at the tag before the first change, a file there that is no regular file or link, and a
+  last commit, or its release index or tree, that Git
+  cannot read still fail the build. Prep and its dry run stop, before
+  any write, on each of these, and on an untagged pin that is not the version being
+  prepared. `internal/build` imports only the standard
   library and its own `manifest` package, which drift and update also call, so the check covers stack
   detection. The one line in `cmd/gavel/main.go` that calls `internal/build` is outside the check.
 - `gavel build` runs only on Unix systems, as `build.sh` does. `gavel` still compiles elsewhere.

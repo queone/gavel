@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 52
+Highest IE number used: 53
 
 ### Deferred
 
@@ -44,5 +44,11 @@ Highest IE number used: 52
   would fail with the option, and no mark exempts a test. Whether Swift Testing tests run
   in parallel by default is not yet checked. Deferred until a Swift project's test step is
   too slow: none is on record.
+
+- IE53: Have `gavel`'s prep move `_build_pin` and write the release index entry itself, so
+  Package needs no hand steps and the two project rules for them can go. Prep would then run
+  the index `go test`, adding seconds to every `gavel` prep, and its dry run and restore
+  command would have to cover the new writes. Deferred until a release misses either step:
+  both fail loudly today.
 
 ### Open
