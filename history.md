@@ -9,7 +9,7 @@ The full text up to v0.54.0, with the blocks that some bullets here refer to, is
 Decisions:
 - `--markdown` names the first changed file that is not Markdown, then runs the full build with
   the tier `default`. A month's audit found 27 refusals, each a wasted run.
-- Plain `./build.sh` stays the full build. The Director dropped automatic Markdown detection: each
+- Plain `./build.sh` stays the full build. Automatic Markdown detection is gone: each
   review round found another way for it to skip tests.
 - `--markdown` stays: making every Markdown-only build full would cost up to about 1h 48m a month.
 - A named tier with `--markdown` still exits 2, and the full build before prep stays.
@@ -76,7 +76,7 @@ Risks:
   two lookups in one run. Only another process changing the link during the run causes
   this.
 - "If none fits" can be read across all problems, and "say why" allows one blanket reason.
-  The Director chose the shorter text.
+  The shorter text stays.
 
 ## v0.83.0
 
@@ -127,7 +127,7 @@ Decisions:
   it.
 - Code spans never break; fenced code, headings, tables, quotes and labels are exempt.
 - The history check runs at prep only, so builds take no longer.
-- The Director started this before the planned week of 90 in chat ended.
+- This started before the planned week of 90 in chat ended.
 
 Risks:
 - Each adopter's next build fails until it refills its `plan.md` and any open AC.
@@ -217,7 +217,7 @@ Decisions:
   project, a document set the direction for twelve changes in a row. It sat in the root folder, in a
   file of its own, and git did not track it. It was lost, and later work drifted from it.
 - The rule has 12 words. A wording of 33 words kept a file of its own, with a link from `arch.md` and a
-  read before each plan; the Director found it too long. The short rule gives up such a file as the
+  read before each plan; it was too long. The short rule gives up such a file as the
   only home of direction. Git tracks `arch.md`, and the agent searches it before each plan, so the rule
   needs no link and no git command.
 - The rule is in the agreement, not in the plan template. The template shapes one plan, and direction
@@ -257,15 +257,15 @@ Decisions:
 - No build compares the root usage block with the help. A root `### Usage` section may hold other text,
   and a project that keeps the help there owns that test.
 - Nothing runs the tests on the files prep wrote. A test run in prep would make every prep as long as
-  the project's tests, and would reopen the decision that no prep runs a build. The Director chose to
-  leave both as they are.
+  the project's tests, and would reopen the decision that no prep runs a build. Both
+  stay as they are.
 - Every stack's Markdown checks refuse a starter blank, `<repository name>` or `<stack or platform>`,
   left in the root `README.md`, `arch.md` or `plan.md`. One project shipped with the starter title in
   its `plan.md`. So a new repository's first build fails until its blanks are filled (this last
   sentence replaced in v0.77.0).
 - The root README reader and the blank check read plain Markdown as the starters and the guides write
   it. Two review rounds found thirteen rarer forms, and no fix could cover every form without a
-  Markdown parser, which would be a new dependency. The Director put rarer forms out of scope.
+  Markdown parser, which would be a new dependency. Rarer forms are out of scope.
 
 Risks:
 - A test that fails only on the files prep wrote, for a cause other than the root usage line, still
@@ -322,8 +322,8 @@ Decisions:
   `git show v0.71.0:internal/gavel/steps.go`.
 - The plan idea on moving each Govna repository is closed. Its note on `suspend` left with it, since no
   trial asked for it.
-- `README.md` presents `gavel` as its own project. It opens with the Director's sentence, has a short
-  `## Why` section, and names Govna in one bullet. The Director approved the opening and the Why text,
+- `README.md` presents `gavel` as its own project. It opens with one sentence, has a short
+  `## Why` section, and names Govna in one bullet. The opening and the Why text are settled,
   with no closing line.
 - The move guide, `## Moving from Govna`, left `README.md`, since no minimum of Govna mentions was
   reachable with it in place. It stays in `git show v0.71.0:README.md`. The refusal of a `govna` folder
@@ -762,7 +762,7 @@ Risks:
 ## v0.51.0
 
 Decisions:
-- Where the three shared stacks differed, the Director approved ten choices as written in the plan; the
+- Where the three shared stacks differed, ten choices follow the plan as written; the
   bullets above state each result.
 - The tag check still takes any failed lookup as "no tag". Git gives one status for an absent tag and for
   one it cannot read, so a fix needs a new check.
@@ -1127,7 +1127,7 @@ Decisions:
 
 Risks:
 - No rule says which line ends a reply when one change waits for release and the next plan waits for
-  approval. The Director accepted this. A rule would need its own Plain session.
+  approval. A rule would need its own Plain session.
 
 ## v0.16.0
 
@@ -1145,7 +1145,7 @@ Decisions:
 ## v0.14.0
 
 Decisions:
-- The Director reopened the v0.10.0 decision. Updates now write into adopters, meeting the trigger
+- This reopens the v0.10.0 decision. Updates now write into adopters, meeting the trigger
   for a binary. The binary carries its release's canon and restores `--version`.
 - Govna's v0.88.0 reason still holds. Each repository runs its own Bash copy of `build.sh` so
   projects on different canon versions can use different build logic.
@@ -1163,26 +1163,26 @@ Decisions:
 ## v0.11.0
 
 Decisions:
-- The Director keeps the name `gavel`. This replaces the v0.4.0 decision to use `govna` if
+- The name stays `gavel`. This replaces the v0.4.0 decision to use `govna` if
   the shorter framework replaces Govna.
 - Adoption status stays private. Keep the adopter list outside the repository.
 
 ## v0.10.0
 
 Decisions:
-- The Director chose a read-only script and dropped the planned `render` and `--version` commands.
+- The tool is a read-only script, without the planned `render` and `--version` commands.
 - Keep the shared `build.sh` logic in Bash and copy it into each repository. Govna's v0.88.0
   reason still holds. One installed version would run the same logic for projects using
   different versions of the canon.
 - Build a binary only when a tool such as `copy` must write to adopters or the script grows
   past about 300 lines.
-- The Director accepts that a hand copy can erase local practices without causing drift.
+- A hand copy can erase local practices without causing drift.
   The adopter's diff shows the loss.
 
 ## v0.8.0
 
 Decisions:
-- The Director kept all twenty open gaps between `gavel` and Govna and added no rule to the canon.
+- All twenty open gaps between `gavel` and Govna stay, with no rule added to the canon.
   A safeguard must catch a real failure that would escape detection and cost more than the rule.
 - Existing rules cover reporting contradictions (07), recording decisions (21) and
   keeping build results current (26). The upkeep guide and a Plain session cover 08.
@@ -1196,14 +1196,14 @@ Decisions:
 ## v0.6.0
 
 Decisions:
-- On 2026-12-13 the Director kept plan review automatic. The Director judged all three
-  qualifying reviews worth their combined 6 minutes and 12 seconds.
+- Plan review stays automatic. All three
+  qualifying reviews were worth their combined 6 minutes and 12 seconds.
 - Three clean releases completed the proof. Each followed both reviews and both stops
   without needing a framework fix.
 - In the trial repo at v0.26.0, the review restored meaning lost in the help rewrite. All twelve
   changes survived to release.
-- In `gavel` v0.4.0, the review caught a conflict with the history format. The Director
-  chose to record settled decisions in release entries and keep proof records in the plan
+- In `gavel` v0.4.0, the review caught a conflict with the history format. Settled
+  decisions went in release entries, and proof records stayed in the plan
   until this decision.
 - In `gavel` v0.5.0, the review caught a mismatch between the Go guide and the script's
   version checks. All five plan changes survived to release.
@@ -1220,11 +1220,11 @@ Decisions:
 ## v0.4.0
 
 Decisions:
-- On 2026-12-12 the Director chose to split the records during the proof, superseding the
+- The records split during the proof, superseding the
   proposal to wait.
 - Keep proof records in [the plan](plan.md) until the release that decides automatic plan review
   records the outcome here.
-- After nine trial releases, the Director chose on 2026-12-11 to
+- After nine trial releases, the next step was to
   shorten the whole framework before deciding whether to replace Govna.
 - Keep the name `govna` if the shorter framework replaces it.
 - Keep trial rules out of Govna's full contract for now.

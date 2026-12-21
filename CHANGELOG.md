@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.87.1 | Remove notes on who made each decision from history |
 | 0.87.0 | A --markdown build runs the full build after a non-Markdown change (AC87) |
 | 0.86.1 | gavel's build warns on a stale launcher pin; prep stops on it (AC86) |
 | 0.86.0 | Build and prep check no line width; history bullets take every line (AC85) |
