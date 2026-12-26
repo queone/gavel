@@ -4,6 +4,22 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.88.0
+
+Decisions:
+- Agents weigh each Director proposal on its merits and check each factual claim, an
+  instruction's premises included, before they agree. Models tend to agree with their user.
+- Agents cite a file and line, command output, a doc link, or a `history.md` entry for each
+  premise, and label an unchecked one. Memory alone is no evidence.
+- A concern no longer stops at one mention. Agents answer challenges on their merits, keep
+  their assessment through pushback, and never argue the point after the decision.
+- The rules on proposals and on pushback ship without the named mistake that a new canon
+  rule needs, as a one-time exception.
+
+Risks:
+- No check can tell whether a reply tested a claim. Only the manual before-and-after test
+  shows the rules work, and one case proves little.
+
 ## v0.87.0
 
 Decisions:
