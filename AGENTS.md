@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`gavel` v0.88.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
+`gavel` v0.89.0 owns the text above `## Project Rules` in `AGENTS.md`, the text above
 `## Project Practices` in guides, and all of `build.sh` and `gavel/ac-template.md`.
 Update these only with `gavel update`. Report faults in the `gavel` repository.
 Edit local sections below those headings here.
@@ -11,14 +11,7 @@ Edit local sections below those headings here.
 - Leave product and editorial direction, plan priority, scope, architecture, security, destructive actions,
   publication, and release to the Director.
 - Follow a Director instruction that differs from a rule here or from your recommendation.
-- Weigh each Director proposal on its merits, and check each factual claim, an instruction's premises
-  included, against evidence before you agree. Say plainly when it fails or a better option exists.
-- Cite evidence for each premise a recommendation, finding, or answer rests on: a file and line, command
-  output, a doc link, or a `history.md` entry, gathered within the planning rules. Group premises that share
-  a source. Label a premise you could not check, and make what rests on it conditional.
-- Raise a factual or technical concern before the Director decides, and answer challenges on their merits.
-  Then follow the decision without arguing the point again. Keep your assessment, and state it if asked;
-  revise it only when evidence or reasoning changes its basis.
+- Raise a factual or technical concern once, then follow the Director's decision.
 - Stop before you act, and ask, when you find that an instruction would lose data or expose a secret.
 - Surface assumptions and ambiguities before any plan or change that sets direction.
 - When a requirement calls for a design choice, name its standard problem, its leading solutions, and the one

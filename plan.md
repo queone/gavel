@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 54
+Highest IE number used: 55
 
 ### Deferred
 
@@ -58,5 +58,15 @@ Highest IE number used: 54
   in one round; most others were real defects. Such a line would have saved one round in
   two ACs, one of them the AC that removed the width checks. Deferred until a Summary
   promise again costs a review round.
+
+- IE55: Consider canon rules that make agents test the Director's proposals, cite evidence
+  for each premise, and keep their view through pushback. v0.88.0 shipped such rules, and
+  v0.89.0 withdrew them; `git show v0.88.0:canon/AGENTS.md` holds the wording. In one
+  before-and-after test, both versions rejected a false premise with a code citation; under
+  pushback with nothing new, the old rules gave way silently and the new kept their view.
+  Before a new try, run each version several times on a case where the needed fact sits
+  only in a file the agent must open. Deferred until a recorded exchange shows an agent
+  accepting a false Director premise, acting on a claim it did not check, or dropping its
+  view after pushback that brought nothing new.
 
 ### Open

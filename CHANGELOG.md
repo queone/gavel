@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.89.0 | Withdraw the v0.88.0 judgment rules; defer the idea as IE55 (AC89) |
 | 0.88.0 | Agents test the Director's proposals and cite evidence for claims (AC88) |
 | 0.87.1 | Remove notes on who made each decision from history |
 | 0.87.0 | A --markdown build runs the full build after a non-Markdown change (AC87) |
