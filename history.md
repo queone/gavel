@@ -4,6 +4,24 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.90.0
+
+Decisions:
+- Agents group defects by the promise they break, so a new name for the same failure
+  cannot reset the recurrence rule.
+- The recurrence rule moves from `## Consultation` to `## Changes`. It now covers builds,
+  tests, Director reports and direct changes, not only review findings.
+- A recurrence counts across reports and sessions when evidence shows it. An adopter's
+  agent patched one kind for hours, across reviews and Director reports.
+- Without proof of full coverage, the agent asks the Director for a design that removes
+  the kind, or a known limit.
+- Rounds still count per exchange. With the recurrence rule in place, a count across
+  exchanges adds little.
+
+Risks:
+- No check shows that an agent groups defects well. Only later sessions show whether
+  the rule stops repeated patching.
+
 ## v0.89.0
 
 Decisions:
