@@ -74,8 +74,3 @@ Highest IE number used: 58
   development guide to `AGENTS.md`. Deferred until a session or audit finds one.
 
 ### Open
-
-- IE58: Re-examine what v0.93.0 left open. The new release rule gives no retry step, so
-  a fixed finding could stay listed in its item. A reader could take "except what
-  `history.md` records" to cover only risks, or "one `plan.md` item" to mean one per
-  finding. The blind test checked the DOC rule only through the CODE rule's text.
