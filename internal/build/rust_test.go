@@ -239,7 +239,7 @@ func TestRustBuildSteps(t *testing.T) {
 			if kind == "bin" || kind == "mixed" {
 				want += "metadata\ninstall\n"
 			}
-			if f.traced(t) != want || strings.Contains(out, "token") || strings.Contains(out, "v3:") ||
+			if f.traced(t) != want ||
 				!strings.HasSuffix(out, "\nNext: ./build.sh prep v0.1.1 \"<release message>\"\n") {
 				t.Fatalf("trace %q:\n%s", f.traced(t), out)
 			}
@@ -374,7 +374,7 @@ func TestRustBuildFlagsAndFailures(t *testing.T) {
 		!strings.Contains(out, "\nNext: ./build.sh prep ") || strings.Contains(out, "Markdown checks only") {
 		t.Fatalf("a .rs change: trace %q:\n%s", f.traced(t), out)
 	}
-	for _, arg := range []string{"sample", "refresh-validation-token", "-x"} {
+	for _, arg := range []string{"-x"} {
 		if _, _, code := f.build(t, nil, arg); code != 2 {
 			t.Fatalf("%s exited %d", arg, code)
 		}
@@ -485,8 +485,8 @@ func TestRustInstallFolder(t *testing.T) {
 }
 
 // The Codex sandbox installs offline into a throwaway folder, even from a
-// release commit. The removed GAVEL_PREP_CARGO_TARGET_DIR no longer turns the
-// marker off or shares its folder.
+// release commit or a changed checkout with a Cargo home, and each build
+// uses one private Cargo target folder of its own.
 func TestRustSandbox(t *testing.T) {
 	t.Parallel()
 	f := newRustFix(t, "bin")
@@ -498,21 +498,46 @@ func TestRustSandbox(t *testing.T) {
 		!strings.Contains(out, "installed commands were not updated") || exists(f.cargoHome) || exists(f.private(t)) {
 		t.Fatalf("calls %q:\n%s", f.calls(t), out)
 	}
-	shared, err := os.MkdirTemp(t.TempDir(), "gavel-rust-target.")
-	if err != nil {
-		t.Fatal(err)
-	}
+	first := sandboxTarget(t, f.calls(t))
 	writeFiles(t, f.dir, map[string]string{"notes": "local\n"})
 	writeFiles(t, f.cargoHome, nil)
 	if err := os.Remove(f.args); err != nil {
 		t.Fatal(err)
 	}
-	out = f.pass(t, []string{"CODEX_SANDBOX=seatbelt", "GAVEL_PREP_CARGO_TARGET_DIR=" + shared})
-	entries, err := os.ReadDir(shared)
-	if !strings.Contains(out, "Codex sandbox") || err != nil || len(entries) != 0 || exists(f.private(t)) ||
-		strings.Contains(f.calls(t), shared) || !strings.Contains(f.calls(t), "/gavel-rust-target.") {
-		t.Fatalf("the variable dropped the sandbox or shared its folder:\n%s\n%s", out, f.calls(t))
+	out = f.pass(t, []string{"CODEX_SANDBOX=seatbelt"})
+	if !strings.Contains(out, "Codex sandbox") || exists(f.private(t)) {
+		t.Fatalf("a changed checkout dropped the sandbox:\n%s", out)
 	}
+	if second := sandboxTarget(t, f.calls(t)); second == first {
+		t.Fatalf("two builds shared the target folder %s", first)
+	}
+}
+
+// sandboxTarget returns the one Cargo target folder that every call of a
+// build names, and fails unless it is a gavel-rust-target. folder and each
+// clippy, test, build and install call names it.
+func sandboxTarget(t *testing.T, calls string) string {
+	t.Helper()
+	for line := range strings.SplitSeq(calls, "\n") {
+		for _, cmd := range []string{"[clippy]", "[test]", "[build]", "[install]"} {
+			if strings.HasPrefix(line, cmd) && !strings.Contains(line, "[--target-dir][") {
+				t.Fatalf("a call names no target folder: %q", line)
+			}
+		}
+	}
+	parts := strings.Split(calls, "[--target-dir][")[1:]
+	if len(parts) == 0 {
+		t.Fatalf("no call names a target folder:\n%s", calls)
+	}
+	var target string
+	for _, part := range parts {
+		dir, _, _ := strings.Cut(part, "]")
+		if target != "" && dir != target || !strings.HasPrefix(filepath.Base(dir), "gavel-rust-target.") {
+			t.Fatalf("calls name the target folders %q and %q:\n%s", target, dir, calls)
+		}
+		target = dir
+	}
+	return target
 }
 
 // The version probe refuses a failed, wrong, noisy or hanging --version.

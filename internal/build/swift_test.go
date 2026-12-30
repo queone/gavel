@@ -323,10 +323,6 @@ func TestSwiftBuildSteps(t *testing.T) {
 					t.Fatalf("no -warnings-as-errors in %q", line)
 				}
 			}
-			// The build ignores the removed prep variable.
-			if out := f.pass(t, []string{"GAVEL_SWIFT_PREP=1"}); !strings.Contains(out, "Next:") {
-				t.Fatalf("GAVEL_SWIFT_PREP hid the next step:\n%s", out)
-			}
 		})
 	}
 	t.Run("no tag", func(t *testing.T) {
@@ -390,20 +386,17 @@ func TestSwiftNextDeclared(t *testing.T) {
 	}
 }
 
-// A build with Package.resolved forces no resolved versions, with or
-// without the removed GAVEL_SWIFT_PREP.
+// A build with Package.resolved forces no resolved versions.
 func TestSwiftForcedVersions(t *testing.T) {
 	t.Parallel()
 	f := newSwiftFix(t, "two")
 	writeFiles(t, f.dir, map[string]string{"Package.resolved": "{}\n"})
 	git(t, f.dir, "add", "-A")
 	git(t, f.dir, "commit", "-qm", "resolved")
-	for _, extra := range [][]string{nil, {"GAVEL_SWIFT_PREP=1"}} {
-		writeFiles(t, filepath.Dir(f.dir), map[string]string{"args": ""})
-		f.pass(t, extra)
-		if strings.Contains(f.read(t, f.args), "--force-resolved-versions") {
-			t.Fatalf("%q: the build forced the versions:\n%s", extra, f.read(t, f.args))
-		}
+	writeFiles(t, filepath.Dir(f.dir), map[string]string{"args": ""})
+	f.pass(t, nil)
+	if strings.Contains(f.read(t, f.args), "--force-resolved-versions") {
+		t.Fatalf("the build forced the versions:\n%s", f.read(t, f.args))
 	}
 }
 
@@ -573,7 +566,7 @@ func TestSwiftBuildFlags(t *testing.T) {
 		!strings.Contains(out, "\nNext: ./build.sh prep ") || strings.Contains(out, "Markdown checks only") {
 		t.Fatalf("a .swift change: trace %q:\n%s", g.read(t, g.trace), out)
 	}
-	for _, args := range [][]string{{"sample"}, {"-v", "sample"}, {"-x"}, {"--"}} {
+	for _, args := range [][]string{{"-x"}, {"--"}} {
 		if _, _, code := f.build(t, nil, args...); code != 2 {
 			t.Fatalf("%v exited %d", args, code)
 		}
@@ -723,8 +716,7 @@ func TestSwiftInstallFolder(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		release bool
-	}{{"release commit", true}, {"changed file", false}, {"no tag", false}, {"moved during the build", false},
-		{"install variable", true}} {
+	}{{"release commit", true}, {"changed file", false}, {"no tag", false}, {"moved during the build", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSwiftFix(t, "two")
@@ -740,10 +732,6 @@ func TestSwiftInstallFolder(t *testing.T) {
 				writeFiles(t, f.dir, map[string]string{"notes": "local\n"})
 			case "moved during the build":
 				extra = []string{"MOVE_TAG=v1.2.4"}
-			case "install variable":
-				// The build ignores the removed GAVEL_SWIFT_INSTALL and installs
-				// the release commit.
-				extra = []string{"GAVEL_SWIFT_INSTALL=0"}
 			}
 			out := f.pass(t, extra)
 			private := f.private(t)
@@ -836,12 +824,6 @@ func TestSwiftSandbox(t *testing.T) {
 	if !strings.Contains(out, "==> Codex sandbox") || !strings.Contains(out, "not updated: "+filepath.Join(home, "swift-bin", "sample")) ||
 		!strings.Contains(out, "installed commands were not updated") || exists(f.binHome) || exists(f.private(t)) {
 		t.Fatalf("sandbox install:\n%s", out)
-	}
-	// The build ignores the removed GAVEL_SWIFT_PREP, which once dropped the marker.
-	writeFiles(t, filepath.Dir(f.dir), map[string]string{"args": ""})
-	out = f.pass(t, []string{"CODEX_SANDBOX=seatbelt", "GAVEL_SWIFT_PREP=1"})
-	if !strings.Contains(out, "Codex sandbox") || !strings.Contains(f.read(t, f.args), "--disable-sandbox") {
-		t.Fatalf("GAVEL_SWIFT_PREP dropped the sandbox:\n%s", out)
 	}
 }
 

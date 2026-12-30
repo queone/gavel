@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -167,27 +166,11 @@ func TestGavelInstall(t *testing.T) {
 	gavelCommand(t, env, swift, exe, 0, "update")
 	gavelCommand(t, env, swift, exe, 2, "init", "swift")
 	for stack, project := range map[string]string{"go": dst, "rust": rust, "swift": swift} {
-		if _, err := os.Lstat(filepath.Join(project, "govna")); !os.IsNotExist(err) {
-			t.Fatal(stack, "legacy folder")
-		}
 		if !bytes.Equal(mustRead(t, filepath.Join(project, ".gitignore")), mustRead(t, canonPath("stacks/"+stack+"/.gitignore"))) {
 			t.Fatal(stack, "starter")
 		}
 	}
 	gavelCommand(t, env, filepath.Join(dst, "gavel"), exe, 2, "init", "go")
-}
-
-func TestDriftScriptRetired(t *testing.T) {
-	t.Parallel()
-	legacy := "drift" + ".sh"
-	if _, err := os.Stat("../../" + legacy); !os.IsNotExist(err) {
-		t.Fatal(legacy)
-	}
-	for _, name := range []string{"README.md", "arch.md", "plan.md", "AGENTS.md", "internal/buildtest/harness_test.go", "canon/AGENTS.md", "canon/gavel/children.md"} {
-		if bytes.Contains(mustRead(t, "../../"+name), []byte(legacy)) {
-			t.Fatal(name)
-		}
-	}
 }
 
 func TestUpdateRules(t *testing.T) {
@@ -196,9 +179,6 @@ func TestUpdateRules(t *testing.T) {
 	agreement := text("AGENTS.md")
 	if !strings.Contains(agreement, "- Never name an adopter in a tracked file.") {
 		t.Error("missing adopter privacy rule")
-	}
-	if strings.Contains(agreement, "After a canon release, run `gavel drift --all`") {
-		t.Error("AGENTS.md still requires a post-release drift check")
 	}
 	readme := text("README.md")
 	for _, want := range []string{
@@ -221,22 +201,9 @@ func TestUpdateRules(t *testing.T) {
 			return err
 		}))
 	}
-	// The private list and the trim request left the docs.
 	for _, path := range []string{"README.md", "arch.md"} {
-		doc := text(path)
-		if !strings.Contains(doc, "finish by hand") {
+		if !strings.Contains(text(path), "finish by hand") {
 			t.Errorf("%s does not name the printed steps", path)
-		}
-		for _, old := range []string{"gavel update --all", "gavel update -a", "drift --all", "adopters.txt", "Trimming an older"} {
-			if strings.Contains(doc, old) {
-				t.Errorf("stale %q in %s", old, path)
-			}
-		}
-	}
-	if _, idea, ok := strings.Cut(text("plan.md"), "- IE8:"); ok {
-		idea, _, _ = strings.Cut(idea, "- IE")
-		if strings.Contains(idea, "next approved change plan") {
-			t.Fatal("stale update instruction")
 		}
 	}
 }

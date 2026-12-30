@@ -457,7 +457,7 @@ func TestGoFmt(t *testing.T) {
 }
 
 // TestColorOn checks when the build colors its output: GAVEL_FORCE_TTY=1
-// forces color on a pipe, and the retired GOVNA_FORCE_TTY does not.
+// forces color on a pipe.
 func TestColorOn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -467,7 +467,6 @@ func TestColorOn(t *testing.T) {
 	}{
 		{"forced", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "xterm-256color"}, true},
 		{"forced truecolor", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "xterm", "COLORTERM": "truecolor"}, true},
-		{"old name", map[string]string{"GOVNA_FORCE_TTY": "1", "TERM": "xterm-256color"}, false},
 		{"pipe", map[string]string{"TERM": "xterm-256color"}, false},
 		{"forced off", map[string]string{"GAVEL_FORCE_TTY": "0", "TERM": "xterm-256color"}, false},
 		{"no color", map[string]string{"GAVEL_FORCE_TTY": "1", "TERM": "xterm-256color", "NO_COLOR": "1"}, false},
@@ -483,13 +482,17 @@ func TestColorOn(t *testing.T) {
 	dir := scanRepo(t, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n"})
 	base := slices.DeleteFunc(scanEnv(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
-		return slices.Contains([]string{"NO_COLOR", "TERM", "COLORTERM", "GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"}, key)
+		return slices.Contains([]string{"NO_COLOR", "TERM", "COLORTERM", "GAVEL_FORCE_TTY"}, key)
 	})
-	for _, key := range []string{"GAVEL_FORCE_TTY", "GOVNA_FORCE_TTY"} {
-		out, errOut, code := childBuild(t, dir, append(slices.Clone(base), "TERM=xterm-256color", key+"=1", "GAVEL_GO_BUILD_CHILD_ARGS=--markdown"), "")
-		if code != 0 || !strings.Contains(out, "==> Markdown checks only") || strings.Contains(out, "\033[") != (key == "GAVEL_FORCE_TTY") ||
+	for _, force := range []bool{true, false} {
+		env := append(slices.Clone(base), "TERM=xterm-256color", "GAVEL_GO_BUILD_CHILD_ARGS=--markdown")
+		if force {
+			env = append(env, "GAVEL_FORCE_TTY=1")
+		}
+		out, errOut, code := childBuild(t, dir, env, "")
+		if code != 0 || !strings.Contains(out, "==> Markdown checks only") || strings.Contains(out, "\033[") != force ||
 			strings.Contains(errOut, "\033[") {
-			t.Errorf("%s=1: exit %d:\n%q%s", key, code, out, errOut)
+			t.Errorf("forced %v: exit %d:\n%q%s", force, code, out, errOut)
 		}
 	}
 }

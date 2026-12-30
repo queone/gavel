@@ -10,16 +10,13 @@ import (
 	"testing"
 )
 
-//gavel:serial it changes the environment and the working folder
+//gavel:serial it changes the working folder
 func TestSelection(t *testing.T) {
 	root := t.TempDir()
 	a := fresh(t, filepath.Join(root, "framework"), "go")
 	b := fresh(t, filepath.Join(root, "Rust project"), "rust")
 	put(t, a, "go.mod", "module github.com/queone/gavel\n")
 	put(t, b, "Cargo.toml", "")
-	config := filepath.Join(root, "config")
-	t.Setenv("XDG_CONFIG_HOME", config)
-	const list = "gavel/adopters.txt"
 	v := current(t)
 	call := func(want int, args ...string) string {
 		t.Helper()
@@ -29,33 +26,12 @@ func TestSelection(t *testing.T) {
 		}
 		return out.String()
 	}
-	t.Chdir(b)
-	call(2, "update", "--all")
-	call(2, "update", "--all", a)
 	t.Chdir(a)
 	must(t, os.Chmod(filepath.Join(b, script), 0644))
 	baseline(t, a, b)
 	call(0, "drift")
 	call(0, "update")
 	call(1, "drift", a, b)
-	// drift --all is gone. With no list, and with a valid list that names the
-	// drifted sibling, its one line is the whole output and nothing reads the list.
-	for _, data := range []string{"", "Rust project"} {
-		if data != "" {
-			put(t, config, list, data)
-		}
-		before := snapshot(t, root)
-		for _, flag := range []string{"--all", "-a"} {
-			var out, stderr bytes.Buffer
-			if got := Run(v, []string{"drift", flag}, &out, &stderr); got != 2 || out.Len() != 0 ||
-				stderr.String() != "gavel drift --all is gone; run gavel drift in each project\n" {
-				t.Fatalf("drift %s with list %q: %d %q %q", flag, data, got, out.String(), stderr.String())
-			}
-			call(2, "update", flag)
-			call(2, "update", flag, b)
-		}
-		unchanged(t, root, before)
-	}
 	call(0, "update", a, b)
 	must(t, os.Remove(filepath.Join(b, shared[3])))
 	before := snapshot(t, root)

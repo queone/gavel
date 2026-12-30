@@ -969,7 +969,6 @@ func TestPrepHistoryLimits(t *testing.T) {
 		return "prep: history.md v1.0.0: the bullet \"" + words(prefix, 5) + " ...\" has " + strconv.Itoa(n) +
 			" words; keep each bullet to 30 words or fewer\n"
 	}
-	long := strings.Repeat("longwords ", 20) + "end\n"
 	section := "prep: history.md v1.0.0: the section has 151 words; keep it to 150 words or fewer\n"
 	// fenced holds 6 words: "##" and y1, y2 and y3, "Risks:" and y4.
 	const fenced = "```\n## y1\n- y2 y3\nRisks:\ny4\n```\n"
@@ -1012,8 +1011,6 @@ func TestPrepHistoryLimits(t *testing.T) {
 		{"each boundary ends a bullet", head + "- " + words("a", 20) + "\n- " + words("b", 20) + "\nRisks:\n" + words("c", 20) +
 			"\n- " + words("d", 20) + "\n## v0.9.0\n\n" + words("e", 20) + "\n"},
 		{"30-word bullet around a fence", head + "- " + words("w", 15) + "\n```go\n" + words("x", 10) + "\n```\n" + words("y", 5) + "\n"},
-		{"long lines", head + "- " + long + "Risks:\n" + long},
-		{"long AC line", head + "- short\n"},
 		{"older section alone", "# demo History\n\n## v0.9.0\n\nDecisions:\n- " + words("w", 40) + "\n"},
 		{"no section", "# demo History\n"},
 		{"no history", ""},
@@ -1023,9 +1020,6 @@ func TestPrepHistoryLimits(t *testing.T) {
 			f := newPrepFix(t, false)
 			if tc.history != "" {
 				writeFiles(t, f.dir, map[string]string{"history.md": tc.history})
-			}
-			if tc.name == "long AC line" {
-				writeFiles(t, f.dir, map[string]string{"gavel/ac1-x.md": "# Example\n\n" + long})
 			}
 			for _, args := range [][]string{{"-n", "v1.0.0", "ship"}, {"v1.0.0", "ship"}} {
 				if out, errOut, code := f.prep(t, nil, args...); code != 0 || errOut != "" {

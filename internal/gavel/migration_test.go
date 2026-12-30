@@ -93,14 +93,6 @@ func TestGovnaMove(t *testing.T) {
 			write("README.md", "local starter")
 			write("plan.md", migrationPlanHeader+oldMigrationIdeas)
 			gitCommitAll(t, dir)
-			before := gitState(t, dir)
-			var out, stderr bytes.Buffer
-			if got := Run(shippingVersion(t), []string{"update", dir}, &out, &stderr); got != 2 || out.Len() != 0 || stderr.String() != formerLine(dir) {
-				t.Fatalf("update before the hand steps: %d %q %q", got, out.String(), stderr.String())
-			}
-			if gitState(t, dir) != before {
-				t.Fatal("changed Govna project")
-			}
 			if err := os.Rename(filepath.Join(dir, "govna"), filepath.Join(dir, "gavel")); err != nil {
 				t.Fatal(err)
 			}
@@ -124,7 +116,7 @@ func TestGovnaMove(t *testing.T) {
 					t.Fatal(path)
 				}
 			}
-			before = gitState(t, dir)
+			before := gitState(t, dir)
 			checkProject(t, dir, "drift", 0)
 			checkProject(t, dir, "update", 0)
 			if gitState(t, dir) != before {

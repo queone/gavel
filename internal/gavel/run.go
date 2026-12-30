@@ -220,21 +220,6 @@ func (r *run) project(dir, stack string) {
 	if !r.enter(dir, "parent") {
 		return
 	}
-	// The earlier guide folder comes before every other check of a root: the
-	// binary reads nothing in it, so it can say no more about the project.
-	old, found, err := formerEntry(dir)
-	switch {
-	case err != nil:
-		r.fail(err)
-		return
-	case found && r.command == "drift":
-		fmt.Fprintln(r.out, "drift", old)
-		r.status = max(r.status, 1)
-		return
-	case found:
-		r.fail(fmt.Errorf("%s: gavel reads no govna folder; for a project on Govna follow \"Moving from Govna\" in the README.md of gavel v0.71.0", old))
-		return
-	}
 	if err := guideFolder(dir); err != nil {
 		r.fail(err)
 		return
@@ -259,6 +244,7 @@ func (r *run) project(dir, stack string) {
 	}
 	if r.command == "init" || r.command == "update" {
 		// With a module path, init creates the manifest that it otherwise requires.
+		var err error
 		if r.module != "" {
 			err = checkNoModule(dir)
 		} else {
@@ -287,6 +273,7 @@ func (r *run) project(dir, stack string) {
 	// A documentation repository has no children, so its list is not read.
 	var dirs []string
 	if stack != doc {
+		var err error
 		dirs, err = children(dir)
 		if err != nil {
 			r.fail(err)
@@ -338,10 +325,6 @@ func (r *run) execute(args []string) {
 		}
 		r.project(root, args[0])
 	case "update", "drift":
-		if r.command == "drift" && (slices.Contains(args, "--all") || slices.Contains(args, "-a")) {
-			r.fail(errors.New("gavel drift --all is gone; run gavel drift in each project"))
-			return
-		}
 		if r.command == "drift" {
 			fmt.Fprintln(r.out, "Checking against gavel", Label(r.version))
 		}

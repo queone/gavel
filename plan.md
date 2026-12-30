@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 58
+Highest IE number used: 59
 
 ### Deferred
 
@@ -72,5 +72,11 @@ Highest IE number used: 58
 - IE57: Watch for tests whose only job is to prove that rejected or withdrawn behavior
   stays gone, written after v0.91.0. If one appears, move the v0.91.0 rule from the
   development guide to `AGENTS.md`. Deferred until a session or audit finds one.
+
+- IE59: Findings left open by v0.94.0, which removed the withdrawn-behavior tests.
+  `sandboxTarget` in `internal/build/rust_test.go` accepts only the `--target-dir PATH`
+  form, not `--target-dir=PATH`. `TestPlanLayoutStep` in `internal/build/scan_test.go`
+  passes if a build prints the layout pass line without checking. Deferred until either
+  test misses a real fault.
 
 ### Open

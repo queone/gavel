@@ -273,8 +273,7 @@ The binary embeds the canon for its own version. Each project runs its own Bash 
 different build logic. The release index holds SHA-256
 hashes by master path and tag, from v0.16.0, the first release with the guides in `gavel/`. A parent
 and its children must match the tag that the parent's `AGENTS.md` names. The binary reads no earlier
-release and no `govna` folder; [One command for a project](#one-command-for-a-project) says what each
-command does there. Compatibility with Govna ended with the rename of that folder.
+release. Compatibility with Govna ended when its `govna` folder became `gavel/`.
 Drift checks offline and writes nothing. Update is the one command for a project;
 [One command for a project](#one-command-for-a-project) holds its states.
 
@@ -655,13 +654,6 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   stack that the root manifest names, with each refusal of init. A file that it creates skips the Git
   checks. With no manifest it exits 2 and names `gavel init go <module-path>`, the commands that create a
   Rust or Swift manifest, and `gavel init doc`, since only that command starts a DOC project.
-- A root with an entry named `govna`, of any type, holds the earlier guide folder: Govna's, or that of a
-  `gavel` release before v0.16.0. The check follows no link. It comes after the checks of the root's
-  path (a folder, a Git root, one role in the run) and before every check of its files. `gavel update` and `gavel init` exit 2 there with one line that names the hand steps in
-  `README.md` at v0.71.0, the last release that holds them, and the run writes nothing in any root. `gavel drift` prints `drift ROOT/govna`, counts
-  exit 1, and checks nothing else in that root. The binary holds no Govna fingerprints, so it cannot
-  say more. A project on a release before v0.16.0 first updates with `gavel` v0.56.0, the last release
-  that moves the folder to `gavel/`.
 - A `gavel` entry that is a link or a file is refused with exit 2 by each command, so no write follows
   a link out of the root.
 - Any other root gets the update. Its `AGENTS.md` must name its release: update refuses one that names
@@ -679,9 +671,9 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   the one update that brings the rule, may stop after the run and ask. A test keeps the rule's
   quoted heading equal to the one that update prints.
 - `history.md` is the project's own file, and update never reads or writes it.
-- `gavel drift` prints no step. Each released build since v0.35.0 runs it for the drift notice, so its
-  output and exit status stay as they are. It refuses `--all` and `-a` with one line and exit 2, and
-  nothing reads a list of projects.
+- `gavel drift` prints no step. Each released build since v0.35.0 runs it with no argument for the drift
+  notice, so that call's output and exit status stay as they are. The one exception came in v0.94.0: a
+  root that holds a `govna` entry no longer prints `drift ROOT/govna`. Nothing reads a list of projects.
 
 ### The drift notice
 

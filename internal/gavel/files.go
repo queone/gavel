@@ -25,7 +25,6 @@ type catalog map[string]hashes
 const contract = "AGENTS.md"
 const registry = "gavel/children.txt"
 const currentFolder = "gavel"
-const formerFolder = "govna"
 
 // firstRead is the first release with the guides in gavel/. The binary reads
 // no earlier release, and the index holds none.

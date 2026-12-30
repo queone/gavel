@@ -4,11 +4,28 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.94.0
+
+Decisions:
+- Tests no longer prove that withdrawn behavior stays gone, by the v0.91.0 rule. Each
+  wider test keeps its checks of current behavior.
+- `gavel drift --all` and `-a` get the refusal of any option, since no project uses them.
+- gavel no longer refuses a root that holds a `govna` entry. Every project has left Govna,
+  and Govna is frozen.
+- The agent writes a change's item of open findings and risks at its report, so the
+  Director sees it before the release.
+- Before prep, the agent makes each change's item list exactly what is still open, so a
+  late finding stays and a fixed one goes.
+
+Risks:
+- A root that still holds a `govna` folder now gets an ordinary update, with no warning.
+- An agent may skip the item at the report; prep then writes it.
+
 ## v0.93.0
 
 Decisions:
 - Before prep, agents put each finding left unfixed and each residual risk in one
-  `plan.md` item. Prep deleted the AC, and its open findings were lost.
+  `plan.md` item. Prep deleted the AC, and its open findings were lost. (replaced in v0.94.0)
 - What `history.md` records stays out of the item, so no settled risk reopens.
 - The rule names no `plan.md` heading; the plan check keeps each item valid.
 - The release writes the item without asking; other follow-up ideas still wait for
@@ -412,11 +429,11 @@ Decisions:
   with no closing line.
 - The move guide, `## Moving from Govna`, left `README.md`, since no minimum of Govna mentions was
   reachable with it in place. It stays in `git show v0.71.0:README.md`. The refusal of a `govna` folder
-  stays, and its line now names the `README.md` of `gavel` v0.71.0.
+  stays, and its line now names the `README.md` of `gavel` v0.71.0. (replaced in v0.94.0)
 - The v0.71.0 paragraph that put the agreement's review rules before step 1 of the move left with the
   guide. The tagged guide still holds it.
 - The kept tests of the guide's text went with the guide. The test of a hand move stays, since it proves
-  the refusal and that a hand move leaves no drift.
+  the refusal and that a hand move leaves no drift. (replaced in v0.94.0)
 - Govna stays the reference for a canon rule, by the project rule in `AGENTS.md`.
 
 Risks:
@@ -743,8 +760,8 @@ Decisions:
   the hand steps. The check comes before every check of the root's files, even when the root also
   holds `gavel/`. The
   line names no route for a release before v0.16.0: that layout lived one day, and each agent in a Govna
-  project reads the line during its move. The binary still holds no Govna fingerprints.
-- `gavel drift` prints one `drift` line for such a root and checks nothing else there.
+  project reads the line during its move. The binary still holds no Govna fingerprints. (replaced in v0.94.0)
+- `gavel drift` prints one `drift` line for such a root and checks nothing else there. (replaced in v0.94.0)
 - Each release from v0.16.0 names itself in `AGENTS.md`. Update checks each shared file against that
   one release, and refuses an `AGENTS.md` that names none.
 - With no manifest, only a `build.sh` of a release from v0.16.0 names the stack. The v0.12.0 rule keeps

@@ -2,7 +2,6 @@ package gavel
 
 import (
 	"bytes"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,21 +9,8 @@ import (
 	"testing"
 )
 
-func TestSharedNames(t *testing.T) {
+func TestRootCopies(t *testing.T) {
 	t.Parallel()
-	const old = "govna"
-	err := filepath.WalkDir("../../canon", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if strings.Contains(strings.ToLower(path), old) || !d.IsDir() && bytes.Contains(bytes.ToLower(mustRead(t, path)), []byte(old)) {
-			t.Error("old name in master", path)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, path := range []string{"gavel/ac-template.md", "gavel/build-release.md", "gavel/development-guidelines.md", "build.sh"} {
 		master := path
 		if path == "build.sh" {
@@ -36,31 +22,6 @@ func TestSharedNames(t *testing.T) {
 	}
 	// The root follows the adopter policy: an older identity is clean until its shared text changes.
 	checkProject(t, "../..", "drift", 0)
-}
-
-func TestCurrentNames(t *testing.T) {
-	t.Parallel()
-	paths := gitFixtureOutput(t, "../..", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	stale := regexp.MustCompile("(?i)govna/|govna_|govna-children|## govna files|govna child repository")
-	for path := range strings.SplitSeq(string(paths), "\x00") {
-		if path == "" || strings.HasPrefix(path, "gavel/ac") && path != "gavel/ac-template.md" || strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		switch path {
-		case "history.md", "CHANGELOG.md", "internal/gavel/releases/index.json", "internal/gavel/files.go":
-			continue
-		}
-		b, err := os.ReadFile("../../" + path)
-		if os.IsNotExist(err) {
-			continue
-		} // An unstaged move still has its old index entry.
-		if err != nil {
-			t.Fatal(err)
-		}
-		if stale.MatchString(path) || stale.Match(b) {
-			t.Error("stale project reference", path)
-		}
-	}
 }
 
 func TestJobMap(t *testing.T) {
@@ -171,9 +132,6 @@ Parents and children | 63 64`
 
 func TestDocumentationLinks(t *testing.T) {
 	t.Parallel()
-	if _, err := os.Lstat("../../next-steps.md"); !os.IsNotExist(err) {
-		t.Fatal("old trial notes remain")
-	}
 	links := regexp.MustCompile(`\]\(([^)]+)\)`)
 	slug := regexp.MustCompile("[^a-z0-9 -]")
 	for _, path := range []string{"README.md", "arch.md", "history.md", "plan.md"} {
@@ -238,18 +196,6 @@ const migratedIdeas = `### Deferred
 - IE8: Show skipped files in the import report.
 `
 
-// The move guide left README.md after v0.71.0; the fixtures above still follow
-// its worked example.
-func TestMigrationExamples(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"README.md", "arch.md"} {
-		text := strings.ToLower(string(mustRead(t, "../../"+name)))
-		if strings.Contains(text, "updating an earlier gavel project") || strings.Contains(text, "updating-an-earlier-gavel-project") {
-			t.Errorf("%s still names the retired section", name)
-		}
-	}
-}
-
 // Make the two hand edits of the guide's worked example, using the AC that actually moved.
 func applyMigrationExample(t *testing.T, dir string) {
 	t.Helper()
@@ -284,8 +230,7 @@ func TestProjectCheckDocs(t *testing.T) {
 		build, _, _ := strings.Cut(guide, "\n## Pre-Release Checklist")
 		_, text, found := strings.Cut(build, "\n- Put the project's own automated checks")
 		text, _, whole := strings.Cut(text, "\n  Keep each check in the stack's own tests when those tests can cover it.\n")
-		if !found || !whole || strings.Count(guide, "`gavel/check.sh`") != 1 || strings.Count(text, "\n- ") != 2 ||
-			strings.Contains(guide, "with `full`") {
+		if !found || !whole || strings.Count(guide, "`gavel/check.sh`") != 1 || strings.Count(text, "\n- ") != 2 {
 			t.Errorf("%s lacks the project check rules", path)
 		}
 		for _, want := range []string{
@@ -312,10 +257,9 @@ func TestProjectCheckDocs(t *testing.T) {
 	doc := string(mustRead(t, canonPath("doc/AGENTS.md")))
 	_, changes, _ := strings.Cut(doc, "\n## Changes\n")
 	changes, _, _ = strings.Cut(changes, "\n## ")
-	if strings.Contains(doc, "Run the checks that `## Project Rules` names after each change") ||
-		!strings.Contains(changes, "After completing each change, run `./build.sh` if there is any entry at `gavel/check.sh`") ||
+	if !strings.Contains(changes, "After completing each change, run `./build.sh` if there is any entry at `gavel/check.sh`") ||
 		!strings.Contains(changes, "Run each check that `## Project Rules` requires for this change unless the build ran it") ||
-		!strings.Contains(changes, "an executable `gavel/check.sh`") || strings.Contains(doc, "with `full`") {
+		!strings.Contains(changes, "an executable `gavel/check.sh`") {
 		t.Fatal("DOC must run the build for a project script and keep any other required checks")
 	}
 	for _, want := range []string{

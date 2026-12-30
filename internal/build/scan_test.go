@@ -436,8 +436,7 @@ func TestMarkdownStacks(t *testing.T) {
 				writeFiles(t, dir, map[string]string{name: manifest[name] + "\n"})
 				out, errOut, code = scanRun(dir, scanEnv("PATH="+toolOnly(t, "git")), "--markdown")
 				want := "\n==> Full build: " + name + " changed, and --markdown covers only Markdown\n"
-				if code == 0 || !strings.HasPrefix(out, want) || strings.Contains(out, "Markdown checks only") ||
-					strings.Contains(errOut, "covers Markdown-only changes") {
+				if code == 0 || !strings.HasPrefix(out, want) || strings.Contains(out, "Markdown checks only") {
 					t.Fatalf("%s changed: exit %d:\n%s%s", name, code, out, errOut)
 				}
 				writeFiles(t, dir, map[string]string{name: manifest[name]})
@@ -673,16 +672,13 @@ func TestBareIDScanPlaces(t *testing.T) {
 	}
 }
 
-// TestNoWidthCheck is AT1 and AT2: the DOC build, a code build and its
-// --markdown run pass an AC and a plan.md that each hold a 200-character line
-// of plain prose, run no AC line step, and name the plan.md step for its
-// layout.
-func TestNoWidthCheck(t *testing.T) {
+// TestPlanLayoutStep checks that the DOC build, a code build and its
+// --markdown run each run the plan.md layout step.
+func TestPlanLayoutStep(t *testing.T) {
 	t.Parallel()
-	long := strings.Repeat("longwords ", 20) + "end"
 	files := map[string]string{
-		"gavel/ac1-x.md": "# AC1 Example\n\n" + long + "\n",
-		"plan.md":        "# widget Plan\n\n" + long + "\n\n## Ideas To Explore\n\nHighest IE number used: 0\n\n### Deferred\n\n### Open\n",
+		"gavel/ac1-x.md": "# AC1 Example\n\nPlain prose.\n",
+		"plan.md":        "# widget Plan\n\nPlain prose.\n\n## Ideas To Explore\n\nHighest IE number used: 0\n\n### Deferred\n\n### Open\n",
 	}
 	for _, mode := range []string{"doc", "code", "markdown"} {
 		t.Run(mode, func(t *testing.T) {
@@ -700,7 +696,7 @@ func TestNoWidthCheck(t *testing.T) {
 			}
 			writeFiles(t, dir, files)
 			out, errOut, code := scanRun(dir, scanEnv("GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), args...)
-			if code != 0 || strings.Contains(out, "Check AC line") || !strings.Contains(out, "\n==> Check plan.md layout\n    "+planPass+"\n") {
+			if code != 0 || !strings.Contains(out, "\n==> Check plan.md layout\n    "+planPass+"\n") {
 				t.Errorf("exit %d:\n%s%s", code, out, errOut)
 			}
 		})
@@ -866,13 +862,10 @@ func TestPlanCheck(t *testing.T) {
 	const ideas, tail = "# widget Plan\n\n## Ideas To Explore\n\n", "### Deferred\n\n### Open\n\n"
 	one, two := "Highest IE number used: 1\n\n", "Highest IE number used: 2\n\n"
 	committed := numberedPlan(3) + items
-	// prose puts a line of text above the ideas section, where any line may stand.
-	prose := func(text string) string { return strings.Replace(head, "## Ideas", text+"\n\n## Ideas", 1) }
 	badStart := func(line int, heading string) string {
 		return fmt.Sprintf(`plan.md:%d: line under %s does not start an IE item; start it with "- IE<N>: " or indent it to continue the item above`, line, heading)
 	}
-	// No line width is checked, so a long line of many words passes.
-	o80, long := strings.Repeat("o", 80), strings.Repeat("longwords ", 20)+"end"
+	o80 := strings.Repeat("o", 80)
 	starter, err := os.ReadFile("../../canon/starters/plan.md")
 	if err != nil {
 		t.Fatal(err)
@@ -887,8 +880,6 @@ func TestPlanCheck(t *testing.T) {
 		{"pointer only", head + "- IE1: x\n  → gavel/ac1-" + strings.Repeat("p", 110) + ".md\n", "", ""},
 		{"fenced line", head + "```\n" + strings.Repeat("f ", 55) + "f\n```\n", "", ""},
 		{"nested fence", head + "````\n```\n" + strings.Repeat("n ", 55) + "n\n````\n", "", ""},
-		{"long prose", prose(long), "", ""},
-		{"long item line", head + "- IE1: " + long + "\n", "", ""},
 		{"one blank line", numberedPlan(2) + "- IE1: One.\n\n- IE2: Two.\n", "", ""},
 		{"line and no item", numberedPlan(0), "", ""},
 		{"fenced items", numberedPlan(0) + "```\n- IE1: One.\n- IE1: Two.\nHighest IE number used: 9\n```\n", "", ""},

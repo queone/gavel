@@ -77,7 +77,7 @@ func (f *relFix) calls(t *testing.T) string {
 }
 
 // TestSwiftPrepRun prepares each release class with the Swift checks and no
-// build, refuses the removed build flags, and dry-runs with no swift call.
+// build, and dry-runs with no swift call.
 func TestSwiftPrepRun(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ tag, version, class string }{
@@ -113,16 +113,6 @@ func TestSwiftPrepRun(t *testing.T) {
 			}
 		})
 	}
-	t.Run("build flags", func(t *testing.T) {
-		t.Parallel()
-		f := newSwiftPrepFix(t)
-		for _, flag := range []string{"-B", "--no-build"} {
-			out, errOut, code := f.prep(t, nil, flag, "v1.0.0", "ship")
-			if code != 2 || out != "" || errOut != "unsupported prep option \""+flag+"\"\n" {
-				t.Fatalf("%s: exit %d:\n%s%s", flag, code, out, errOut)
-			}
-		}
-	})
 	t.Run("dry run", func(t *testing.T) {
 		t.Parallel()
 		f := newSwiftPrepFix(t)

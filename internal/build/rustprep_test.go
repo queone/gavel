@@ -95,8 +95,7 @@ func checkTarget(t *testing.T, calls string) string {
 }
 
 // TestRustPrepRun prepares a release: the version, the lockfile, the row, the
-// deletion and the report, with no build, whatever the removed token
-// variable says.
+// deletion and the report, with no build.
 func TestRustPrepRun(t *testing.T) {
 	t.Parallel()
 	report := func(f *relFix, version, message string) string {
@@ -107,7 +106,7 @@ func TestRustPrepRun(t *testing.T) {
 		t.Parallel()
 		f := newRustPrepFix(t, "lib")
 		writeFiles(t, f.dir, map[string]string{"gavel/ac1-one.md": "plan\n"})
-		out, errOut, code := f.prep(t, []string{"GAVEL_PREP_VALIDATION_TOKEN=v3:unborn:x"}, "v1.0.0", "ship (AC1)")
+		out, errOut, code := f.prep(t, nil, "v1.0.0", "ship (AC1)")
 		_, out, _ = strings.Cut(out, markdownPassed)
 		want := "prep: updated Cargo.toml [package].version to 1.0.0\nprep: refresh Cargo.lock\nprep: refresh Cargo.lock: passed\n" +
 			report(f, "v1.0.0", "ship (AC1)") + f.tree(t) + "\n"
@@ -434,9 +433,6 @@ func TestRustPrepArguments(t *testing.T) {
 		{"prep alone", []string{"prep"}, rustPrepHelp, "", 0},
 		{"prep help with more", []string{"prep", "-h", "v1.0.0", "ship"}, "", "help flags must be used by themselves\n", 2},
 		{"prep usage", []string{"prep", "-v", "v1.0.0"}, "", "usage: prep vX.Y.Z \"release message\"\n", 2},
-		{"token", []string{"prep", "-t", "v3:x", "v1.0.0", "ship"}, "", unsupported("-t"), 2},
-		{"long token", []string{"prep", "--validation-token", "v3:x", "v1.0.0", "ship"}, "", unsupported("--validation-token"), 2},
-		{"build flag", []string{"prep", "-B", "v1.0.0", "ship"}, "", unsupported("-B"), 2},
 		{"quote", []string{"prep", "-a\tb\\\"", "v1.0.0", "ship"}, "", unsupported(`-a\tb\\\"`), 2},
 		{"prep leading zero", []string{"prep", "v01.0.0", "ship"}, "", prepRule, 1},
 		{"release usage", []string{"v1.0.0"}, "", "usage: rel vX.Y.Z \"release message\" --tree=TREE [--yes|-y]\n", 2},

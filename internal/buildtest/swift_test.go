@@ -239,24 +239,18 @@ func TestSwiftBuild(t *testing.T) {
 	t.Parallel()
 	master := string(masterScript(t))
 	info, err := os.Stat(canonPath("build.sh"))
-	lower := strings.ToLower(master)
-	if err != nil || info.Mode()&0o111 == 0 || strings.Contains(master, "{{") || strings.Contains(master, "\nsource ") ||
-		strings.Contains(lower, "govna") || strings.Contains(lower, "governa") {
-		t.Fatal("expected standalone executable with gavel names")
+	if err != nil || info.Mode()&0o111 == 0 || strings.Contains(master, "{{") || strings.Contains(master, "\nsource ") {
+		t.Fatal("expected standalone executable")
 	}
 	if out, err := run(t, ".", "", "-n", canonPath("build.sh")); err != nil {
 		t.Fatalf("bash syntax: %v: %s", err, out)
 	}
 	guide := string(mustRead(t, canonPath("stacks/swift/gavel/development-guidelines.md")))
-	if !strings.Contains(guide, `let programVersion = "1.2.3"`) || strings.Contains(guide, "does not check a utility's") {
-		t.Fatal("guide must specify the declaration and remove the version exemption")
+	if !strings.Contains(guide, `let programVersion = "1.2.3"`) {
+		t.Fatal("guide must specify the declaration")
 	}
 	if !strings.Contains(string(mustRead(t, canonPath("stacks/swift/.gitignore"))), "\n.env\n") {
 		t.Fatal("ignore list lacks .env")
-	}
-	release := string(mustRead(t, canonPath("stacks/swift/gavel/build-release.md")))
-	if strings.Contains(release, "./build.sh <product>") || strings.Contains(release, "named products") {
-		t.Fatal("Swift guide still offers named builds")
 	}
 	dir := fakeSwift(t, "bin")
 	setVar(t, "PRODUCTS", "sample second")

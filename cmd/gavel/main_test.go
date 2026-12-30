@@ -25,7 +25,7 @@ func TestPlainHelp(t *testing.T) {
 			t.Fatal(part)
 		}
 	}
-	if strings.Count(plain, "\nExamples\n") != 1 || strings.Contains(plain, "\033") || strings.Contains(plain, "--all") || strings.Contains(plain, "-a,") {
+	if strings.Count(plain, "\nExamples\n") != 1 || strings.Contains(plain, "\033") {
 		t.Fatal(plain)
 	}
 }

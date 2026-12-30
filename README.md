@@ -63,9 +63,6 @@ waits for you.
   `arch.md` and `plan.md`. It leaves `<repository name>` when the folder's name holds a blank or a line
   break, or the root has no folder name; the build then fails until you fill it.
 - A root with a `gavel` agreement gets its shared files updated, as the paragraphs below say.
-- A root with an entry named `govna` is refused first, whatever else it holds. For a project on
-  Govna, follow the [hand steps at v0.71.0](https://github.com/queone/gavel/blob/v0.71.0/README.md#moving-from-govna),
-  with that tag in each step, then run `gavel update`.
 
 After a successful run, update prints `PATH: finish by hand:` and a numbered list for each root with a
 step left. After an install, the first step tells the agent to read the root's new `AGENTS.md` at once,

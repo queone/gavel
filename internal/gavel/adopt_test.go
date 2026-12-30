@@ -233,8 +233,6 @@ func TestInitGoModule(t *testing.T) {
 			[]string{"go", module}, "ROOT/.gitignore already exists\n"},
 		{"an agreement exists", func(dir string) { put(t, dir, contract, "mine\n") },
 			[]string{"go", module}, "ROOT/AGENTS.md already exists\n"},
-		{"an earlier guide folder", func(dir string) { must(t, os.Mkdir(filepath.Join(dir, "govna"), 0755)) },
-			[]string{"go", module}, "ROOT/govna: gavel reads no govna folder; "},
 		{"no Git root", func(dir string) { must(t, os.RemoveAll(filepath.Join(dir, ".git"))) },
 			[]string{"go", module}, "ROOT: expected Git root\n"},
 		{"empty path", func(string) {}, []string{"go", ""}, "invalid module path \"\"\n"},
@@ -318,7 +316,7 @@ func TestForeignAgreement(t *testing.T) {
 	put(t, dir, contract, "Another framework's rules.\n\n## Project Rules\n")
 	before := snapshot(t, dir)
 	status, out, stderr := runOut(t, "update", dir)
-	if status != 2 || out != "" || strings.Contains(stderr, "Govna") ||
+	if status != 2 || out != "" ||
 		!strings.Contains(stderr, filepath.Join(dir, contract)+": no matching released gavel file\n") {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
@@ -364,37 +362,18 @@ func TestUpdateBatch(t *testing.T) {
 	}
 }
 
-// TestNoHistoryStep checks that an older history.md, one with a label that
-// the release history format dropped, brings no step: update prints nothing
-// for it, and an install beside it prints its own two steps only.
+// TestUpdateLeavesHistory checks that update leaves a project's history.md
+// alone: it prints nothing and changes no file.
 //
 //gavel:serial it changes the working folder
-func TestNoHistoryStep(t *testing.T) {
-	const older = "# History\n\n## v0.2.0\n\nChanged:\n- A change.\n"
+func TestUpdateLeavesHistory(t *testing.T) {
 	adopted := fresh(t, t.TempDir(), "go")
-	put(t, adopted, "history.md", older)
+	put(t, adopted, "history.md", "# History\n\n## v0.2.0\n\nDecisions:\n- A choice.\n")
 	before := snapshot(t, adopted)
 	if status, out, stderr := runOut(t, "update", adopted); status != 0 || out != "" || stderr != "" {
 		t.Fatalf("update: %d %q %q", status, out, stderr)
 	}
 	unchanged(t, adopted, before)
-	// An update that installs prints the two install steps, and no third.
-	installed := repo(t, t.TempDir())
-	put(t, installed, "go.mod", "")
-	put(t, installed, "history.md", older)
-	if status, out, stderr := runOut(t, "update", installed); status != 0 || stderr != "" || out != printed(installed, installSteps...) {
-		t.Fatalf("installing update: %d %q %q", status, out, stderr)
-	}
-	// Init prints the same.
-	started := repo(t, t.TempDir())
-	put(t, started, "go.mod", "")
-	put(t, started, "history.md", older)
-	t.Chdir(started)
-	root, err := os.Getwd()
-	must(t, err)
-	if status, out, stderr := runOut(t, "init", "go"); status != 0 || stderr != "" || out != printed(root, installSteps...) {
-		t.Fatalf("init: %d %q %q", status, out, stderr)
-	}
 }
 
 //gavel:serial it changes the working folder
