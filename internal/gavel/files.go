@@ -26,8 +26,8 @@ const contract = "AGENTS.md"
 const registry = "gavel/children.txt"
 const currentFolder = "gavel"
 
-// firstRead is the first release with the guides in gavel/. The binary reads
-// no earlier release, and the index holds none.
+// firstRead is the first release with the guides in gavel/. Update refuses
+// an AGENTS.md that names an earlier one.
 const firstRead = "v0.16.0"
 
 const guide = "gavel/children.md"
@@ -187,19 +187,6 @@ func labelFrom(version string, info *debug.BuildInfo, ok bool) string {
 		}
 	}
 	return version
-}
-
-func (c catalog) known(version, before, key, s string) bool {
-	digest := hash(s)
-	if version != "" {
-		return c[version][key] == digest
-	}
-	for tag, files := range c {
-		if (before == "" || versionBefore(tag, before)) && files[key] == digest {
-			return true
-		}
-	}
-	return false
 }
 
 func installedVersion(prefix string) string {

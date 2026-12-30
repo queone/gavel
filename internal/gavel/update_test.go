@@ -30,7 +30,7 @@ func baseline(t *testing.T, dirs ...string) {
 	}
 }
 
-const olderTag = "v0.13.99"
+const olderTag = "v0.16.99"
 
 // Make a marked release that differs only in the requested files.
 func previous(t *testing.T, root, stack string, changes ...string) (string, string, catalog) {
@@ -117,7 +117,7 @@ func TestRealChanges(t *testing.T) {
 			dir, lib, c := previous(t, t.TempDir(), "go", name)
 			baseline(t, dir, lib)
 			other := fresh(t, t.TempDir(), "rust")
-			const otherTag = "v0.13.98"
+			const otherTag = "v0.16.98"
 			h, err := fingerprints(masters, otherTag)
 			must(t, err)
 			c[otherTag] = h
@@ -142,17 +142,27 @@ func TestRealChanges(t *testing.T) {
 	}
 }
 
+// An older version token alone is clean, even when that release's text
+// differed, since only the current render counts. A release before the
+// first one gavel reads, and one newer than the binary, are drift and block
+// the update.
+//
 //gavel:serial it changes the working folder
-func TestFalseIdentity(t *testing.T) {
+func TestOlderTokenAlone(t *testing.T) {
 	root := t.TempDir()
 	dir, lib, c := previous(t, root, "go")
 	baseline(t, dir, lib)
 	c[olderTag][guide] = hash("another release")
-	for _, tag := range []string{olderTag, "v0.0.999", "v9.0.0"} {
-		put(t, dir, contract, strings.Replace(get(t, "../../canon", contract), "vX.Y.Z", tag, 1))
+	c[olderTag][contract] = hash("another release")
+	for _, tc := range []struct {
+		tag          string
+		drift, write int
+	}{{olderTag, 0, 0}, {"v0.0.999", 1, 2}, {"v0.15.9", 1, 2}, {"v9.0.0", 1, 2}} {
+		put(t, dir, contract, strings.Replace(get(t, "../../canon", contract), "vX.Y.Z", tc.tag, 1))
+		fixtureGit(t, dir, "commit", "-qam", tc.tag)
 		before := snapshot(t, root)
-		c.invoke(t, 1, "drift", dir)
-		c.invoke(t, 2, "update", dir)
+		c.invoke(t, tc.drift, "drift", dir)
+		c.invoke(t, tc.write, "update", dir)
 		unchanged(t, root, before)
 	}
 }
@@ -297,4 +307,34 @@ func TestGitFileMode(t *testing.T) {
 	if installedVersion(get(t, dir, contract)) != olderTag {
 		t.Fatal("mode-only repair changed identity")
 	}
+}
+
+// gavel owns the text above each boundary, so update replaces an edit there,
+// in a parent and its child, even when no release ever held that text, and
+// keeps the text below.
+//
+//gavel:serial it changes the working folder
+func TestEditedOwnedText(t *testing.T) {
+	root := t.TempDir()
+	dir, lib, _ := previous(t, root, "go")
+	files := []struct{ dir, name string }{{dir, contract}, {dir, shared[1]}, {dir, script}, {lib, contract}, {lib, script}}
+	want := map[string]string{}
+	for _, f := range files {
+		path := filepath.Join(f.dir, f.name)
+		data := get(t, f.dir, f.name)
+		want[path] = strings.Replace(data, "`gavel` "+olderTag+" owns ", "`gavel` "+current(t)+" owns ", 1)
+		put(t, f.dir, f.name, "Edited line.\n"+data)
+	}
+	baseline(t, dir, lib)
+	invoke(t, 1, "drift", dir)
+	invoke(t, 0, "update", dir)
+	for path, data := range want {
+		if get(t, filepath.Dir(path), filepath.Base(path)) != data {
+			t.Fatal("edit not replaced, or local text lost:", path)
+		}
+	}
+	if !strings.HasSuffix(want[filepath.Join(dir, contract)], "local "+olderTag+"\n") {
+		t.Fatal("the fixture holds no local text")
+	}
+	invoke(t, 0, "drift", dir)
 }

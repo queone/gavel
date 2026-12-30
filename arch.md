@@ -155,8 +155,8 @@ timeout the build stops that group and names the utility.
 
 DOC uses the agreement, editing guide and four starters under `canon/doc/`, plus the shared
 `canon/gavel/ac-template.md` and `canon/build.sh`. It has no children. With no language manifest,
-`gavel update` identifies DOC by its script: a released DOC script, or the shared script that every stack
-has had since v0.48.0. Its build, run by `gavel build`, checks
+`gavel update` identifies DOC in a root with `AGENTS.md` by its guide, `gavel/editing-guidelines.md`.
+Its build, run by `gavel build`, checks
 Markdown and `plan.md`. Prep and the release, both in `gavel build`, take both `vX.Y.Z` and
 dated `vYY.MM.DDa` tags.
 
@@ -271,9 +271,12 @@ The local rules stay in `gavel`.
 The binary embeds the canon for its own version. Each project runs its own Bash copy of
 `build.sh`, and a Go project runs the `gavel build` its copy pins, so different releases can use
 different build logic. The release index holds SHA-256
-hashes by master path and tag, from v0.16.0, the first release with the guides in `gavel/`. A parent
-and its children must match the tag that the parent's `AGENTS.md` names. The binary reads no earlier
-release. Compatibility with Govna ended when its `govna` folder became `gavel/`.
+hashes by master path for the 10 newest releases, and for the release that `gavel`'s own `AGENTS.md`
+names while it is older. Update and drift compare a project only with the current release. `gavel`
+owns the text above each boundary, so update replaces an edit there in a parent and its children,
+and Git keeps the copy it recorded. Update refuses an `AGENTS.md` that names a release before
+v0.16.0, the first with the guides in `gavel/`. Compatibility with Govna ended when its `govna`
+folder became `gavel/`.
 Drift checks offline and writes nothing. Update is the one command for a project;
 [One command for a project](#one-command-for-a-project) holds its states.
 
@@ -316,9 +319,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   the command that creates it: `cargo init --lib --vcs none` or `swift package init --type empty`, which
   write no `.gitignore`. `gavel init go` with no module path refuses a root with no `go.mod` and names
   `gavel init go <module-path>`. Each also refuses a manifest of another stack, and `gavel init doc`
-  refuses any manifest. `gavel update` refuses a Go, Rust or Swift project from before v0.48.0 that has
-  no manifest, and prints the command that creates it. For Go that is `go mod init <module-path>`, since
-  init refuses a root with an agreement.
+  refuses any manifest. `gavel update` refuses a root with `AGENTS.md`, no manifest and no DOC guide,
+  since it cannot name the stack.
 - `gavel init go MODULE-PATH` creates `go.mod` itself. It makes every check of `gavel init go`, except
   that the root must hold no entry named `go.mod`, of any type. For a `go.mod` that is a manifest it
   names `gavel init go` with no module path. It refuses an empty module path and one that starts with
@@ -330,9 +332,10 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 - The pin moves only in a release that changes the code under `internal/build`. When `gavel`
   builds itself, the step "Check the launcher's gavel pin" reads the pin from `canon/build.sh`. If
   that tag exists, the non-test files under `internal/build`, untracked and ignored ones too,
-  must match it, in bytes and in file or link type. A pin that the last commit's index holds
-  must have its tag. Otherwise the pin
-  must equal the newest release in the index. A pin that breaks either rule is stale: only
+  must match it, in bytes and in file or link type. A pin at or below the newest entry in the
+  last commit's index has shipped, or failed to ship, and must have its tag; an older pin may have
+  left the index.
+  Otherwise the pin must equal the newest release in the index. A pin that breaks either rule is stale: only
   Package fixes it, so the build prints a warning that names the fix and goes on to vet and
   the tests. A missing pin line, a shipped pin without its tag, a file under
   `internal/build` that the compare with a tagged pin cannot read on disk, even after a change,
@@ -656,8 +659,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   Rust or Swift manifest, and `gavel init doc`, since only that command starts a DOC project.
 - A `gavel` entry that is a link or a file is refused with exit 2 by each command, so no write follows
   a link out of the root.
-- Any other root gets the update. Its `AGENTS.md` must name its release: update refuses one that names
-  none, as it refuses any unknown text.
+- Any other root gets the update. Its `AGENTS.md` must name a release from v0.16.0 on: update refuses
+  one that names none or an earlier one, and drift reports it.
 - After a run that exits 0, update prints `PATH: finish by hand:` and a numbered list for each root with
   a step left, and nothing for any other root. Two steps print only in the run that installs. The first
   tells the agent to read the root's new `AGENTS.md` at once and follow it for the rest of the session,

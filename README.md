@@ -97,9 +97,10 @@ and accept one or more paths instead. The binary uses its embedded canon offline
 Each update target and child must be a Git root. The binary checks every target before writing.
 It preserves local sections from the first exact heading
 through the end, skips starters and replaces whole files without local sections, including `build.sh`.
-A copy must match the release that its `AGENTS.md` names. Unknown bytes, missing files, downgrades and links in place
-of shared files block the update. Resolve differences in Git before trying again.
-An older identity alone is clean when all shared files match both releases apart from that
+`gavel` owns the text above each boundary, so update replaces any edit there with the current
+release; Git keeps the copy it recorded. `AGENTS.md` must name a release from v0.16.0 on. A
+missing release, missing files, downgrades and links in place of shared files block the update.
+An older identity alone is clean when all shared files match the current release apart from that
 version. Only a shared text change, including a child's, advances the parent's identity.
 Restoring execute permission alone keeps the old version.
 
@@ -176,9 +177,8 @@ In each drifted adopter, the Director asks the agent to "run gavel update".
 The release of each update still waits for the Director.
 
 The binary selects Go from a root `go.mod`, Rust from a root `Cargo.toml` or Swift from a root
-`Package.swift`, and refuses more than one. With none, the project's `build.sh` must match a released
-script: the shared script names DOC, and an older script names its own stack. Otherwise the check is
-incomplete.
+`Package.swift`, and refuses more than one. With none, a project with `AGENTS.md` and the DOC guide
+`gavel/editing-guidelines.md` is DOC. Otherwise the check is incomplete.
 Keep DOC projects free of those root manifests and `gavel/children.txt`, and expect the Markdown
 check to scan any root `arch.md` or `history.md`.
 
@@ -193,8 +193,9 @@ Before prep, run
 `GAVEL_INDEX=vX.Y.Z go test ./internal/gavel -run '^TestReleaseIndex$' -count=1`
 with the shipping tag. It writes that release's fingerprints to `internal/gavel/releases/index.json`.
 The hashes cover the owned bytes of each file and the full copies used for init.
-Each entry in the last commit is a released one. The command keeps those as they are, and drops
-any before v0.16.0, since the binary reads no earlier release. It accepts
+The index keeps the 10 newest entries, the shipping one included, and the entry of the release
+that the root's ownership line names, while it is older. The command keeps each of those from the
+last commit as it is and drops the rest. It accepts
 only the next patch, minor or major version after the higher of the newest entry and the
 `programVersion` in the last commit. It replaces an uncommitted entry, so run it again
 after a later change to a master or to the tag. A test run without `GAVEL_INDEX` writes nothing.
@@ -209,9 +210,9 @@ printed release command. The failed version never gets a tag.
 
 The version in the root agreement changes only when the release changes the root's shared text:
 the text above `## Project Rules` in `AGENTS.md`, the text above `## Project Practices` in the
-guides, or any of `build.sh` and `gavel/ac-template.md`. The command above sets it: it checks the
-root as `gavel drift` does against the version in the last commit's line, and sets the shipping tag
-when that finds a change. Otherwise the root keeps its older version; an older version alone is not
+guides, or any of `build.sh` and `gavel/ac-template.md`. The command above sets it: it compares the
+root with the index entry of the version in the last commit's line, and with the masters, and sets
+the shipping tag when either differs or that entry is missing. Otherwise the root keeps its older version; an older version alone is not
 drift. Rerun the command after a later change to the root's shared text. The master keeps `vX.Y.Z`.
 In the same way, a release that changes the code under `internal/build` sets `_build_pin` in
 `canon/build.sh` to the shipping tag, so projects drift only when that code changes.

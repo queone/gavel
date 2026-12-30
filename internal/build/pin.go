@@ -77,10 +77,11 @@ func (b *builder) pinState() (pin string, tagged bool, stale string, err error) 
 		}
 		return pin, true, stale, nil
 	}
-	// A pin in the last commit's index has shipped, or failed to ship, so a
-	// missing tag cannot mean the next release. gavel always has a last
-	// commit. One with no index holds no pin; any other failure to read the
-	// index there fails the check.
+	// A pin at or below the newest entry in the last commit's index has
+	// shipped, or failed to ship, so a missing tag cannot mean the next
+	// release. The index keeps only recent releases, so an older pin may have
+	// left it. gavel always has a last commit. One with no index holds no pin;
+	// any other failure to read the index there fails the check.
 	show := b.command("git", "show", "HEAD:"+indexPath)
 	var committed bytes.Buffer
 	show.Stdout = &committed
@@ -100,8 +101,14 @@ func (b *builder) pinState() (pin string, tagged bool, stale string, err error) 
 			return pin, false, "", fmt.Errorf("read the last commit's release index: git show HEAD:%s failed", indexPath)
 		}
 	}
-	if shipped[pin] != nil {
-		return pin, false, "", fmt.Errorf("_build_pin=%s is in the last commit's release index but has no tag here; fetch the tags, or after a failed release move the pin to the roll-forward version", pin)
+	last := ""
+	for version := range shipped {
+		if last == "" || versionLess(last, version) {
+			last = version
+		}
+	}
+	if last != "" && !versionLess(last, pin) {
+		return pin, false, "", fmt.Errorf("_build_pin=%s has no tag here, but it is not above %s, the newest entry in the last commit's release index; fetch the tags, or after a failed release move the pin to the roll-forward version", pin, last)
 	}
 	newest, err := newestRelease(filepath.Join(b.dir, indexPath))
 	if err != nil {

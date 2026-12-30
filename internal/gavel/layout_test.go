@@ -57,8 +57,7 @@ func TestChildListHeader(t *testing.T) {
 	unchanged(t, root, before)
 }
 
-// The v0.13.0 copies name no release in AGENTS.md. In the gavel/ folder they
-// are unknown text, since the index holds no release before firstRead.
+// The v0.13.0 copies name no release in AGENTS.md, so update refuses them.
 func TestUnmarkedRefused(t *testing.T) {
 	t.Parallel()
 	dir := repo(t, t.TempDir())
@@ -76,7 +75,7 @@ func TestUnmarkedRefused(t *testing.T) {
 	baseline(t, dir)
 	before := snapshot(t, dir)
 	status, out, stderr := runOut(t, "update", dir)
-	if status != 2 || out != "" || !strings.Contains(stderr, filepath.Join(dir, contract)+": no matching released gavel file\n") {
+	if status != 2 || out != "" || !strings.Contains(stderr, filepath.Join(dir, contract)+": names no gavel release\n") {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
 	unchanged(t, dir, before)

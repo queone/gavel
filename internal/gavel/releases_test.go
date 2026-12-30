@@ -65,13 +65,23 @@ func nextVersions(base string) []string {
 	}
 }
 
-// writeIndex stores the fingerprints of one unreleased version. The version
-// must come next after the newest released entry or the programVersion in
-// lastMain, the last commit's cmd/gavel/main.go, whichever is higher. After a
-// failed release the last commit holds the failed version, so the roll-forward
-// patch passes. Each entry in released stays as it is, and any other unreleased
-// entry goes.
+// indexSize is how many of the newest releases the index keeps.
+const indexSize = 10
+
+// writeIndex is writeIndexKeeping with no older release to keep.
 func writeIndex(path string, released catalog, lastMain, tag string, h hashes) error {
+	return writeIndexKeeping(path, released, lastMain, tag, h, "")
+}
+
+// writeIndexKeeping stores the fingerprints of one unreleased version. The
+// version must come next after the newest released entry or the programVersion
+// in lastMain, the last commit's cmd/gavel/main.go, whichever is higher. After
+// a failed release the last commit holds the failed version, so the
+// roll-forward patch passes. The index then keeps the indexSize newest
+// entries, tag's among them, and keep's entry, the release that the root's
+// ownership line names. Each kept entry in released stays as it is, and any
+// other unreleased entry goes.
+func writeIndexKeeping(path string, released catalog, lastMain, tag string, h hashes, keep string) error {
 	m := programVersionLine.FindStringSubmatch(lastMain)
 	if m == nil {
 		return fmt.Errorf("the last commit's cmd/gavel/main.go has no programVersion")
@@ -88,11 +98,31 @@ func writeIndex(path string, released catalog, lastMain, tag string, h hashes) e
 		c = catalog{}
 	}
 	c[tag] = h
+	for version := range c {
+		if version != keep && !slices.Contains(newestOf(c, indexSize), version) {
+			delete(c, version)
+		}
+	}
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
 	return replaceFile(path, append(data, '\n'), 0644)
+}
+
+// newestOf returns the n newest versions in c, newest first.
+func newestOf(c catalog, n int) []string {
+	versions := slices.Collect(maps.Keys(c))
+	slices.SortFunc(versions, func(a, b string) int {
+		switch {
+		case versionBefore(a, b):
+			return 1
+		case versionBefore(b, a):
+			return -1
+		}
+		return 0
+	})
+	return versions[:min(n, len(versions))]
 }
 
 // replaceFile writes data with mode to path through a temporary file and a
@@ -130,12 +160,13 @@ func ownership(agents string) (before, version, after string, err error) {
 	return agents[:m[0][2]], agents[m[0][2]:m[0][3]], agents[m[0][3]:], nil
 }
 
-// writeRelease writes tag's index entry with writeIndex, then sets the version
-// in the ownership line of root's AGENTS.md. It judges the root as drift does
-// against the version that lastAgents, the last commit's AGENTS.md, names:
-// changed shared text moves the line to tag; otherwise the line keeps that
-// version. It reads and copies the root's files before its first write, and a
-// rerun completes a failed AGENTS.md write.
+// writeRelease writes tag's index entry with writeIndexKeeping, then sets the
+// version in the ownership line of root's AGENTS.md. It compares the root with
+// the entry of the version that lastAgents, the last commit's AGENTS.md,
+// names, and with the current masters: changed shared text moves the line to
+// tag; otherwise the line keeps that version, and the index keeps its entry.
+// It reads and copies the root's files before its first write, and a rerun
+// completes a failed AGENTS.md write.
 func writeRelease(root, path string, released catalog, lastMain, lastAgents, tag string, h hashes) error {
 	return writeReleaseThen(root, path, released, lastMain, lastAgents, tag, h, func() {})
 }
@@ -164,16 +195,16 @@ func writeReleaseThen(root, path string, released catalog, lastMain, lastAgents,
 	if err := copyRoot(root, dir, committed); err != nil {
 		return err
 	}
-	if err := writeIndex(path, released, lastMain, tag, h); err != nil {
-		return err
-	}
-	changed, err := sharedTextChanged(dir, tag, withEntry(released, tag, h))
+	changed, err := sharedTextChanged(dir, committed, tag, released)
 	if err != nil {
 		return err
 	}
 	version := committed
 	if changed {
 		version = tag
+	}
+	if err := writeIndexKeeping(path, released, lastMain, tag, h, version); err != nil {
+		return err
 	}
 	between()
 	if next := before + version + after; next != data {
@@ -220,15 +251,34 @@ func copyRoot(root, dir, committed string) error {
 	return nil
 }
 
-// sharedTextChanged runs drift at tag with index c on the copy in dir.
-func sharedTextChanged(dir, tag string, c catalog) (bool, error) {
+// sharedTextChanged reports whether the copy in dir differs from the current
+// masters, as drift at tag finds, or from committed's entry in c. A missing
+// entry counts as a change.
+func sharedTextChanged(dir, committed, tag string, c catalog) (bool, error) {
 	var errs bytes.Buffer
 	r := run{version: tag, command: "drift", index: c, out: io.Discard, errOut: &errs, seen: map[string]string{}}
 	r.project(dir, "go")
 	if r.status > 1 {
 		return false, fmt.Errorf("drift on a copy of the root: %s", strings.TrimSpace(errs.String()))
 	}
-	return r.status == 1, nil
+	if r.status == 1 || c[committed] == nil {
+		return true, nil
+	}
+	for _, name := range append(slices.Clone(owned("go")), script) {
+		key := source("go", name)
+		data, _, err := readFile(filepath.Join(dir, name))
+		if err != nil {
+			return false, err
+		}
+		prefix, _, err := split(key, data)
+		if err != nil {
+			return false, err
+		}
+		if hash(prefix) != c[committed][key] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // mainAt is a cmd/gavel/main.go that declares version tag.
@@ -472,6 +522,171 @@ func TestReleaseIdentity(t *testing.T) {
 	}
 }
 
+// The release writer keeps the indexSize newest entries, plus the entry of
+// the release that the root's ownership line still names, several releases
+// back. A line that moves takes that entry out, and a missing entry moves it.
+func TestReleaseWindow(t *testing.T) {
+	t.Parallel()
+	const committed, tag, local = "v0.41.0", "v0.50.1", "- Local rule.\n"
+	h, err := fingerprints(masters, tag)
+	must(t, err)
+	agentsAt := func(version string) string {
+		data, err := render(masters, contract, version)
+		must(t, err)
+		return data + local
+	}
+	lastAgents := agentsAt(committed)
+	run := func(old fs.FS, withCommitted bool) (catalog, string) {
+		t.Helper()
+		root := t.TempDir()
+		for _, name := range append(slices.Clone(owned("go")), script) {
+			data, err := render(masters, source("go", name), committed)
+			must(t, err)
+			put(t, root, name, data)
+		}
+		must(t, os.Chmod(filepath.Join(root, script), 0755))
+		put(t, root, contract, lastAgents)
+		released := catalog{}
+		// With the root line's release, the last commit holds ten entries.
+		for minor := 42; minor <= 50; minor++ {
+			released[fmt.Sprintf("v0.%d.0", minor)] = hashes{"AGENTS.md": "x"}
+		}
+		if withCommitted {
+			hc, err := fingerprints(old, committed)
+			must(t, err)
+			released[committed] = hc
+		}
+		path, _ := indexFile(t, catalog{})
+		must(t, writeRelease(root, path, released, mainAt("v0.50.0"), lastAgents, tag, h))
+		return readIndex(t, path), get(t, root, contract)
+	}
+	versions := func(c catalog) string {
+		v := newestOf(c, len(c))
+		slices.Reverse(v)
+		return strings.Join(v, " ")
+	}
+	window := "v0.42.0 v0.43.0 v0.44.0 v0.45.0 v0.46.0 v0.47.0 v0.48.0 v0.49.0 v0.50.0 v0.50.1"
+	// The root still matches the release its line names: the line stays, and so does that entry.
+	c, agents := run(mastersWith(t, "", ""), true)
+	if versions(c) != "v0.41.0 "+window || agents != lastAgents {
+		t.Fatalf("kept line: %s\n%s", versions(c), agents)
+	}
+	// The root's shared text changed since then: the line moves, and the entry goes.
+	c, agents = run(mastersWith(t, source("go", "gavel/build-release.md"), "Old text.\n"), true)
+	if versions(c) != window || agents != agentsAt(tag) {
+		t.Fatalf("moved line: %s\n%s", versions(c), agents)
+	}
+	// With no entry for the named release, the line moves.
+	c, agents = run(nil, false)
+	if versions(c) != window || agents != agentsAt(tag) {
+		t.Fatalf("missing entry: %s\n%s", versions(c), agents)
+	}
+}
+
+// indexFault reports why index c breaks its rule: it holds the indexSize
+// newest of the release tags and its own entries, up to its newest entry,
+// and the entry of root, the release that the root's ownership line names.
+// Each entry whose tag exists matches the fingerprints that hashesAt computes
+// from it.
+func indexFault(c catalog, tags []string, root string, hashesAt func(string) (hashes, error)) error {
+	top := newest(c)
+	if top == "" {
+		return errors.New("empty release index")
+	}
+	known := maps.Clone(c)
+	for _, tag := range tags {
+		if !versionBefore(top, tag) && known[tag] == nil {
+			known[tag] = hashes{}
+		}
+	}
+	want := newestOf(known, indexSize)
+	if !slices.Contains(want, root) {
+		want = append(want, root)
+	}
+	for _, version := range want {
+		if c[version] == nil {
+			return fmt.Errorf("the index lacks %s", version)
+		}
+	}
+	for version := range c {
+		if !slices.Contains(want, version) {
+			return fmt.Errorf("the index holds %s, outside its %d newest entries", version, indexSize)
+		}
+	}
+	for version, h := range c {
+		if !slices.Contains(tags, version) {
+			continue
+		}
+		want, err := hashesAt(version)
+		if err != nil {
+			return fmt.Errorf("%s: %w", version, err)
+		}
+		if !maps.Equal(h, want) {
+			return fmt.Errorf("bad fingerprints for %s", version)
+		}
+	}
+	return nil
+}
+
+func TestIndexFault(t *testing.T) {
+	t.Parallel()
+	c := catalog{}
+	var tags []string
+	for i := range indexSize + 1 {
+		v := fmt.Sprintf("v0.%d.0", 20+i)
+		c[v] = hashes{"AGENTS.md": v}
+		tags = append(tags, v)
+	}
+	at := func(v string) (hashes, error) { return hashes{"AGENTS.md": v}, nil }
+	if err := indexFault(c, tags, "v0.20.0", at); err != nil {
+		t.Fatal("an older root-line entry beside the newest ten:", err)
+	}
+	if err := indexFault(c, tags, "v0.30.0", at); err == nil || !strings.Contains(err.Error(), "holds v0.20.0") {
+		t.Fatal("an 11th entry", err)
+	}
+	delete(c, "v0.20.0")
+	if err := indexFault(c, tags, "v0.30.0", at); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{newestOf(c, indexSize)[8], "v0.21.0"} {
+		missing := maps.Clone(c)
+		delete(missing, gone)
+		if err := indexFault(missing, tags, "v0.30.0", at); err == nil || !strings.Contains(err.Error(), "lacks "+gone) {
+			t.Fatal("a missing entry", gone, err)
+		}
+	}
+	// The root line's release needs its entry, even outside the newest ten.
+	if err := indexFault(c, tags, "v0.20.0", at); err == nil || !strings.Contains(err.Error(), "lacks v0.20.0") {
+		t.Fatal("a missing root-line entry", err)
+	}
+	c["v0.25.0"] = hashes{"AGENTS.md": "changed"}
+	if err := indexFault(c, tags, "v0.30.0", at); err == nil || !strings.Contains(err.Error(), "bad fingerprints for v0.25.0") {
+		t.Fatal("an entry that differs from its tag", err)
+	}
+	// An untagged entry, such as the shipping one before its release, is not compared.
+	c["v0.25.0"] = hashes{"AGENTS.md": "v0.25.0"}
+	c["v0.30.1"] = hashes{"AGENTS.md": "shipping"}
+	delete(c, "v0.21.0")
+	if err := indexFault(c, tags, "v0.30.1", at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// samples lists the upgrades that TestReleaseIndex runs: for each stack,
+// from its first release and from previous, the newest tag before the
+// version under test.
+func samples(previous string) [][2]string {
+	var pairs [][2]string
+	for _, stack := range stacks {
+		first := firstRead
+		if v := firstRelease[stack]; v != "" {
+			first = v
+		}
+		pairs = append(pairs, [2]string{stack, first}, [2]string{stack, previous})
+	}
+	return pairs
+}
+
 func TestReleaseIndex(t *testing.T) {
 	t.Parallel()
 	if tag := os.Getenv("GAVEL_INDEX"); tag != "" {
@@ -479,8 +694,6 @@ func TestReleaseIndex(t *testing.T) {
 		must(t, err)
 		var released catalog
 		must(t, json.Unmarshal(old, &released))
-		// The index holds no release that the binary cannot read.
-		maps.DeleteFunc(released, func(tag string, _ hashes) bool { return versionBefore(tag, firstRead) })
 		last, err := exec.Command("git", "-C", "../..", "show", "HEAD:cmd/gavel/main.go").Output()
 		must(t, err)
 		agents, err := exec.Command("git", "-C", "../..", "show", "HEAD:AGENTS.md").Output()
@@ -490,49 +703,50 @@ func TestReleaseIndex(t *testing.T) {
 		must(t, writeRelease("../..", indexPath, released, string(last), string(agents), tag, h))
 		return
 	}
-	tags, err := exec.Command("git", "tag", "--list", "v[0-9]*").Output()
+	out, err := exec.Command("git", "tag", "--list", "v[0-9]*").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(strings.Fields(string(tags))) == 0 {
+	tags := strings.Fields(string(out))
+	if len(tags) == 0 {
 		t.Fatal("release checks require gavel tags")
 	}
-	c := releases()
-	for tag := range c {
-		if versionBefore(tag, firstRead) {
-			t.Fatalf("the index holds %s, a release before %s", tag, firstRead)
+	_, root, _, err := ownership(get(t, "../..", contract))
+	must(t, err)
+	err = indexFault(releases(), tags, root, func(tag string) (hashes, error) { return fingerprints(tagFiles(t, tag), tag) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := current(t)
+	previous := ""
+	for _, tag := range tags {
+		if versionBefore(tag, v) && (previous == "" || versionBefore(previous, tag)) {
+			previous = tag
 		}
 	}
-	for tag := range strings.FieldsSeq(string(tags)) {
-		// A release before firstRead kept its guides in another folder.
-		if versionBefore(tag, firstRead) {
-			continue
-		}
+	pairs := samples(previous)
+	seen := map[[2]string]bool{}
+	for _, pair := range pairs {
+		seen[pair] = true
+	}
+	if len(pairs) != 8 || len(seen) != 8 {
+		t.Fatalf("want 8 distinct sample upgrades, have %d: %v", len(seen), pairs)
+	}
+	for _, pair := range pairs {
+		stack, tag := pair[0], pair[1]
 		files := tagFiles(t, tag)
-		h, err := fingerprints(files, tag)
-		if err != nil {
-			t.Fatal(tag, err)
-		}
-		if !maps.Equal(c[tag], h) {
-			t.Fatalf("bad fingerprints for %s", tag)
-		}
-		if versionBefore(tag, current(t)) {
-			for _, stack := range stacks {
-				if _, ok := h[source(stack, script)]; !ok {
-					continue
-				}
-				dir := repo(t, t.TempDir())
-				for _, name := range append([]string{script}, owned(stack)...) {
-					data, err := render(files, source(stack, name), tag)
-					must(t, err)
-					put(t, dir, name, data)
-				}
-				putManifest(t, dir, stack)
-				baseline(t, dir)
-				invoke(t, 0, "update", dir)
-				invoke(t, 0, "drift", dir)
+		dir := repo(t, t.TempDir())
+		for _, name := range append([]string{script}, owned(stack)...) {
+			data, err := render(files, source(stack, name), tag)
+			if err != nil {
+				t.Fatal(stack, tag, err)
 			}
+			put(t, dir, name, data)
 		}
+		putManifest(t, dir, stack)
+		baseline(t, dir)
+		invoke(t, 0, "update", dir)
+		invoke(t, 0, "drift", dir)
 	}
 }
 

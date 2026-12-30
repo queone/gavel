@@ -157,7 +157,8 @@ func TestFormerChild(t *testing.T) {
 	writeBuildFixture(t, filepath.Join(dir, "AGENTS.md"), notice, 0644)
 	checkProject(t, parent, "drift", 0)
 	checkProject(t, parent, "update", 0)
-	checkProject(t, dir, "drift", 1)
+	// With no manifest and no DOC guide, gavel cannot name its stack.
+	checkProject(t, dir, "drift", 2)
 	checkProject(t, dir, "update", 2)
 	if !bytes.Equal(mustRead(t, filepath.Join(dir, "AGENTS.md")), notice) {
 		t.Fatal("overwrote former child notice")

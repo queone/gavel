@@ -154,14 +154,14 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 	if name == contract {
 		version = installedVersion(prefix)
 	}
-	known := r.index.known(version, r.version, key, prefix)
 	older := version != "" && versionBefore(version, r.version)
-	// Compare the complete released prefix before discounting its version token.
-	identityOnly := name == contract && older && known &&
+	// gavel owns the prefix, so only the current render counts. An older
+	// version token alone is not a change of text.
+	identityOnly := name == contract && older &&
 		strings.Replace(prefix, "`gavel` "+version+" owns ", "`gavel` "+r.version+" owns ", 1) == want
 	if r.command == "drift" {
-		invalid := older && !known
-		if err != nil || boundaryErr != nil || invalid || (prefix != want && !identityOnly) || (name == script && mode&0111 == 0) {
+		unread := name == contract && older && versionBefore(version, firstRead)
+		if err != nil || boundaryErr != nil || unread || (prefix != want && !identityOnly) || (name == script && mode&0111 == 0) {
 			fmt.Fprintln(r.out, "drift", path)
 			r.status = max(r.status, 1)
 		}
@@ -172,8 +172,10 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 		r.fail(fmt.Errorf("%s: %w", path, boundaryErr))
 	case version != "" && versionBefore(r.version, version):
 		r.fail(fmt.Errorf("%s: refusing downgrade from %s", path, version))
-	case !known:
-		r.fail(fmt.Errorf("%s: no matching released gavel file", path))
+	case name == contract && version == "":
+		r.fail(fmt.Errorf("%s: names no gavel release", path))
+	case name == contract && versionBefore(version, firstRead):
+		r.fail(fmt.Errorf("%s: names %s, a release before %s, which this gavel cannot update", path, version, firstRead))
 	default:
 		targetMode := mode
 		if name == script {

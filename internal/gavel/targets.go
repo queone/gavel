@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -207,25 +206,9 @@ func (r *run) stack(dir string) (string, error) {
 	if stack != doc {
 		return stack, nil
 	}
-	// With no manifest, a released script names its stack. From v0.48.0
-	// every stack has the same build.sh, which names DOC, as gavel build
-	// takes a folder with no manifest.
-	s, _, err := readFile(filepath.Join(dir, script))
-	if err == nil {
-		var matched []string
-		for _, lang := range stacks {
-			if r.index.known("", "", source(lang, script), s) {
-				matched = append(matched, lang)
-			}
-		}
-		switch {
-		case len(matched) == 1:
-			return matched[0], nil
-		case slices.Contains(matched, doc):
-			return doc, nil
-		case len(matched) > 1:
-			return "", fmt.Errorf("%s: ambiguous build script", dir)
-		}
+	// With no manifest, only a DOC project's own guide marks it as DOC.
+	if info, err := os.Lstat(filepath.Join(dir, docGuide)); err == nil && info.Mode().IsRegular() {
+		return doc, nil
 	}
 	return "", fmt.Errorf("%s: cannot identify Go, Rust, Swift or DOC", dir)
 }

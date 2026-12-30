@@ -317,7 +317,7 @@ func TestForeignAgreement(t *testing.T) {
 	before := snapshot(t, dir)
 	status, out, stderr := runOut(t, "update", dir)
 	if status != 2 || out != "" ||
-		!strings.Contains(stderr, filepath.Join(dir, contract)+": no matching released gavel file\n") {
+		!strings.Contains(stderr, filepath.Join(dir, contract)+": names no gavel release\n") {
 		t.Fatalf("%d %q %q", status, out, stderr)
 	}
 	unchanged(t, dir, before)
@@ -332,7 +332,7 @@ func TestUpdateBatch(t *testing.T) {
 		behind := fresh(t, filepath.Join(root, "behind"), "rust")
 		must(t, os.Chmod(filepath.Join(behind, script), 0644))
 		bad := fresh(t, filepath.Join(root, "bad"), "go")
-		put(t, bad, shared[3], get(t, bad, shared[3])+"!")
+		put(t, bad, contract, strings.Replace(get(t, bad, contract), "`gavel` "+current(t)+" owns ", "`gavel` v99.0.0 owns ", 1))
 		baseline(t, behind, bad)
 		return newRoot, behind, bad
 	}

@@ -4,6 +4,22 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.95.0
+
+Decisions:
+- `gavel` owns the text above each boundary, so update replaces an edit there and does not protect
+  it. Git keeps the copy it recorded.
+- Update compares a project only with the current release. It still refuses an `AGENTS.md` that
+  names no release, or one before v0.16.0.
+- With no manifest, the DOC guide marks a DOC project. Any other such root is refused.
+- The index keeps its 10 newest entries, plus the release gavel's own `AGENTS.md` names.
+  `TestReleaseIndex` runs eight sample upgrades in place of every tag.
+
+Risks:
+- A rule committed above a boundary is replaced. A Git filter that changes text as Git saves it
+  can lose that text.
+- A project from before v0.48.0 with no manifest loses its repair command.
+
 ## v0.94.0
 
 Decisions:
@@ -763,9 +779,9 @@ Decisions:
   project reads the line during its move. The binary still holds no Govna fingerprints. (replaced in v0.94.0)
 - `gavel drift` prints one `drift` line for such a root and checks nothing else there. (replaced in v0.94.0)
 - Each release from v0.16.0 names itself in `AGENTS.md`. Update checks each shared file against that
-  one release, and refuses an `AGENTS.md` that names none.
+  one release, and refuses an `AGENTS.md` that names none. (replaced in v0.95.0)
 - With no manifest, only a `build.sh` of a release from v0.16.0 names the stack. The v0.12.0 rule keeps
-  its words.
+  its words. (replaced in v0.95.0)
 - The Director's Mac was checked for a project on the earlier layout, four folder levels deep, against
   the fingerprints of every release. The check found no project.
 

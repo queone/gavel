@@ -28,34 +28,17 @@ func TestOneBuildScript(t *testing.T) {
 	}
 }
 
-// TestScriptFromV047 checks a v0.47.0 project of each stack. With no
-// manifest, its old script names its stack and the new one names DOC, and
-// drift names build.sh. Update refuses a code project until its manifest
-// exists, then writes canon/build.sh with the execute bits added, after
-// which drift finds none.
+// TestScriptFromV047 checks a v0.47.0 project of each stack, whose script
+// differs by stack. With no manifest, only a DOC project's guide names its
+// stack, so update refuses a code project until its manifest exists. Drift
+// then names build.sh, and update writes canon/build.sh with the execute bits
+// added, after which drift finds none.
 func TestScriptFromV047(t *testing.T) {
 	t.Parallel()
 	const tag = "v0.47.0"
 	old := tagFiles(t, tag)
 	want := get(t, "../../canon", script)
-	r := run{version: newest(releases()), index: releases()}
-	create := map[string]string{
-		"go":    "no go.mod; in that folder, run go mod init <module-path>, then rerun gavel update\n",
-		"rust":  "no Cargo.toml; in that folder, run cargo init --lib --vcs none, then rerun gavel update\n",
-		"swift": "no Package.swift; in that folder, run swift package init --type empty, then rerun gavel update\n",
-	}
 	for _, stack := range stacks {
-		oldScript, err := render(old, source(stack, script), tag)
-		must(t, err)
-		// A dangling go.mod link is no manifest, so the script decides.
-		bare := repo(t, t.TempDir())
-		must(t, os.Symlink("missing", filepath.Join(bare, "go.mod")))
-		for body, stackWant := range map[string]string{oldScript: stack, want: doc} {
-			put(t, bare, script, body)
-			if got, err := r.stack(bare); err != nil || got != stackWant {
-				t.Fatalf("%s: identified %q, %v; want %s", stack, got, err, stackWant)
-			}
-		}
 		dir := repo(t, t.TempDir())
 		for _, name := range append([]string{script}, owned(stack)...) {
 			data, err := render(old, source(stack, name), tag)
@@ -64,16 +47,16 @@ func TestScriptFromV047(t *testing.T) {
 		}
 		must(t, os.Chmod(filepath.Join(dir, script), 0640))
 		baseline(t, dir)
-		if out := invoke(t, 1, "drift", dir); !strings.Contains(out, "drift "+filepath.Join(dir, script)+"\n") {
-			t.Fatalf("%s: drift does not name build.sh:\n%s", stack, out)
-		}
 		if stack != doc {
 			before := snapshot(t, dir)
-			if out := invoke(t, 2, "update", dir); !strings.Contains(out, dir+": "+create[stack]) {
+			if out := invoke(t, 2, "update", dir); !strings.Contains(out, dir+": cannot identify Go, Rust, Swift or DOC\n") {
 				t.Fatalf("%s: update without a manifest:\n%s", stack, out)
 			}
 			unchanged(t, dir, before)
 			putManifest(t, dir, stack)
+		}
+		if out := invoke(t, 1, "drift", dir); !strings.Contains(out, "drift "+filepath.Join(dir, script)+"\n") {
+			t.Fatalf("%s: drift does not name build.sh:\n%s", stack, out)
 		}
 		invoke(t, 0, "update", dir)
 		info, err := os.Stat(filepath.Join(dir, script))

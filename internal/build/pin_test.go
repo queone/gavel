@@ -182,7 +182,10 @@ const (
 	staleCode  = "internal/build changed since v1.0.0; move _build_pin in canon/build.sh to the shipping version and write its release index entry"
 	staleEntry = "_build_pin=v1.1.0 has no tag, so it must be the newest release index entry, v1.0.0; write the shipping version's entry or move the pin"
 	// shippedNoTag is the failure for a released pin whose tag is missing.
-	shippedNoTag = "_build_pin=v1.0.0 is in the last commit's release index but has no tag here; " +
+	shippedNoTag = "_build_pin=v1.0.0 has no tag here, but it is not above v1.0.0, the newest entry in the last commit's release index; " +
+		"fetch the tags, or after a failed release move the pin to the roll-forward version"
+	// leftNoTag is that failure for a pin that has left the index.
+	leftNoTag = "_build_pin=v1.0.0 has no tag here, but it is not above v1.2.0, the newest entry in the last commit's release index; " +
 		"fetch the tags, or after a failed release move the pin to the roll-forward version"
 )
 
@@ -218,6 +221,12 @@ var pinCases = []struct {
 			git(t, dir, "tag", "-d", "v1.0.0")
 		},
 		fail: shippedNoTag},
+	{name: "released pin that left the index without its tag", files: map[string]string{indexPath: `{"v1.1.0": {}, "v1.2.0": {}}` + "\n"},
+		setup: func(t *testing.T, dir string) {
+			git(t, dir, "commit", "-qam", "newer entries")
+			git(t, dir, "tag", "-d", "v1.0.0")
+		},
+		fail: leftNoTag},
 	{name: "unchanged link", setup: func(t *testing.T, dir string) {
 		if err := os.Symlink("b.go", filepath.Join(dir, "internal/build/link.go")); err != nil {
 			t.Fatal(err)

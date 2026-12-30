@@ -137,19 +137,19 @@ func TestDocUpdate(t *testing.T) {
 	}
 	fixtureGit(t, dir, "commit", "-qam", "restored")
 
+	// gavel owns the shared text, so update replaces an edit to it and keeps the local text.
 	for _, name := range docShared[:2] {
-		put(t, dir, name, "Unknown shared line.\n"+local[name])
-		fixtureGit(t, dir, "commit", "-qam", "unknown shared text")
-		before := snapshot(t, dir)
+		put(t, dir, name, "Edited shared line.\n"+local[name])
+		fixtureGit(t, dir, "commit", "-qam", "edited shared text")
 		if out := invoke(t, 1, "drift", dir); !strings.Contains(out, filepath.Join(dir, name)) {
 			t.Fatal(out)
 		}
-		if out := invoke(t, 2, "update", dir); !strings.Contains(out, name) {
-			t.Fatal(out)
+		invoke(t, 0, "update", dir)
+		if get(t, dir, name) != local[name] {
+			t.Fatal("shared text not replaced, or local text lost", name)
 		}
-		unchanged(t, dir, before)
-		put(t, dir, name, local[name])
-		fixtureGit(t, dir, "commit", "-qam", "known shared text")
+		invoke(t, 0, "drift", dir)
+		fixtureGit(t, dir, "commit", "-qam", "replaced shared text")
 	}
 
 	template := filepath.Join(dir, docShared[2])
@@ -164,9 +164,12 @@ func TestDocUpdate(t *testing.T) {
 //gavel:serial it changes the working folder
 func TestDocUpgrade(t *testing.T) {
 	const tag = "v0.29.0"
-	oldPlan, err := fs.ReadFile(tagFiles(t, tag), docFiles["plan.md"])
+	files := tagFiles(t, tag)
+	oldPlan, err := fs.ReadFile(files, docFiles["plan.md"])
 	must(t, err)
-	starterHash := releases()[tag][docFiles["plan.md"]]
+	h, err := fingerprints(files, tag)
+	must(t, err)
+	starterHash := h[docFiles["plan.md"]]
 	if hash(string(oldPlan)) != starterHash || !strings.Contains(string(oldPlan), "never reuse a number.") {
 		t.Fatal("expected the tagged starter with its original numbering guidance")
 	}
@@ -234,69 +237,24 @@ func TestDocSelection(t *testing.T) {
 		t.Fatal(stack, err)
 	}
 	invoke(t, 0, "drift", dir)
+	// The DOC guide, not the script, marks the stack.
 	put(t, dir, script, get(t, dir, script)+"# local edit\n")
+	if out := invoke(t, 1, "drift", dir); !strings.Contains(out, "drift "+filepath.Join(dir, script)+"\n") {
+		t.Fatal(out)
+	}
+	must(t, os.Remove(filepath.Join(dir, docGuide)))
 	if out := invoke(t, 2, "drift", dir); !strings.Contains(out, "cannot identify Go, Rust, Swift or DOC") {
 		t.Fatal(out)
 	}
+	fixtureGit(t, dir, "commit", "-qam", "no guide")
+	before := snapshot(t, dir)
+	if out := invoke(t, 2, "update", dir); !strings.Contains(out, dir+": cannot identify Go, Rust, Swift or DOC") {
+		t.Fatal(out)
+	}
+	unchanged(t, dir, before)
 	code := fresh(t, filepath.Join(root, "go"), "go")
 	put(t, code, "go.mod", "")
 	if stack, err := r.stack(code); err != nil || stack != "go" {
 		t.Fatal(stack, err)
-	}
-}
-
-// TestDocFirstRelease compares the first DOC release with the one before it.
-// The version changes the agreement digests. The prep and release fixes
-// also change every existing stack's script in the first DOC release.
-func TestDocFirstRelease(t *testing.T) {
-	t.Parallel()
-	const before = "v0.19.0"
-	c, first := releases(), firstRelease[doc]
-	if len(c[first]) == 0 || len(c[before]) == 0 {
-		t.Fatal("missing index entries", first, before)
-	}
-	files := masters
-	if current(t) != first {
-		files = tagFiles(t, first)
-	}
-	want, err := fingerprints(files, first)
-	must(t, err)
-	if !maps.Equal(c[first], want) {
-		t.Fatal("first DOC fingerprints differ from the masters")
-	}
-	for key, digest := range c[before] {
-		next, ok := c[first][key]
-		if !ok {
-			t.Fatal("missing key", key)
-		}
-		switch key {
-		case contract, contract + "#init", "stacks/go/build.sh", "stacks/rust/build.sh", "stacks/swift/build.sh":
-			if next == digest {
-				t.Fatal("still has the old digest", key)
-			}
-		default:
-			if next != digest {
-				t.Fatal("unexpected change", key)
-			}
-		}
-	}
-	added := 0
-	for key := range c[first] {
-		if _, ok := c[before][key]; !ok {
-			if !strings.HasPrefix(key, "doc/") {
-				t.Fatal("unexpected key", key)
-			}
-			added++
-		}
-	}
-	if added != 9 {
-		t.Fatal("DOC keys", added)
-	}
-	for tag, entry := range c {
-		for key := range entry {
-			if versionBefore(tag, first) && strings.HasPrefix(key, "doc/") {
-				t.Fatal("DOC key in an earlier release", tag, key)
-			}
-		}
 	}
 }
