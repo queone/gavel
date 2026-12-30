@@ -73,4 +73,7 @@ Highest IE number used: 62
   stays gone, written after v0.91.0. If one appears, move the v0.91.0 rule from the
   development guide to `AGENTS.md`. Deferred until a session or audit finds one.
 
+- IE62: Revisit the rule for removing obsolete tests if an agent skips or deletes
+  a check for a response the product still promises, such as a retired route's 404.
+
 ### Open
