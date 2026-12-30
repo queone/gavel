@@ -4,6 +4,14 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.97.0
+
+Decisions:
+- `history.md` records an accepted tradeoff and why; `plan.md` keeps its live actions and triggers until
+  resolved or dropped. One file cannot both explain a choice and track what remains.
+- Work from a fired trigger stays in its original plan item, so it is tracked once.
+- A release command accepts the disclosed residual risks of the batch it covers.
+
 ## v0.96.0
 
 Decisions:

@@ -88,8 +88,9 @@ Edit local sections below those headings here.
 - Report every failed, skipped, or unrun check and every residual risk.
 - Give a result for each `[Automated]` test, and name each `[Manual]` test and other check that only the
   Director can make.
-- When you report a finished change that leaves findings or risks open, put them in one `plan.md` item
-  that names the change in words, and name the item in the report.
+- If a finished change leaves findings or risks open, list them in one `plan.md` item naming the change
+  in words. Cite each item in the report. Track work from a fired trigger only in its original item.
+  Move that item to Open when work is due.
 - Name each follow-up idea beyond those findings and risks in the report; write it to `plan.md` only when
   the Director says so.
 - Record in an AC's Status only what a new session needs to continue: the approval and its decisions, the
@@ -122,13 +123,14 @@ Edit local sections below those headings here.
 - Append `--yes` to the release command when you run it.
 - Name the release batch before prep: each AC whose work is in the tree, and each direct change.
 - Leave an AC whose work has not started out of the batch and the message; its file rides in the release commit.
-- Treat the command as the Director's acceptance only when it clearly covers the whole batch you reported as ready.
+- Treat the command as accepting the ready batch and its disclosed residual risks only if it clearly covers
+  the whole batch.
 - Stop when the batch holds work you have not reported, or when the Director asked for a change you have not made.
 - Stop when a required check fails, a before-release test has not passed, or a Director decision is open.
 - Report each after-release test before prep runs.
-- Before prep, for each change in the batch, make its `plan.md` item of findings and risks list exactly
-  those still open; write the item if it is missing and has something to list, naming the change in words,
-  and remove it if it is empty.
+- Before prep, update only plan items the batch touches. Create missing items for open work, naming the change
+  in words. Keep live findings, actions and triggers until resolved or explicitly dropped by the Director.
+  Remove an accepted risk once no action or trigger remains for it, then any empty item.
 - Write a one-line release message of at most 80 bytes. Name the user-visible result and each
   direct change inside that result.
 - Before prep, check that the release message names every AC in the batch and no other.
@@ -145,8 +147,8 @@ Edit local sections below those headings here.
 - Use `parle` for every review exchange, and follow `parle guide`.
 - In the `Consultation` line's elapsed time, count every exchange that served the same plan review, change
   review, or `consult`.
-- Tell the reviewer that the AC's Out Of Scope list is settled; treat a finding that needs it as settled,
-  and name it in the report.
+- Tell the reviewer the AC's Out Of Scope list is settled. In your report, name findings that would reopen it
+  as settled. Treat confirmed evidence that a recorded trigger fired as due work, not a reopened decision.
 - For a change, ask the reviewer to check scope, side effects, and each Summary promise.
 - Open each review request with the Director's own words and the text of each `plan.md` idea they name.
 - List together each choice the request did not make, yours or one the reviewer names; ask a numbered
