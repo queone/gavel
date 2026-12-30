@@ -4,6 +4,20 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.91.0
+
+Decisions:
+- Agents add no test whose only job is to prove that behavior the Director rejected or
+  withdrew stays gone. Such a test guards code no one expects to see again.
+- The rule goes in the development guide's `## Testing Expectations`, not `AGENTS.md`,
+  to keep `AGENTS.md` short.
+- The AC template asks for a fail-without-fix check only for a defect fix.
+- Existing absence tests stay until a later audit removes them in each repository.
+
+Risks:
+- Agents read the guide less often than `AGENTS.md`. If the mistake recurs, the rule
+  moves to `AGENTS.md`.
+
 ## v0.90.0
 
 Decisions:

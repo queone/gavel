@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.91.0 | Agents add no test that withdrawn behavior stays gone (AC91) |
 | 0.90.0 | A recurring kind of defect stops patching, from any source (AC90) |
 | 0.89.0 | Withdraw the v0.88.0 judgment rules; defer the idea as IE55 (AC89) |
 | 0.88.0 | Agents test the Director's proposals and cite evidence for claims (AC88) |
