@@ -673,33 +673,42 @@ func TestBareIDScanPlaces(t *testing.T) {
 }
 
 // TestPlanLayoutStep checks that the DOC build, a code build and its
-// --markdown run each run the plan.md layout step.
+// --markdown run each run the plan.md layout step: it passes a clean plan and
+// reports a fault in a faulty one.
 func TestPlanLayoutStep(t *testing.T) {
 	t.Parallel()
-	files := map[string]string{
-		"gavel/ac1-x.md": "# AC1 Example\n\nPlain prose.\n",
-		"plan.md":        "# widget Plan\n\nPlain prose.\n\n## Ideas To Explore\n\nHighest IE number used: 0\n\n### Deferred\n\n### Open\n",
+	plan := func(item string) string {
+		return "# widget Plan\n\nPlain prose.\n\n## Ideas To Explore\n\nHighest IE number used: 1\n\n" + item + "### Deferred\n\n### Open\n"
 	}
+	step := "\n==> Check plan.md layout\n    "
 	for _, mode := range []string{"doc", "code", "markdown"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			git(t, dir, "init", "-q")
-			var args []string
-			if mode != "doc" {
-				writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n"})
-				git(t, dir, "add", "go.mod")
-				git(t, dir, "commit", "-qm", "module")
-			}
-			if mode == "markdown" {
-				args = []string{"--markdown"}
-			}
-			writeFiles(t, dir, files)
-			out, errOut, code := scanRun(dir, scanEnv("GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), args...)
-			if code != 0 || !strings.Contains(out, "\n==> Check plan.md layout\n    "+planPass+"\n") {
-				t.Errorf("exit %d:\n%s%s", code, out, errOut)
-			}
-		})
+		for _, tc := range []struct {
+			name, plan, want string
+			pass             bool
+		}{
+			{"clean", plan(""), step + planPass + "\n", true},
+			{"faulty", plan("- IE1: Stray.\n\n"), step + "plan.md:9: IE item sits outside ### Deferred and ### Open; move it under one of them\n", false},
+		} {
+			t.Run(mode+" "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				git(t, dir, "init", "-q")
+				var args []string
+				if mode != "doc" {
+					writeFiles(t, dir, map[string]string{"go.mod": "module example.com/widget\n\ngo 1.24\n"})
+					git(t, dir, "add", "go.mod")
+					git(t, dir, "commit", "-qm", "module")
+				}
+				if mode == "markdown" {
+					args = []string{"--markdown"}
+				}
+				writeFiles(t, dir, map[string]string{"gavel/ac1-x.md": "# AC1 Example\n\nPlain prose.\n", "plan.md": tc.plan})
+				out, errOut, code := scanRun(dir, scanEnv("GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), args...)
+				if (code == 0) != tc.pass || !strings.Contains(out, tc.want) {
+					t.Errorf("exit %d:\n%s%s", code, out, errOut)
+				}
+			})
+		}
 	}
 }
 

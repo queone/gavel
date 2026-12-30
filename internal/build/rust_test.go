@@ -514,30 +514,59 @@ func TestRustSandbox(t *testing.T) {
 }
 
 // sandboxTarget returns the one Cargo target folder that every call of a
-// build names, and fails unless it is a gavel-rust-target. folder and each
-// clippy, test, build and install call names it.
+// build names, as --target-dir PATH or --target-dir=PATH. It fails unless
+// each clippy, test, build and install call names the same
+// gavel-rust-target. folder.
 func sandboxTarget(t *testing.T, calls string) string {
 	t.Helper()
-	for line := range strings.SplitSeq(calls, "\n") {
-		for _, cmd := range []string{"[clippy]", "[test]", "[build]", "[install]"} {
-			if strings.HasPrefix(line, cmd) && !strings.Contains(line, "[--target-dir][") {
-				t.Fatalf("a call names no target folder: %q", line)
-			}
-		}
-	}
-	parts := strings.Split(calls, "[--target-dir][")[1:]
-	if len(parts) == 0 {
-		t.Fatalf("no call names a target folder:\n%s", calls)
-	}
 	var target string
-	for _, part := range parts {
-		dir, _, _ := strings.Cut(part, "]")
+	for line := range strings.SplitSeq(calls, "\n") {
+		if !slices.ContainsFunc([]string{"[clippy]", "[test]", "[build]", "[install]"}, func(cmd string) bool {
+			return strings.HasPrefix(line, cmd)
+		}) {
+			continue
+		}
+		dir, ok := callTarget(line)
+		if !ok {
+			t.Fatalf("a call names no target folder: %q", line)
+		}
 		if target != "" && dir != target || !strings.HasPrefix(filepath.Base(dir), "gavel-rust-target.") {
 			t.Fatalf("calls name the target folders %q and %q:\n%s", target, dir, calls)
 		}
 		target = dir
 	}
+	if target == "" {
+		t.Fatalf("no call names a target folder:\n%s", calls)
+	}
 	return target
+}
+
+// TestCallTarget reads the target folder in both of Cargo's forms, and none
+// from a call without one.
+func TestCallTarget(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string]string{
+		"[test][--target-dir][/tmp/gavel-rust-target.1][--all-targets]": "/tmp/gavel-rust-target.1",
+		"[test][--target-dir=/tmp/gavel-rust-target.2][--all-targets]":  "/tmp/gavel-rust-target.2",
+		"[test][--all-targets]": "",
+	} {
+		if dir, ok := callTarget(line); dir != want || ok != (want != "") {
+			t.Errorf("%q: got %q %v", line, dir, ok)
+		}
+	}
+}
+
+// callTarget returns the target folder that one logged Cargo call names.
+func callTarget(line string) (string, bool) {
+	if _, rest, ok := strings.Cut(line, "[--target-dir]["); ok {
+		dir, _, _ := strings.Cut(rest, "]")
+		return dir, true
+	}
+	if _, rest, ok := strings.Cut(line, "[--target-dir="); ok {
+		dir, _, _ := strings.Cut(rest, "]")
+		return dir, true
+	}
+	return "", false
 }
 
 // The version probe refuses a failed, wrong, noisy or hanging --version.
