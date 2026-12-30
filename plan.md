@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 56
+Highest IE number used: 57
 
 ### Deferred
 
@@ -68,5 +68,9 @@ Highest IE number used: 56
   only in a file the agent must open. Deferred until a recorded exchange shows an agent
   accepting a false Director premise, acting on a claim it did not check, or dropping its
   view after pushback that brought nothing new.
+
+- IE57: Watch for tests whose only job is to prove that rejected or withdrawn behavior
+  stays gone, written after v0.91.0. If one appears, move the v0.91.0 rule from the
+  development guide to `AGENTS.md`. Deferred until a session or audit finds one.
 
 ### Open

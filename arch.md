@@ -35,7 +35,7 @@ copies. A `canon/` path names a master.
 |---|---|---|
 | Who decides, and which rules govern | 01 03 05 09 10 12 | The opening lines of `AGENTS.md`, `## Roles` and `## Approvals And Git`. We omitted 12 because work in the wrong repository is visible and no case justified another rule. |
 | Sub-agents and reviews | 11 13 | `## Approvals And Git` and `## Consultation`; the review tool `parle`. |
-| Writing and keeping the rules | 02 07 08 30 | `## Roles`, `## Changes` and `## Release`; `history.md`; the root [Project Rules](AGENTS.md#project-rules), which ask for a Plain session. |
+| Writing and keeping the rules | 02 07 08 30 | `## Roles`, `## Changes` and `## Release`; `history.md`; the root [Project Rules](AGENTS.md#project-rules), which ask for a Plain session; `canon/style_test.go`, which fails on a rule in a canon `AGENTS.md` or development or editing guide that starts with an unlisted word. |
 | Plain reports | 04 | `## Plan` and `## Review`; each agent's own config holds chat style. |
 | Direct change or AC, approval and scope | 14-23 | `## Plan` and `## Changes`; `gavel/ac-template.md`. |
 | Checks, review and the report | 25-29 49 | `## Changes`, `## Review` and `## Consultation`; `gavel/build-release.md`; `build.sh`; `parle`. |

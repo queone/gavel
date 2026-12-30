@@ -4,6 +4,20 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.92.0
+
+Decisions:
+- A Go test fails when a bullet in a canon `AGENTS.md` or development or editing guide
+  starts with an unlisted word. A check carries the imperative style, not a rule.
+- The test checks every `- ` line at any indent, code fences included, so no rule can
+  hide behind a fence or an indent.
+- The test rule says "previously rejected or withdrawn"; "the Director" added nothing.
+
+Risks:
+- The test checks only the first word, so "Build output is stale." passes.
+- A Markdown-only canon edit meets the test only at the next full build.
+- A reader could take "rejected" to mean rows the code rejected by mistake.
+
 ## v0.91.0
 
 Decisions:
