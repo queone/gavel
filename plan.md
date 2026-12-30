@@ -73,12 +73,4 @@ Highest IE number used: 60
   stays gone, written after v0.91.0. If one appears, move the v0.91.0 rule from the
   development guide to `AGENTS.md`. Deferred until a session or audit finds one.
 
-- IE60: Cut the build's test time, about 50s. `internal/build` runs over 1,000 subtests
-  that start 28,325 `git` processes and create 1,718 repos; 353s of CPU, 230s of it in the
-  kernel. `TestSwiftOfflineSmoke` takes 12s alone. Options: tiers, where ordinary builds
-  run `go test -short` and prep runs the full suite first, about 50s to 10s, but every Go
-  adopter's build changes; fixtures built once and copied, with a cached Swift build,
-  about 25% to 35% saved, unmeasured; or fixtures first, then tiers. Tiers recommended.
-  Deferred until the Director takes it up.
-
 ### Open
