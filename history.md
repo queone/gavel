@@ -4,6 +4,19 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.93.0
+
+Decisions:
+- Before prep, agents put each finding left unfixed and each residual risk in one
+  `plan.md` item. Prep deleted the AC, and its open findings were lost.
+- What `history.md` records stays out of the item, so no settled risk reopens.
+- The rule names no `plan.md` heading; the plan check keeps each item valid.
+- The release writes the item without asking; other follow-up ideas still wait for
+  the Director's word.
+
+Risks:
+- Agents may skip the rule. A prep step that copies the AC's open items can replace it.
+
 ## v0.92.0
 
 Decisions:

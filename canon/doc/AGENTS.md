@@ -88,7 +88,8 @@ Edit local sections below those headings here.
 - Report every failed, skipped, or unrun check and every residual risk.
 - Give a result for each `[Automated]` test, and name each `[Manual]` test and other check that only the
   Director can make.
-- Name each follow-up idea in the report; write it to `plan.md` only when the Director says so.
+- Name each follow-up idea in the report; write it to `plan.md` only when the Director says so, apart from
+  the release's item of unfixed findings and residual risks.
 - Record in an AC's Status only what a new session needs to continue: the approval and its decisions, the
   work left, and the open items, open review findings included. Leave the rest of each review to the report.
 - Name the release batch in the report of a finished change, and end each reply with
@@ -123,6 +124,7 @@ Edit local sections below those headings here.
 - Stop when the batch holds work you have not reported, or when the Director asked for a change you have not made.
 - Stop when a required check fails, a before-release test has not passed, or a Director decision is open.
 - Report each after-release test before prep runs.
+- Before prep, put each finding left unfixed and each residual risk in one `plan.md` item.
 - Write a one-line release message of at most 80 bytes. Name the user-visible result and each
   direct change inside that result.
 - Before prep, check that the release message names every AC in the batch and no other.

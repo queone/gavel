@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.93.0 | Unfixed findings become a plan item at release (AC93) |
 | 0.92.0 | A test makes canon rules start with a listed first word (AC92) |
 | 0.91.0 | Agents add no test that withdrawn behavior stays gone (AC91) |
 | 0.90.0 | A recurring kind of defect stops patching, from any source (AC90) |
