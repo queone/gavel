@@ -4,6 +4,15 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.96.0
+
+Decisions:
+- Remove obsolete checks when removing a behavior. Keep or add checks for current requirements,
+  including a promised refusal. A passing test can otherwise outlive its purpose.
+
+Risks:
+- An agent may mistake a required refusal for evidence that the old behavior is gone and skip its test.
+
 ## v0.95.0
 
 Decisions:

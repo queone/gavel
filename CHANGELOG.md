@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.96.0 | Remove obsolete test checks with the behavior they cover (AC97) |
 | 0.95.0 | Update replaces edited owned text; index keeps 10 releases (AC96) |
 | 0.94.1 | Sandbox and plan layout tests catch more faults |
 | 0.94.0 | Tests drop withdrawn checks; open findings go to plan at report (AC94+AC95) |
