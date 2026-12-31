@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.98.0 | Development guides say how to name a utility (AC99) |
 | 0.97.0 | AC98 Keep live follow-ups in plan.md after history records the risk |
 | 0.96.0 | Remove obsolete test checks with the behavior they cover (AC97) |
 | 0.95.0 | Update replaces edited owned text; index keeps 10 releases (AC96) |

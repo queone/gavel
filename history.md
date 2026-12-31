@@ -4,6 +4,14 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.98.0
+
+Decisions:
+- A new or renamed utility gets a short name that says its purpose and is easy to say aloud.
+  People read a name even when only agents run the utility.
+- A utility that agents run in the background may take a longer name. Its help holds the details.
+- The rule covers new names and renames only. Existing names stay.
+
 ## v0.97.0
 
 Decisions:
