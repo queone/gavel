@@ -4,6 +4,18 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.99.0
+
+Decisions:
+- An `Awaiting` line ends a reply only when its command is the Director's next step. Otherwise the reply
+  ends with the action that comes first.
+- The same condition covers `Awaiting Implement.`. Numbered questions do not come first, since `Implement`
+  accepts each recommendation.
+
+Risks:
+- An agent may read "`Package` or `rel`" as "either is possible" while a test waits. The rule's manual-test
+  example covers this case, and a fresh reviewer read it correctly.
+
 ## v0.98.0
 
 Decisions:

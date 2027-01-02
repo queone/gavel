@@ -730,10 +730,10 @@ change and makes the decisions. A review exchange with another reviewer runs thr
 | 1 | Request | The Director's request authorizes the agent to write the AC. | - |
 | 2 | Draft | The agent has searched `arch.md`, `history.md` and `plan.md` and written the AC under `gavel/`. | - |
 | 3 | Plan review | The agent has fixed clear errors and paired open choices with recommendations and tests. | Automatic, on the AC |
-| 4 | Plan stop | The Director has the plan, review report and any numbered questions with recommendations. The agent stops at `Awaiting Implement.` | - |
+| 4 | Plan stop | The Director has the plan, review report and any numbered questions with recommendations. The agent stops. A reply ends with `Awaiting Implement.` when approval is the Director's next step, and otherwise with the Director action that must come first. | - |
 | 5 | Implement | `Implement` approves the plan and recommendations. The agent records decisions, makes the change, adds tests, updates docs and checks the work. | - |
 | 6 | Change review | The agent has fixed defects within scope and repeated the applicable checks. | Automatic, on the AC and full diff |
-| 7 | Change stop | The agent has recorded approval, work and open items in the AC's Status section. The report names the release batch. Each reply ends with `Awaiting Package or rel.` while the change waits for release. The agent stops for the Director's review. | - |
+| 7 | Change stop | The agent has recorded approval, work and open items in the AC's Status section. The report names the release batch. A reply ends with `Awaiting Package or rel.` when `Package` or `rel` is the Director's next step, and otherwise with the Director action that must come first, such as a manual test. The agent stops for the Director's review. | - |
 | 8 | `Package` or `rel` | `Package` prepares the release and stops. `rel` runs the whole release, including preparation. | - |
 
 The agent runs `./build.sh --markdown` when all changes since the last commit are Markdown; if

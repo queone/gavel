@@ -2,7 +2,7 @@
 
 ## Ideas To Explore
 
-Highest IE number used: 62
+Highest IE number used: 63
 
 ### Deferred
 
@@ -77,3 +77,10 @@ Highest IE number used: 62
   a check for a response the product still promises, such as a retired route's 404.
 
 ### Open
+
+- IE63: Watch the rule that ends a reply with an `Awaiting` line only when its command is the Director's
+  next step.
+  - After the next `gavel update` in an adopter, check that a reply asking for a manual test step ends with
+    that request, and that the line returns once every test has passed and nothing else waits.
+  - Left open: an agent could read "`Package` or `rel`" as "either is possible" while a test waits, or treat
+    numbered plan questions as blockers. Act if either is seen.
