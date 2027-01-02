@@ -20,7 +20,7 @@ var docFiles = map[string]string{
 	"gavel/ac-template.md": "gavel/ac-template.md",
 	script:                 script,
 	"README.md":            "doc/starters/README.md",
-	"plan.md":              "doc/starters/plan.md",
+	"backlog.md":           "doc/starters/backlog.md",
 	"CHANGELOG.md":         "doc/starters/CHANGELOG.md",
 	".gitignore":           "doc/starters/.gitignore",
 }
@@ -58,7 +58,7 @@ func TestDocInit(t *testing.T) {
 	if !strings.Contains("\n"+get(t, dir, ".gitignore"), "\n.env\n") {
 		t.Fatal(".gitignore lacks .env")
 	}
-	const wantPlan = `# Doc project Plan
+	const wantPlan = `# Doc project Backlog
 
 ## Content Direction
 
@@ -72,13 +72,13 @@ Highest IE number used: 0
 
 ### Open
 `
-	if got := get(t, dir, "plan.md"); got != wantPlan {
-		t.Fatalf("unexpected installed plan.md:\n%s", got)
+	if got := get(t, dir, "backlog.md"); got != wantPlan {
+		t.Fatalf("unexpected installed backlog.md:\n%s", got)
 	}
 	clean := snapshot(t, dir)
 	invoke(t, 0, "drift", dir)
 	t.Chdir(dir)
-	// The DOC build, which gavel runs, checks identifiers and plan.md.
+	// The DOC build, which gavel runs, checks identifiers and backlog.md.
 	checks := func() (string, error) {
 		var out bytes.Buffer
 		if code := build.Main("v1.0.0", []string{"v1.0.0"}, &out, &out); code != 0 {
@@ -97,12 +97,12 @@ Highest IE number used: 0
 	}
 	unchanged(t, dir, clean)
 	// The build still refuses a blank that a project kept, and names its place.
-	put(t, dir, "plan.md", strings.Replace(wantPlan, "Doc project", "<repository name>", 1))
-	if out, err := checks(); err == nil || !strings.Contains(out, "plan.md:1: starter placeholder <repository name>") {
+	put(t, dir, "backlog.md", strings.Replace(wantPlan, "Doc project", "<repository name>", 1))
+	if out, err := checks(); err == nil || !strings.Contains(out, "backlog.md:1: starter placeholder <repository name>") {
 		t.Fatalf("check with a blank put back: %v\n%s", err, out)
 	}
 
-	put(t, dir, "plan.md", wantPlan+"\n- IE1: Add an index.\n")
+	put(t, dir, "backlog.md", wantPlan+"\n- IE1: Add an index.\n")
 	out, err := checks()
 	if err == nil || !strings.Contains(out, "IE1 is above Highest IE number used: 0") {
 		t.Fatalf("expected above-counter failure: %v\n%s", err, out)
@@ -165,11 +165,12 @@ func TestDocUpdate(t *testing.T) {
 func TestDocUpgrade(t *testing.T) {
 	const tag = "v0.29.0"
 	files := tagFiles(t, tag)
-	oldPlan, err := fs.ReadFile(files, docFiles["plan.md"])
+	oldKey := source(doc, oldBacklogStarter)
+	oldPlan, err := fs.ReadFile(files, oldKey)
 	must(t, err)
 	h, err := fingerprints(files, tag)
 	must(t, err)
-	starterHash := h[docFiles["plan.md"]]
+	starterHash := h[oldKey]
 	if hash(string(oldPlan)) != starterHash || !strings.Contains(string(oldPlan), "never reuse a number.") {
 		t.Fatal("expected the tagged starter with its original numbering guidance")
 	}
@@ -197,7 +198,7 @@ func testDocUpgrade(t *testing.T, plan, starterHash string) {
 	version := current(t)
 	index := releases()
 	index[prior] = maps.Clone(index[version])
-	index[prior][docFiles["plan.md"]] = starterHash
+	index[prior][source(doc, oldBacklogStarter)] = starterHash
 	want := map[string]string{}
 	for _, name := range []string{contract, docGuide} {
 		data := get(t, dir, name)
@@ -209,6 +210,8 @@ func testDocUpgrade(t *testing.T, plan, starterHash string) {
 		index[prior][source(doc, name)] = hash(prefix)
 		put(t, dir, name, old+local)
 	}
+	// The earlier release installed plan.md, not backlog.md.
+	must(t, os.Remove(filepath.Join(dir, "backlog.md")))
 	put(t, dir, "plan.md", plan)
 	baseline(t, dir)
 	r := run{version: version, command: "update", index: index, out: os.Stdout, errOut: os.Stderr, seen: map[string]string{}}
@@ -221,8 +224,11 @@ func testDocUpgrade(t *testing.T, plan, starterHash string) {
 			t.Fatal("wrong shared or local text after upgrade", name)
 		}
 	}
-	if got := get(t, dir, "plan.md"); got != plan {
-		t.Fatalf("upgrade changed plan.md:\n%s", got)
+	// The upgrade moves plan.md to backlog.md and changes only its title.
+	first, _, _ := strings.Cut(plan, "\n")
+	moved := strings.TrimSuffix(first, " Plan") + " Backlog" + plan[len(first):]
+	if got := get(t, dir, "backlog.md"); got != moved || !strings.HasSuffix(first, " Plan") {
+		t.Fatalf("upgrade did not move plan.md as it was:\n%s", got)
 	}
 	invoke(t, 0, "drift", dir)
 }

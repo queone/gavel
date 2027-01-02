@@ -1,8 +1,8 @@
-# gavel Plan
+# gavel Backlog
 
 ## Ideas To Explore
 
-Highest IE number used: 63
+Highest IE number used: 67
 
 ### Deferred
 
@@ -76,6 +76,24 @@ Highest IE number used: 63
 - IE62: Revisit the rule for removing obsolete tests if an agent skips or deletes
   a check for a response the product still promises, such as a retired route's 404.
 
+- IE65: Once the move from `plan.md` to `backlog.md` is done, rename the `## Ideas To
+  Explore` heading to one that also fits open findings, follow-ups, and conditions to watch.
+  Keep the `IE` prefix and its numbers. The build's backlog check, the starters, and the
+  tests name the heading, so the rename needs its own AC.
+
+- IE66: Drop `plan.md` support once `gavel update` has moved `plan.md` to `backlog.md` in
+  each adopter the Director uses. Remove the build's fallback to `plan.md` and to `plan.md`
+  at HEAD, the move in init and update, the README and `arch.md` notes, and the
+  fingerprints' fallback to the old starter name once the release index keeps no release
+  from before the rename. Convert the tests that use `plan.md` fixtures to `backlog.md`.
+  Trigger: the Director reports that every adopter has moved.
+
+- IE67: Tighten three agreement rules whose wording predates the backlog rename. "Create
+  missing items for open work" can file an idea the Director has not approved for
+  tracking. "Remove an idea from `backlog.md` in the release that ships it" can drop an
+  item whose finding or risk stays open. "The text of each `backlog.md` idea they name"
+  can leave out a named finding. A fresh rule check raised all three.
+
 ### Open
 
 - IE63: Watch the rule that ends a reply with an `Awaiting` line only when its command is the Director's
@@ -84,3 +102,12 @@ Highest IE number used: 63
     that request, and that the line returns once every test has passed and nothing else waits.
   - Left open: an agent could read "`Package` or `rel`" as "either is possible" while a test waits, or treat
     numbered plan questions as blockers. Act if either is seen.
+
+- IE64: Make the rules that end a reply with `Awaiting Implement.` or `Awaiting Package or rel.` more
+  flexible. As written, they make an agent repeat the line at the end of every reply while the gate stays
+  open, even when the Director is asking follow-up questions or exploring a side problem. The Director
+  finds the repeated line noisy.
+  - Direction: give the line once, in the report that puts the gate in front of the Director. Leave it off
+    follow-up replies. Give it again only when a later reply changes the plan or the batch and needs a new
+    approval.
+  - Touches the same rules as IE63; settle both together.

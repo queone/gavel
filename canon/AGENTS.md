@@ -8,7 +8,7 @@ Edit local sections below those headings here.
 ## Roles
 
 - Treat the person in the session as the Director.
-- Leave product and editorial direction, plan priority, scope, architecture, security, destructive actions,
+- Leave product and editorial direction, backlog priority, scope, architecture, security, destructive actions,
   publication, and release to the Director.
 - Follow a Director instruction that differs from a rule here or from your recommendation.
 - Raise a factual or technical concern once, then follow the Director's decision.
@@ -33,7 +33,7 @@ Edit local sections below those headings here.
 - Work on one AC at a time: start the next only after the Director has reviewed the result of the current one.
 - When a request needs more than one AC, write the first and name the others for the Director, one line each.
 - Write the Director's direction for more than one AC in `arch.md` itself.
-- Search `arch.md`, `history.md`, and `plan.md` for the paths, commands, and terms the change touches before
+- Search `arch.md`, `history.md`, and `backlog.md` for the paths, commands, and terms the change touches before
   you write the AC.
 - Treat each decision recorded in `history.md` as settled until the Director reopens it.
 - While you plan, answer each question from the code. Run something to answer one only when the code cannot
@@ -88,10 +88,10 @@ Edit local sections below those headings here.
 - Report every failed, skipped, or unrun check and every residual risk.
 - Give a result for each `[Automated]` test, and name each `[Manual]` test and other check that only the
   Director can make.
-- If a finished change leaves findings or risks open, list them in one `plan.md` item naming the change
+- If a finished change leaves findings or risks open, list them in one `backlog.md` item naming the change
   in words. Cite each item in the report. Track work from a fired trigger only in its original item.
   Move that item to Open when work is due.
-- Name each follow-up idea beyond those findings and risks in the report; write it to `plan.md` only when
+- Name each follow-up idea beyond those findings and risks in the report; write it to `backlog.md` only when
   the Director says so.
 - Record in an AC's Status only what a new session needs to continue: the approval and its decisions, the
   work left, and the open items, open review findings included. Leave the rest of each review to the report.
@@ -130,14 +130,14 @@ Edit local sections below those headings here.
 - Just before prep, run the full build unless the last full build passed after the last edit.
 - Stop when a required check fails, a before-release test has not passed, or a Director decision is open.
 - Before prep, record release decisions in plain words in `history.md`. Include risks that explain tradeoffs
-  the Director accepts and why. Put risks needing only follow-up in `plan.md`.
-- Before prep, update only plan items the batch touches. Create missing items for open work, naming the change
+  the Director accepts and why. Put risks needing only follow-up in `backlog.md`.
+- Before prep, update only backlog items the batch touches. Create missing items for open work, naming the change
   in words. Keep live findings, actions and triggers until resolved or explicitly dropped by the Director,
   even if history records the risk. Remove an accepted risk once no action or trigger remains for it, then any
   empty item.
 - Report each after-release test to the Director before prep runs, and keep it out of `history.md`.
 - Before prep, check that the release message names every AC in the batch and no other.
-- Remove an idea from `plan.md` in the release that ships it.
+- Remove an idea from `backlog.md` in the release that ships it.
 - Treat the release request as approval for prep to remove those AC files.
 - Before the release, list every changed path, new folders' files too, and stop on any path outside the
   batch other than an unstarted AC's file.
@@ -152,7 +152,7 @@ Edit local sections below those headings here.
   name findings that would reopen either as settled. Treat confirmed evidence that a recorded trigger fired as
   due work, not a reopened decision.
 - For a change, ask the reviewer to check scope, side effects, and each Summary promise.
-- Open each review request with the Director's own words and the text of each `plan.md` idea they name.
+- Open each review request with the Director's own words and the text of each `backlog.md` idea they name.
 - List together each choice the request did not make, yours or one the reviewer names; ask a numbered
   question, with your recommendation, only where the Director has a real choice.
 - Review the work yourself, and say so in the report, when `parle` is missing or fails.

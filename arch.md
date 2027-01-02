@@ -8,7 +8,7 @@ Keeping them separate lets a project set local rules and keep its own records.
 
 | Path | Purpose |
 |---|---|
-| Repository root | `gavel` uses its own `AGENTS.md` agreement and the shared `build.sh`. See the [plan](plan.md) and [history](history.md). The [v0.6.0 decision](history.md#v060) explains automatic plan review. |
+| Repository root | `gavel` uses its own `AGENTS.md` agreement and the shared `build.sh`. See the [backlog](backlog.md) and [history](history.md). The [v0.6.0 decision](history.md#v060) explains automatic plan review. |
 | `gavel/` | The guides this project uses and its active written change plans (ACs). |
 | `cmd/gavel/` and `internal/gavel/` | Install, update and check the embedded Go, Rust, Swift and DOC canon. |
 | `internal/buildtest/` | Tests the `build.sh` launcher and one full build per stack; `TestScope` keeps it to that list. Unit tests in `internal/build/` cover each other build check; its two smoke tests build with the real `cargo` and `swift` when they are on PATH, outside the Codex sandbox, and `GAVEL_RUST_SMOKE` or `GAVEL_SWIFT_SMOKE` set to `1` requires them or `0` skips them. `internal/gavel/` tests project file checks. |
@@ -40,10 +40,10 @@ copies. A `canon/` path names a master.
 | Direct change or AC, approval and scope | 14-23 | `## Plan` and `## Changes`; `gavel/ac-template.md`. |
 | Checks, review and the report | 25-29 49 | `## Changes`, `## Review` and `## Consultation`; `gavel/build-release.md`; `build.sh`; `parle`. |
 | Tests and docs in the same pass | 24 33 40 42 | `## Changes`; `gavel/development-guidelines.md`; the starters in `canon/starters/`; the root Project Rules keep the Bash `build.sh` masters self-contained. |
-| Ideas and plan numbers | 31 32 35 | `plan.md`; `## Review` and `## Release`; the plan check and identifier scan in `build.sh`. |
+| Ideas and backlog numbers | 31 32 35 | `backlog.md`; `## Review` and `## Release`; the backlog check and identifier scan in `build.sh`. |
 | Data, errors, dependencies and code practice | 37-39 41 43 44 | `gavel/ac-template.md` for migrations; `gavel/development-guidelines.md`, where `## Utility Results And Errors` covers a utility's errors and recovery (41); `build.sh` for errors that name a remedy. We omitted 37 and 39 because no observed failure justified general data rules, except one part of 39: that section's check that a result is current. |
 | Utility help and versions | 45-47 | `gavel/development-guidelines.md` ships command-line guidance in every code project (46). Go, Rust and Swift check compiled utility versions and help output. |
-| DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/build.sh` runs `gavel build`, which checks identifiers and `plan.md`. |
+| DOC links and editing | 48 | `canon/doc/AGENTS.md` and `canon/doc/gavel/editing-guidelines.md` cover links. `canon/build.sh` runs `gavel build`, which checks identifiers and `backlog.md`. |
 | Stack builds and installs | 50-52 57 | `build.sh` and the Rust and Swift guides in `canon/stacks/<stack>/gavel/build-release.md`. Swift dropped scoped builds because they skipped children. Rust dropped its validation token (52) with prep's builds. |
 | Release | 34 36 53-56 58-60 | `## Release`, `build.sh` and `.gitignore`. Code projects also use `gavel/build-release.md` and `history.md`. |
 | Canon copies and their updates | 06 61 62 | `gavel drift` detects relevant changes (06). `gavel update` installs and updates files under the root Project Rules, and `gavel init` starts a DOC project. For 62, each adopter uses an ordinary reviewed AC. |
@@ -92,7 +92,7 @@ because the guidance ships with the project from the start.
 |  | 33 | Explain the product, audience, current architecture, control flow, and direction. |
 |  | 40 | Propagate source changes to templates and generated copies and keep build tooling self-contained. |
 |  | 42 | Cover new functions and errors and disclose coverage limits. |
-| G8 Ideas in `plan.md` | 31 | Record future ideas, priorities, deferrals, and the Director's reasons. |
+| G8 Ideas in `backlog.md` | 31 | Record future ideas, priorities, deferrals, and the Director's reasons. |
 |  | 32 | Give ideas stable numbers, predictable layout, and links to active ACs. |
 | G9 No AC numbers in lasting text | 35 | Keep transient work identifiers out of durable prose, tests, labels, and errors. |
 | G10a Data, migration, errors advice | 37 | Define internal identity and mappings between external identifiers. |
@@ -136,7 +136,7 @@ For a new Go project, the paths on the right start at the project's root.
 | `canon/AGENTS.md` | `AGENTS.md` |
 | `canon/gavel/` | Same filenames under `gavel/`. Copy `children.md` only when adding the first child. |
 | `canon/build.sh` | `build.sh` |
-| `canon/starters/` | `README.md`, `arch.md`, `plan.md` and `CHANGELOG.md` |
+| `canon/starters/` | `README.md`, `arch.md`, `backlog.md` and `CHANGELOG.md` |
 | `canon/stacks/go/.gitignore` | `.gitignore` |
 
 A guide in a stack's `gavel/` replaces the shared guide of the same name. Rust and Swift each supply
@@ -157,12 +157,12 @@ DOC uses the agreement, editing guide and four starters under `canon/doc/`, plus
 `canon/gavel/ac-template.md` and `canon/build.sh`. It has no children. With no language manifest,
 `gavel update` identifies DOC in a root with `AGENTS.md` by its guide, `gavel/editing-guidelines.md`.
 Its build, run by `gavel build`, checks
-Markdown and `plan.md`. Prep and the release, both in `gavel build`, take both `vX.Y.Z` and
+Markdown and `backlog.md`. Prep and the release, both in `gavel build`, take both `vX.Y.Z` and
 dated `vYY.MM.DDa` tags.
 
 ### Shared prep and release checks
 
-No master holds Bash checks, prep or release code. Every stack runs the identifier scan, plan check,
+No master holds Bash checks, prep or release code. Every stack runs the identifier scan, backlog check,
 changelog checks, AC cleanup, clean-tag check and release in `gavel build`, which ported them from Bash.
 The identifier scan waits for
 `git ls-files` or, outside Git, `find` to finish. A failed listing stops the build or prep
@@ -182,7 +182,7 @@ bullet's line names its first five words. A project with no `history.md`, or no 
 passes; an unreadable `history.md` stops prep. The full build and older sections are not checked. The
 section ends at the next `## ` heading outside fenced code. A `## ` heading may sit up to three spaces in.
 
-No build or prep step checks line width, in `plan.md`, an AC, `history.md` or any other file. Width is a
+No build or prep step checks line width, in `backlog.md`, an AC, `history.md` or any other file. Width is a
 matter of each writer's own preference.
 
 The scan and the code stacks' `--markdown` change lists keep Git diagnostics separate
@@ -384,8 +384,8 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   `staticcheck` still installs into the bin folder. A repository gets this rule when its pin moves to
   v0.37.0; a child on an older pin keeps the old install.
 - A starter leaves a blank for the project to fill: `<repository name>` or `<stack or platform>`. After
-  the `plan.md` check, every stack's build, a `--markdown` run, prep and its dry run fail while the root
-  `README.md`, `arch.md` or `plan.md` holds one outside backticks and outside a fenced block. Each
+  the backlog check, every stack's build, a `--markdown` run, prep and its dry run fail while the root
+  `README.md`, `arch.md` or `backlog.md` holds one outside backticks and outside a fenced block. Each
   finding names the file, the line and the blank. No other file is read, and a starter line with no
   blank is not checked. An install, by `gavel init` or by `gavel update` in a new repository, fills
   both blanks as it writes the starters: the root folder's name, and `Go`, `Rust` or `Swift`. It leaves
@@ -393,6 +393,17 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
   the two blanks; the first build then fails on it. A name with a Markdown mark is written as it is. The check
   reads plain Markdown as the starters and the guides write it. On a rarer form, such as an HTML
   comment, it can report a blank that sits in code, or miss one.
+- Earlier releases named the backlog `plan.md`. The backlog check reads `backlog.md`, or `plan.md`
+  when only that exists, and names the file it read in its step line and findings. With both it
+  fails with one finding that asks to merge all of `plan.md` into `backlog.md`. The guard on the
+  highest `IE` number compares with `backlog.md` at HEAD, or with `plan.md` there when HEAD has no
+  `backlog.md`, so the commit that renames the file keeps the guard. The bare-identifier scan allows
+  `IE` numbers in either file, outside a child, and the starter check reads both.
+- `gavel init` and `gavel update` move a root's `plan.md` to `backlog.md` when no `backlog.md`
+  exists. The move renames the file, keeping its text and mode, then changes a first line
+  `# <name> Plan` to `# <name> Backlog`; an install then writes no backlog starter. That run prints a `finish by hand`
+  step to update mentions of `plan.md` in project-owned text. With both files an update stops and
+  names them, and an install fails on `backlog.md` as an existing starter.
 
 ### Project checks
 
@@ -594,7 +605,7 @@ and [Preparing the embedded canon](README.md#preparing-the-embedded-canon).
 
 ### The DOC build
 
-- The DOC build makes any project check's `before` call, checks bare identifiers, `plan.md` and starter
+- The DOC build makes any project check's `before` call, checks bare identifiers, `backlog.md` and starter
   placeholders, then
   makes the `after` call. It has no children
   and no `Next:` line. The built-in checks write nothing. The script can write with the caller's permissions.
@@ -728,7 +739,7 @@ change and makes the decisions. A review exchange with another reviewer runs thr
 | # | Phase | State at the end | Review exchange |
 |---|---|---|---|
 | 1 | Request | The Director's request authorizes the agent to write the AC. | - |
-| 2 | Draft | The agent has searched `arch.md`, `history.md` and `plan.md` and written the AC under `gavel/`. | - |
+| 2 | Draft | The agent has searched `arch.md`, `history.md` and `backlog.md` and written the AC under `gavel/`. | - |
 | 3 | Plan review | The agent has fixed clear errors and paired open choices with recommendations and tests. | Automatic, on the AC |
 | 4 | Plan stop | The Director has the plan, review report and any numbered questions with recommendations. The agent stops. A reply ends with `Awaiting Implement.` when approval is the Director's next step, and otherwise with the Director action that must come first. | - |
 | 5 | Implement | `Implement` approves the plan and recommendations. The agent records decisions, makes the change, adds tests, updates docs and checks the work. | - |

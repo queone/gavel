@@ -113,7 +113,7 @@ const docUsage = `Usage:
   -h, -?, --help                      show this help
 
 With no release arguments, check Markdown for bare AC, AT, and IE identifiers
-and check plan.md. These built-in checks write nothing.
+and check backlog.md. These built-in checks write nothing.
 An executable gavel/check.sh runs as gavel/check.sh before TIER ahead of the
 first step, and as gavel/check.sh after TIER after the last.
 It can write files.

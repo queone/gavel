@@ -4,6 +4,18 @@
 
 The full text up to v0.54.0, with the blocks that some bullets here refer to, is in `git show v0.54.0:./history.md`, run from this folder.
 
+## v0.100.0
+
+Decisions:
+- The root backlog is `backlog.md`, not `plan.md`. An AC is the plan for a change, and a backlog item
+  is not approval to change anything.
+- `gavel init` and `gavel update` move `plan.md` to `backlog.md` and change its title. gavel owns the
+  file, so the v0.65.1 rule of no move step does not apply to it.
+- The build reads a lone `plan.md`, and `plan.md` at HEAD, until every adopter has moved. Both files
+  fail the build.
+- The `IE` prefix and the `## Ideas To Explore` heading stay. A later change can rename the heading.
+- No code or test guards against a symlink, a folder or another file type at a path that gavel owns.
+
 ## v0.99.0
 
 Decisions:
@@ -1377,7 +1389,7 @@ Decisions:
 Decisions:
 - The records split during the proof, superseding the
   proposal to wait.
-- Keep proof records in [the plan](plan.md) until the release that decides automatic plan review
+- Keep proof records in [the plan](backlog.md) until the release that decides automatic plan review
   records the outcome here.
 - After nine trial releases, the next step was to
   shorten the whole framework before deciding whether to replace Govna.

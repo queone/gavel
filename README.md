@@ -29,7 +29,8 @@ review of each commit remain the real controls.
   `internal/build/` cover each other build check. Run `go test ./internal/gavel/` for project file checks.
 - [Project Rules](AGENTS.md#project-rules) list the master files by folder and explain how to change
   and copy them. These rules stay in `gavel`.
-- [Plan](plan.md) lists open work.
+- [Backlog](backlog.md) tracks ideas, open findings, follow-ups and conditions to watch. An item
+  there is not approval to change anything.
 - [History](history.md) records settled decisions by release, including why plan review stays automatic.
 - The [job map](arch.md#which-file-carries-each-job) explains all 64 jobs.
   Read the decisions in the original evidence with `git show v0.22.0:trial/next-steps.md`.
@@ -60,7 +61,7 @@ waits for you.
   destination exists. A new DOC project has no manifest, so start it with `gavel init doc`.
   `gavel init go`, `gavel init rust` and `gavel init swift` do the same install by name.
   The install writes the root folder's name and the stack in the `<...>` blanks of the new `README.md`,
-  `arch.md` and `plan.md`. It leaves `<repository name>` when the folder's name holds a blank or a line
+  `arch.md` and `backlog.md`. It leaves `<repository name>` when the folder's name holds a blank or a line
   break, or the root has no folder name; the build then fails until you fill it.
 - A root with a `gavel` agreement gets its shared files updated, as the paragraphs below say.
 
@@ -69,7 +70,11 @@ step left. After an install, the first step tells the agent to read the root's n
 since a session loads it only at startup, and to finish the review of a plan or a change before it
 shows you that work. The next step
 says to add local rules under `## Project Rules` and local guide text under `## Project Practices`.
-`gavel init` prints the same steps. An update that installs nothing prints no step.
+`gavel init` prints the same steps. An update that installs nothing prints no step, except the one below.
+
+Earlier releases named the backlog `plan.md`. `gavel init` and `gavel update` move it to `backlog.md`,
+change `Plan` to `Backlog` in its title, and print a step to update mentions of it. They stop when
+both files exist.
 
 In every project, `./build.sh` runs `gavel build`, which holds the build. The script pins one
 `gavel` release in its `_build_pin` line, which it installs once into a cache that only you can write.
@@ -81,7 +86,7 @@ repository and prints its path.
 Each executed top-level test must pause, skip, or carry a `//gavel:serial <reason>` line.
 See [Making Go tests parallel](#making-go-tests-parallel).
 
-In a DOC project, the built-in checks for Markdown identifiers and the layout of `plan.md` write
+In a DOC project, the built-in checks for Markdown identifiers and the layout of `backlog.md` write
 nothing. An optional project script can write files.
 Choose one release format for the project, either `vX.Y.Z` or a date such as `v26.12.14a`.
 For dated releases, start with `a` each day and use the next letter for each later release that day.
@@ -157,7 +162,7 @@ tests in the change that updates a Go project:
 3. When a test of a package starts failing at random, run `go test -race` on that package.
    A race run over a whole large module can take more than an hour.
 4. When a parallel run exposes a real bug, mark that test serial and name the bug as its reason.
-   Name the bug in the report as a follow-up idea. It goes into the project's `plan.md` only when
+   Name the bug in the report as a follow-up idea. It goes into the project's `backlog.md` only when
    the Director says so, as the agreement requires.
 
 ## Former children

@@ -227,7 +227,7 @@ func TestProjectCheckAbsent(t *testing.T) {
 			case "go":
 				f := newMarkdownFix(t, false)
 				dir, env = f.dir, f.env
-				checks = scans + "    No plan.md; nothing to check.\n" + blanks
+				checks = strings.Replace(scans, "plan.md", "backlog.md", 1) + "    No backlog.md; nothing to check.\n" + blanks
 				want = "\n==> Skip Go steps: no .go files yet\n\n" + checks
 			case "rust":
 				f := newRustFix(t, "lib")

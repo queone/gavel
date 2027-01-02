@@ -83,7 +83,7 @@ func (b *builder) markdownGit(env []string, args ...string) (string, error) {
 }
 
 // markdownChecks runs the checks that need no Go module: bare identifiers,
-// the plan.md layout, starter placeholders, and test naming.
+// the backlog layout, starter placeholders, and test naming.
 func (b *builder) markdownChecks() error {
 	if err := b.bareIDCheck(); err != nil {
 		return err
@@ -118,7 +118,7 @@ func (b *builder) listFiles(glob string) ([]string, error) {
 		// Do not ask Git to open unrelated trees, including fixture directories.
 		out, err = b.markdownGit([]string{"GIT_LITERAL_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0"},
 			"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-			"AGENTS.md", "README.md", "arch.md", "plan.md", "history.md", "CHANGELOG.md", ":(glob)gavel/**/*.md",
+			"AGENTS.md", "README.md", "arch.md", backlogFile, oldBacklogFile, "history.md", "CHANGELOG.md", ":(glob)gavel/**/*.md",
 			":(exclude,glob)*.md/**", ":(exclude,glob)gavel/**/testdata", ":(exclude,glob)gavel/**/testdata/**")
 	} else {
 		cmd := b.command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", glob)
@@ -188,7 +188,8 @@ func (b *builder) isChild() bool {
 // bareIDCheck flags bare AC, AT, and IE identifiers in governed Markdown
 // outside the places that the AGENTS.md bare-identifier rules allow.
 func (b *builder) bareIDCheck() error {
-	places := "identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in plan.md"
+	name, _ := backlogName(b.dir)
+	places := "identifiers belong only in CHANGELOG.md and gavel/ac<N>-<slug>.md, AC and AT also in gavel/ac-template.md, IE also in " + name
 	fmt.Fprintf(b.stdout, "%s\n", b.yel7("==> Check markdown for bare AC, AT, and IE identifiers"))
 	findings, err := b.bareIDScan()
 	if err != nil {
@@ -230,7 +231,7 @@ func (b *builder) bareIDScan() ([]string, error) {
 		if strings.HasPrefix(rel, "tests/fixtures/") || strings.HasPrefix(rel, "testdata/") || strings.Contains(rel, "/testdata/") {
 			continue
 		}
-		governed := strings.HasPrefix(rel, "gavel/") || slices.Contains([]string{"AGENTS.md", "README.md", "arch.md", "plan.md", "history.md", "CHANGELOG.md"}, rel)
+		governed := strings.HasPrefix(rel, "gavel/") || slices.Contains([]string{"AGENTS.md", "README.md", "arch.md", backlogFile, oldBacklogFile, "history.md", "CHANGELOG.md"}, rel)
 		if !governed || !child && (rel == "CHANGELOG.md" || acDoc.MatchString(rel)) {
 			continue
 		}
@@ -267,7 +268,7 @@ func (b *builder) bareIDScan() ([]string, error) {
 // scanIDs returns the findings in one file.
 func scanIDs(rel string, data []byte, child bool) []string {
 	var findings []string
-	template, plan := !child && rel == "gavel/ac-template.md", !child && rel == "plan.md"
+	template, plan := !child && rel == "gavel/ac-template.md", !child && (rel == backlogFile || rel == oldBacklogFile)
 	for n, line := range lines(data) {
 		if !child {
 			line = stripHistorical(line)
@@ -332,34 +333,65 @@ func stripHistorical(s string) string {
 	return out.String() + s
 }
 
-// --- plan.md check ---
+// --- backlog check ---
 
-// planCheck checks plan.md's layout.
+// backlogFile names the root backlog. oldBacklogFile is its former name, which
+// the build still reads until each adopter has moved.
+const (
+	backlogFile    = "backlog.md"
+	oldBacklogFile = "plan.md"
+)
+
+// backlogName returns the backlog file to check: backlog.md, or plan.md when
+// only that one is a regular file. both reports that both are.
+func backlogName(dir string) (name string, both bool) {
+	backlog, old := regularFile(filepath.Join(dir, backlogFile)), regularFile(filepath.Join(dir, oldBacklogFile))
+	if old && !backlog {
+		return oldBacklogFile, false
+	}
+	return backlogFile, backlog && old
+}
+
+// planCheck checks the backlog's layout.
 func (b *builder) planCheck() error {
-	b.step("==> Check plan.md layout")
-	if info, err := os.Stat(filepath.Join(b.dir, "plan.md")); err != nil || !info.Mode().IsRegular() {
-		fmt.Fprintf(b.stdout, "    %s\n", "No plan.md; nothing to check.")
+	name, both := backlogName(b.dir)
+	b.step("==> Check " + name + " layout")
+	if both {
+		fmt.Fprintf(b.stdout, "    %s and %s both exist; merge all of %s into %s, keeping every section and the higher Highest IE number used, then remove %s\n",
+			backlogFile, oldBacklogFile, oldBacklogFile, backlogFile, oldBacklogFile)
+		return fmt.Errorf("%s check found 1 issue(s)", backlogFile)
+	}
+	if !regularFile(filepath.Join(b.dir, name)) {
+		fmt.Fprintf(b.stdout, "    No %s; nothing to check.\n", name)
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(b.dir, "plan.md"))
+	data, err := os.ReadFile(filepath.Join(b.dir, name))
 	if err != nil {
-		return errors.New("plan.md check: reading plan.md failed; make plan.md readable and retry")
+		return fmt.Errorf("%s check: reading %s failed; make %s readable and retry", name, name, name)
 	}
-	cmd := b.command("git", "show", "HEAD:./plan.md")
-	cmd.Env = append(slices.Clone(cmd.Env), "GIT_NO_LAZY_FETCH=1")
-	var head bytes.Buffer
-	cmd.Stdout = &head
-	if b.run(cmd) != nil {
-		head.Reset()
-	}
-	findings := planScan(head.Bytes(), data)
+	findings := planScan(name, b.committedBacklog(), data)
 	if len(findings) > 0 {
 		for _, finding := range findings {
 			fmt.Fprintf(b.stdout, "    %s\n", finding)
 		}
-		return fmt.Errorf("plan.md check found %d issue(s)", len(findings))
+		return fmt.Errorf("%s check found %d issue(s)", name, len(findings))
 	}
-	fmt.Fprintf(b.stdout, "    %s\n", "plan.md IE items sit under ### Deferred or ### Open.")
+	fmt.Fprintf(b.stdout, "    %s IE items sit under ### Deferred or ### Open.\n", name)
+	return nil
+}
+
+// committedBacklog returns the backlog at HEAD: backlog.md, or plan.md in the
+// commit that renames it. It returns nothing when HEAD holds neither.
+func (b *builder) committedBacklog() []byte {
+	for _, at := range []string{backlogFile, oldBacklogFile} {
+		cmd := b.command("git", "show", "HEAD:./"+at)
+		cmd.Env = append(slices.Clone(cmd.Env), "GIT_NO_LAZY_FETCH=1")
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		if b.run(cmd) == nil {
+			return out.Bytes()
+		}
+	}
 	return nil
 }
 
@@ -368,7 +400,7 @@ func (b *builder) planCheck() error {
 // starterFiles are the root files that a starter makes, and
 // starterPlaceholders the blanks that a starter leaves for the project to fill.
 var (
-	starterFiles        = []string{"README.md", "arch.md", "plan.md"}
+	starterFiles        = []string{"README.md", "arch.md", backlogFile, oldBacklogFile}
 	starterPlaceholders = []string{"<repository name>", "<stack or platform>"}
 )
 
@@ -543,13 +575,13 @@ func ieNumber(line string) int {
 	return n
 }
 
-// planScan returns one "plan.md:<line>: <problem>; <recovery>" finding for
-// each problem in plan, checked against the plan.md at HEAD when head holds one.
-func planScan(head, plan []byte) []string {
+// planScan returns one "<name>:<line>: <problem>; <recovery>" finding for
+// each problem in plan, checked against the backlog at HEAD when head holds one.
+func planScan(name string, head, plan []byte) []string {
 	var findings []string
-	problem := func(line int, text string) { findings = append(findings, fmt.Sprintf("plan.md:%d: %s", line, text)) }
+	problem := func(line int, text string) { findings = append(findings, fmt.Sprintf("%s:%d: %s", name, line, text)) }
 
-	// Note the line and the item numbers of the plan.md at HEAD.
+	// Note the line and the item numbers of the backlog at HEAD.
 	var f fenced
 	hideas, hbelow, hhave, hnum := false, false, false, 0
 	hitem := map[int]bool{}

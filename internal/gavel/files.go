@@ -35,7 +35,15 @@ const script = "build.sh"
 const child = "child/AGENTS.md"
 
 var shared = []string{contract, "gavel/build-release.md", "gavel/development-guidelines.md", "gavel/ac-template.md"}
-var starters = []string{"starters/README.md", "starters/plan.md", "starters/CHANGELOG.md", "starters/arch.md"}
+
+// backlogStarter is the starter that a root with the former plan.md skips.
+// oldBacklogStarter is its name in releases before the rename.
+const (
+	backlogStarter    = "starters/backlog.md"
+	oldBacklogStarter = "starters/plan.md"
+)
+
+var starters = []string{"starters/README.md", "starters/backlog.md", "starters/CHANGELOG.md", "starters/arch.md"}
 var versionLine = regexp.MustCompile("(?m)^`gavel` (v[0-9]+[.][0-9]+[.][0-9]+) owns ")
 
 // doc is the stack of a documentation-only repository. It has its own
@@ -44,7 +52,7 @@ const doc = "doc"
 const docGuide = "gavel/editing-guidelines.md"
 
 var docShared = []string{contract, docGuide, "gavel/ac-template.md"}
-var docStarters = []string{"starters/README.md", "starters/plan.md", "starters/CHANGELOG.md"}
+var docStarters = []string{"starters/README.md", "starters/backlog.md", "starters/CHANGELOG.md"}
 
 var stacks = []string{"go", "rust", "swift", doc}
 
@@ -136,7 +144,15 @@ func fingerprints(files fs.FS, version string) (hashes, error) {
 			names = append(names, guide, child)
 		}
 		names = append(names, owned(stack)...)
-		names = append(names, initial(stack)...)
+		for _, name := range initial(stack) {
+			// A release before the rename holds the backlog starter as plan.md.
+			if name == backlogStarter {
+				if _, err := fs.Stat(files, source(stack, name)); err != nil {
+					name = oldBacklogStarter
+				}
+			}
+			names = append(names, name)
+		}
 		for _, name := range names {
 			key := source(stack, name)
 			s, err := render(files, key, version)

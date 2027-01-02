@@ -49,6 +49,8 @@ func (c change) apply() error {
 type destination struct {
 	change
 	root string
+	// from names a file that apply first renames to path.
+	from string
 }
 
 // Each parent and its children share one identity, even in a multi-path update.
@@ -137,7 +139,7 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 		if name == script {
 			mode = 0755
 		}
-		r.pending = append(r.pending, destination{change{path, data, mode, true}, dir})
+		r.pending = append(r.pending, destination{change: change{path, data, mode, true}, root: dir})
 		return ""
 	}
 	old, mode, err := readFile(path)
@@ -182,7 +184,7 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 			targetMode |= 0111
 		}
 		if prefix != want || mode != targetMode {
-			file := destination{change{path, want + local, targetMode, false}, dir}
+			file := destination{change: change{path, want + local, targetMode, false}, root: dir}
 			if identityOnly {
 				r.identity = &file
 			} else {
@@ -192,6 +194,38 @@ func (r *projectCheck) check(dir, stack, name, version string) string {
 		}
 	}
 	return version
+}
+
+// moveBacklog adds the move of dir's plan.md to backlog.md, a rename that then
+// renames the title line, and reports whether it did. With both files an update
+// stops; an install reports backlog.md as an existing starter.
+func (p *projectCheck) moveBacklog(dir string, install bool) bool {
+	old, backlog := filepath.Join(dir, "plan.md"), filepath.Join(dir, "backlog.md")
+	data, mode, err := readFile(old)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil {
+		p.fail(err)
+		return false
+	}
+	if _, err := os.Lstat(backlog); !errors.Is(err, fs.ErrNotExist) {
+		switch {
+		case err != nil:
+			p.fail(err)
+		case !install:
+			p.fail(fmt.Errorf("%s: backlog.md and plan.md both exist; merge all of plan.md into backlog.md, "+
+				"keeping every section and the higher Highest IE number used, then remove plan.md", dir))
+		}
+		return false
+	}
+	text := data
+	first, _, _ := strings.Cut(text, "\n")
+	if strings.HasPrefix(first, "# ") && strings.HasSuffix(first, " Plan") {
+		text = strings.TrimSuffix(first, " Plan") + " Backlog" + text[len(first):]
+	}
+	p.pending = append(p.pending, destination{change{backlog, text, mode, false}, dir, old})
+	return true
 }
 
 func (r *run) enter(dir, role string) bool {
@@ -262,15 +296,27 @@ func (r *run) project(dir, stack string) {
 		p.check(dir, stack, name, version)
 	}
 	p.check(dir, stack, script, version)
+	// gavel moves the former plan.md to backlog.md, until every project has moved.
+	moved := r.command != "drift" && p.moveBacklog(dir, install)
 	if install {
 		for _, name := range initial(stack) {
+			if moved && name == backlogStarter {
+				continue
+			}
 			p.check(dir, stack, name, "")
 		}
 		p.check(dir, stack, ".gitignore", "")
 	}
 	// Init and an update that installs make the same install, and print the same steps.
+	var items []string
 	if install {
-		r.byHand = append(r.byHand, steps{dir, []string{agreementStep, rulesStep}})
+		items = append(items, agreementStep, rulesStep)
+	}
+	if moved {
+		items = append(items, backlogStep)
+	}
+	if len(items) > 0 {
+		r.byHand = append(r.byHand, steps{dir, items})
 	}
 	// A documentation repository has no children, so its list is not read.
 	var dirs []string
@@ -353,8 +399,9 @@ func (r *run) execute(args []string) {
 	}
 	if r.command == "update" {
 		for _, c := range r.pending {
-			// A file that an install creates has no tracked copy to check.
-			if c.create {
+			// A file that an install creates, or that a move brings, has no
+			// tracked copy to check.
+			if c.create || c.from != "" {
 				continue
 			}
 			if err := c.checkGit(); err != nil {
@@ -372,7 +419,14 @@ func (r *run) execute(args []string) {
 		}
 	}
 	for _, c := range r.pending {
-		if err := c.apply(); err != nil {
+		var err error
+		if c.from != "" {
+			err = os.Rename(c.from, c.path)
+		}
+		if err == nil {
+			err = c.apply()
+		}
+		if err != nil {
 			r.fail(fmt.Errorf("%s: %w", c.path, err))
 			return
 		}

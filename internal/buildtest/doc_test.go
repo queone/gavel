@@ -18,7 +18,7 @@ func docFixture(t *testing.T) string {
 	for name, master := range map[string]string{
 		"AGENTS.md":                   "doc/AGENTS.md",
 		"README.md":                   "doc/starters/README.md",
-		"plan.md":                     "doc/starters/plan.md",
+		"backlog.md":                  "doc/starters/backlog.md",
 		"CHANGELOG.md":                "doc/starters/CHANGELOG.md",
 		".gitignore":                  "doc/starters/.gitignore",
 		"gavel/editing-guidelines.md": "doc/gavel/editing-guidelines.md",
@@ -49,7 +49,7 @@ func TestDocCheck(t *testing.T) {
 	dir := docFixture(t)
 	before := pathSnapshot(t, dir)
 	out := docRun(t, dir, true)
-	if !strings.Contains(out, "No bare AC, AT, or IE identifiers found.") || !strings.Contains(out, "plan.md IE items sit") {
+	if !strings.Contains(out, "No bare AC, AT, or IE identifiers found.") || !strings.Contains(out, "backlog.md IE items sit") {
 		t.Fatal(out)
 	}
 	for _, flag := range []string{"-h", "-?", "--help"} {

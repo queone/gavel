@@ -59,7 +59,7 @@ Plain reports | 04
 Direct change or AC, approval and scope | 14-23
 Checks, review and the report | 25-29 49
 Tests and docs in the same pass | 24 33 40 42
-Ideas and plan numbers | 31 32 35
+Ideas and backlog numbers | 31 32 35
 Data, errors, dependencies and code practice | 37-39 41 43 44
 Utility help and versions | 45-47
 DOC links and editing | 48
@@ -134,7 +134,7 @@ func TestDocumentationLinks(t *testing.T) {
 	t.Parallel()
 	links := regexp.MustCompile(`\]\(([^)]+)\)`)
 	slug := regexp.MustCompile("[^a-z0-9 -]")
-	for _, path := range []string{"README.md", "arch.md", "history.md", "plan.md"} {
+	for _, path := range []string{"README.md", "arch.md", "history.md", "backlog.md"} {
 		for _, m := range links.FindAllSubmatch(mustRead(t, "../../"+path), -1) {
 			target, anchor, _ := strings.Cut(string(m[1]), "#")
 			if strings.Contains(target, "://") {
@@ -213,8 +213,12 @@ func applyMigrationExample(t *testing.T, dir string) {
 
 func checkMigratedPlan(t *testing.T, dir string) {
 	t.Helper()
-	if got := string(mustRead(t, filepath.Join(dir, "plan.md"))); got != migrationPlanHeader+migratedIdeas {
-		t.Errorf("unexpected migrated plan:\n%s", got)
+	want := strings.Replace(migrationPlanHeader, "# widget Plan\n", "# widget Backlog\n", 1) + migratedIdeas
+	if got := string(mustRead(t, filepath.Join(dir, "backlog.md"))); got != want {
+		t.Errorf("unexpected migrated backlog:\n%s", got)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "plan.md")); !os.IsNotExist(err) {
+		t.Errorf("plan.md remains: %v", err)
 	}
 	if got := string(mustRead(t, filepath.Join(dir, "gavel", migrationAC))); got != migrationACText {
 		t.Errorf("changed active AC at its migrated path:\n%s", got)

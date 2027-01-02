@@ -6,8 +6,8 @@
 ==> Check markdown for bare AC, AT, and IE identifiers
     No bare AC, AT, or IE identifiers found.
 
-==> Check plan.md layout
-    No plan.md; nothing to check.
+==> Check backlog.md layout
+    No backlog.md; nothing to check.
 
 ==> Check root files for starter placeholders
     No starter placeholder found.

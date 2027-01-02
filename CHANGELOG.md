@@ -3,6 +3,7 @@
 | Version | Summary |
 |---------|---------|
 | Unreleased | |
+| 0.100.0 | AC101: rename plan.md to backlog.md; gavel init and update move it |
 | 0.99.0 | AC100: end a reply with an Awaiting line only when it is the next step |
 | 0.98.0 | Development guides say how to name a utility (AC99) |
 | 0.97.0 | AC98 Keep live follow-ups in plan.md after history records the risk |

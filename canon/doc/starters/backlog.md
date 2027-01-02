@@ -1,4 +1,4 @@
-# <repository name> Plan
+# <repository name> Backlog
 
 ## Content Direction
 

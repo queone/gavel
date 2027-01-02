@@ -291,7 +291,7 @@ func (b *builder) docArgs(args []string) (tier string, code int) {
 			fmt.Fprintf(b.stdout, "  %s\n", line)
 		}
 		fmt.Fprint(b.stdout, "\nWith no release arguments, check Markdown for bare AC, AT, and IE identifiers\n"+
-			"and check plan.md. These built-in checks write nothing.\n"+
+			"and check backlog.md. These built-in checks write nothing.\n"+
 			checkHelp+"It can write files.\n"+
 			"VERSION is vMAJOR.MINOR.PATCH or dated vYY.MM.DDa.\n")
 		return "", 0

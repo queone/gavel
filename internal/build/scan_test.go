@@ -875,7 +875,7 @@ func TestPlanCheck(t *testing.T) {
 		return fmt.Sprintf(`plan.md:%d: line under %s does not start an IE item; start it with "- IE<N>: " or indent it to continue the item above`, line, heading)
 	}
 	o80 := strings.Repeat("o", 80)
-	starter, err := os.ReadFile("../../canon/starters/plan.md")
+	starter, err := os.ReadFile("../../canon/starters/backlog.md")
 	if err != nil {
 		t.Fatal(err)
 	}

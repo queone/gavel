@@ -9,3 +9,9 @@ const agreementStep = "Read this root's `AGENTS.md` now, since a session loads i
 // rulesStep is what an install leaves to the agent. Init prints it, and
 // update prints it only in the run that installs.
 const rulesStep = "Add the project's rules under `## Project Rules` in `AGENTS.md`, and its practices under `## Project Practices` in each guide."
+
+// backlogStep follows the move of plan.md to backlog.md, in the run that
+// makes it.
+const backlogStep = "gavel moved `plan.md` to `backlog.md`. In project-owned text, change each mention of the root\n" +
+	"`plan.md` to `backlog.md`; in `history.md` and `CHANGELOG.md`, which record the past, change only\n" +
+	"links to it."

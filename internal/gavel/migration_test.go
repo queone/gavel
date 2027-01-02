@@ -116,13 +116,15 @@ func TestGovnaMove(t *testing.T) {
 					t.Fatal(path)
 				}
 			}
-			before := gitState(t, dir)
+			// The first update moves plan.md to backlog.md, and then nothing is left.
 			checkProject(t, dir, "drift", 0)
+			checkProject(t, dir, "update", 0)
+			checkMigratedPlan(t, dir)
+			before := gitState(t, dir)
 			checkProject(t, dir, "update", 0)
 			if gitState(t, dir) != before {
 				t.Fatal("expected no update")
 			}
-			checkMigratedPlan(t, dir)
 			markdownBuild(t, dir)
 		})
 	}

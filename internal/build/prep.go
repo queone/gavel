@@ -199,7 +199,7 @@ func (b *builder) prepRun(dry, verbose bool, version, message string) error {
 	if err := b.refuseNothing(base); err != nil {
 		return err
 	}
-	// The plan.md check and the starter placeholder check run before the bare
+	// The backlog check and the starter placeholder check run before the bare
 	// identifier check, and a code stack checks its children between them.
 	checks := []func() error{b.planCheck, b.starterCheck, b.bareIDCheck}
 	if strict {

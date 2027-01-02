@@ -166,9 +166,9 @@ func TestGoBuildOffline(t *testing.T) {
 	if pinAt < 0 || tidyAt < 0 || pinAt > tidyAt {
 		t.Fatalf("build does not print the toolchain pin before the go.mod update:\n%s", out)
 	}
-	scanAt, planAt := strings.Index(out, "==> Check markdown for bare AC, AT, and IE identifiers"), strings.Index(out, "==> Check plan.md layout")
+	scanAt, planAt := strings.Index(out, "==> Check markdown for bare AC, AT, and IE identifiers"), strings.Index(out, "==> Check backlog.md layout")
 	if formatAt := strings.Index(out, "==> Format Go code"); scanAt < 0 || planAt < scanAt || formatAt < planAt {
-		t.Fatalf("the scan and the plan.md check do not run before formatting:\n%s", out)
+		t.Fatalf("the scan and the backlog check do not run before formatting:\n%s", out)
 	}
 	for line := range strings.SplitSeq(strings.TrimSuffix(string(mustRead(t, f.trace+".toolchain")), "\n"), "\n") {
 		if line != "go1.27.0" {
